@@ -21,7 +21,7 @@ __test bare_function_declaration {
 
     assert(
         dump(mod_)
-        == "<details class=\"declaration y_decl\" open>\n" ~ "  <summary>\n"
+        == "<details class=\"declaration y_decl\" data-protection=\"pub\" open>\n" ~ "  <summary>\n"
            ~ "    <span class=\"symbol-target\" id=\"foo\">&nbsp;</span>\n"
            ~ "    <span class=\"y_symbol_kind kind-fn\" data-kind=\"fn\">fn</span>\n"
            ~ "    <span class=\"y_symbol_name symbol-link\">foo</span>\n" ~ "    \n" ~ "  </summary>\n"
@@ -39,7 +39,7 @@ __test global_default_type {
 
     assert(
         dump(mod_)
-        == "<details class=\"declaration y_decl\" open>\n" ~ "  <summary>\n"
+        == "<details class=\"declaration y_decl\" data-protection=\"pub\" open>\n" ~ "  <summary>\n"
            ~ "    <span class=\"symbol-target\" id=\"MAX\">&nbsp;</span>\n"
            ~ "    <span class=\"y_symbol_kind kind-let\" data-kind=\"let\">let</span>\n"
            ~ "    <span class=\"y_symbol_name symbol-link\">MAX</span>\n" ~ "    \n" ~ "  </summary>\n"
@@ -59,7 +59,7 @@ __test type_alias_def {
 
     assert(
         dump(mod_)
-        == "<details class=\"declaration y_decl\" open>\n" ~ "  <summary>\n"
+        == "<details class=\"declaration y_decl\" data-protection=\"pub\" open>\n" ~ "  <summary>\n"
            ~ "    <span class=\"symbol-target\" id=\"MyInt\">&nbsp;</span>\n"
            ~ "    <span class=\"y_symbol_kind kind-def\" data-kind=\"def\">def</span>\n"
            ~ "    <span class=\"y_symbol_name symbol-link\">MyInt</span>\n" ~ "    \n" ~ "  </summary>\n"
@@ -80,12 +80,12 @@ __test enum_self_referential_type {
 
     assert(
         dump(mod_)
-        == "<details class=\"declaration y_decl\" open>\n" ~ "  <summary>\n"
+        == "<details class=\"declaration y_decl\" data-protection=\"pub\" open>\n" ~ "  <summary>\n"
            ~ "    <span class=\"symbol-target\" id=\"Color\">&nbsp;</span>\n"
            ~ "    <span class=\"y_symbol_kind kind-enum\" data-kind=\"enum\">enum</span>\n"
            ~ "    <span class=\"y_symbol_name symbol-link\">Color</span>\n" ~ "    \n" ~ "  </summary>\n"
            ~ "  <div class=\"declaration-content\" id=\"Color-content\"><pre><code class=\"language-ymir\">pub enum Color: u8</code></pre>\n"
-           ~ "<div class=\"member-list\"><details class=\"declaration y_decl\" open>\n"
+           ~ "<div class=\"member-list\"><details class=\"declaration y_decl\" data-protection=\"pub\" open>\n"
            ~ "  <summary>\n" ~ "    <span class=\"symbol-target\" id=\"RED\">&nbsp;</span>\n"
            ~ "    <span class=\"y_symbol_kind kind-let\" data-kind=\"let\">let</span>\n"
            ~ "    <span class=\"y_symbol_name symbol-link\">RED</span>\n" ~ "    \n" ~ "  </summary>\n"
@@ -104,7 +104,7 @@ __test empty_macro {
 
     assert(
         dump(mod_)
-        == "<details class=\"declaration y_decl\" open>\n" ~ "  <summary>\n"
+        == "<details class=\"declaration y_decl\" data-protection=\"pub\" open>\n" ~ "  <summary>\n"
            ~ "    <span class=\"symbol-target\" id=\"mymacro\">&nbsp;</span>\n"
            ~ "    <span class=\"y_symbol_kind kind-macro\" data-kind=\"macro\">macro</span>\n"
            ~ "    <span class=\"y_symbol_name symbol-link\">mymacro</span>\n" ~ "    \n" ~ "  </summary>\n"
@@ -137,8 +137,8 @@ __test class_field_module_links {
     // link resolution: a field type belonging to the current module links to "#Name",
     // one belonging to another module links to "<module>.html#Name"
     assert(out.len > 0us, "sanity: output should not be empty");
-    let localLink = "<a class=\"symbol-link\" href=\"#Bar\">mymod::Bar</a>";
-    let otherLink = "<a class=\"symbol-link\" href=\"othermod.html#Baz\">othermod::Baz</a>";
+    let localLink = "<a class=\"symbol-link\" href=\"#Bar\" title=\"mymod::Bar\">Bar</a>";
+    let otherLink = "<a class=\"symbol-link\" href=\"othermod.html#Baz\" title=\"othermod::Baz\">Baz</a>";
 
     let mut foundLocal = false, mut foundOther = false;
     for i in 0us .. out.len {
@@ -221,7 +221,7 @@ __test templated_function {
 
     assert(
         dump(mod_)
-        == "<details class=\"declaration y_decl\" open>\n" ~ "  <summary>\n"
+        == "<details class=\"declaration y_decl\" data-protection=\"pub\" open>\n" ~ "  <summary>\n"
            ~ "    <span class=\"symbol-target\" id=\"foo\">&nbsp;</span>\n"
            ~ "    <span class=\"y_symbol_kind kind-fn\" data-kind=\"fn\">fn</span>\n"
            ~ "    <span class=\"y_symbol_name symbol-link\">foo</span>\n"
@@ -701,7 +701,7 @@ __test type_of_a_private_module_links_to_its_reexport {
     // A type declared in a private module and re-exported is named and linked as the public module
     // re-exports it
     let page = dumpApp(showPrivate-> false);
-    assert(contains(page, "f: &amp;(<a class=\"symbol-link\" href=\"#File\">app::File</a>)"),
+    assert(contains(page, "f: &amp;(<a class=\"symbol-link\" href=\"#File\" title=\"app::File\">File</a>)"),
            "the type should link to the re-export on the page");
 }
 
@@ -764,4 +764,50 @@ __test reexported_overload_set_of_template_defs {
     assert(contains(stream[], "pub def isPtr {T} = true</code>"), "the first overload should be documented");
     assert(contains(stream[], "pub def isPtr {U} = false</code>"), "the second overload should be documented");
     assert(!contains(stream[], "pub def isPtr = isPtr</code>"), "the re-export itself should not be documented");
+}
+
+/*!
+ * ====================================================================================================
+ * ====================================================================================================
+ * ====================================          EXPLORER          ====================================
+ * ====================================================================================================
+ * ====================================================================================================
+ */
+
+__test short_type_names_drop_the_modules {
+    // A signature names a type by its last component, the qualified name going to the tooltip
+    assert(shortTypeName("std::config::config_::Config") == "Config", "the modules should be dropped");
+    assert(shortTypeName("Config") == "Config", "an unqualified name should be left alone");
+    assert(shortTypeName("app::Foo!{std::x::Bar}") == "Foo!{std::x::Bar}", "the template arguments should be kept");
+    assert(shortTypeName("") == "", "an empty name should stay empty");
+}
+
+__test declarations_carry_their_protection {
+    // The explorer filters the private declarations out from the protection written on each of them
+    let f: &Symbol = copy Function("hidden", "", INTERNAL_LOCATION, Protection::PRV);
+    assert(contains(dumpOne(f), "<details class=\"declaration y_decl\" data-protection=\"prv\" open>"),
+           "a private declaration should say so");
+
+    let g: &Symbol = copy Function("shown", "", INTERNAL_LOCATION, Protection::PROT);
+    assert(contains(dumpOne(g), "data-protection=\"prot\""), "a protected declaration should say so");
+}
+
+__test type_of_an_undocumented_module_is_shortened_but_titled {
+    // A type the site does not document is not linked, but still named by its last component with
+    // its qualified name in the tooltip
+    let root      = (SymbolLoader()).load(reexportSample());
+    let reexports = copy reexport::ReexportTable(root, showPrivate-> false);
+
+    let dmut f = copy Function("app::take", "", INTERNAL_LOCATION, Protection::PUB);
+    f.parameters = copy [mkParam("c", copy ClassType("ext::cfg::Config", "", false))];
+
+    let dmut mod_  = copy Module("app", "", INTERNAL_LOCATION, Protection::PUB);
+    let s: &Symbol = f;
+    mod_.childs = copy [s];
+
+    let dmut stream = copy StringStream();
+    (copy HtmlBody("MyProject", mod_, reexports-> reexports)).dumpHtml(alias stream);
+
+    assert(contains(stream[], "c: &amp;(<span class=\"y_type\" title=\"ext::cfg::Config\">Config</span>)"),
+           "the type should be shortened, its qualified name kept in the tooltip");
 }
