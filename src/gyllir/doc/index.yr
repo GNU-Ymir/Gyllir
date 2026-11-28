@@ -78,6 +78,25 @@ pub class SymbolIndex {
         self._entries
     }
 
+    /**
+     * @returns: the index as a script assigning every entry to 'window.GYLLIR_INDEX', the file a
+     *    static site is searched from ('defaults::__SEARCH_INDEX_FILE__'): a script, not a json
+     *    file, since a page opened from a file:// url can load one but cannot fetch the other
+     * */
+    pub fn toJs(self)-> [c8] {
+        let dmut stream = copy StringStream();
+        stream:.write("window.GYLLIR_INDEX = [");
+        for i, e in self._entries {
+            if (i != 0us) stream:.write(",");
+            stream:.write("\n{\"name\":", jsString(e.name),
+                          ",\"kind\":", jsString(e.kind),
+                          ",\"module\":", jsString(e.module),
+                          ",\"url\":", jsString(e.url), "}");
+        }
+        stream:.write("\n];\n");
+        stream[]
+    }
+
     /*!
      * ====================================================================================================
      * ====================================================================================================
@@ -320,6 +339,35 @@ prv fn lastSegment(name: [c8])-> [c8] {
     }
 
     name
+}
+
+/**
+ * @returns: 'text' as a javascript string literal, quotes included
+ * */
+pub fn jsString(text: [c8])-> [c8] {
+    let dmut stream = copy StringStream();
+    stream:.write("\"");
+    for c in text {
+        match c {
+            '"'c8  => { stream:.write("\\\""); }
+            '\\'c8 => { stream:.write("\\\\"); }
+            '\n'c8 => { stream:.write("\\n"); }
+            '\r'c8 => { stream:.write("\\r"); }
+            '\t'c8 => { stream:.write("\\t"); }
+            // '</script>' in a name would close an inline script, and the file may well be inlined
+            '<'c8  => { stream:.write("\\u003c"); }
+            _ => {
+                if (cast!u8(c) < 0x20u8) {
+                    let digits = "0123456789abcdef";
+                    stream:.write("\\u00", digits[cast!usize(cast!u8(c) >> 4u8)], digits[cast!usize(cast!u8(c) & 0xFu8)]);
+                } else {
+                    stream:.write(c);
+                }
+            }
+        }
+    }
+    stream:.write("\"");
+    stream[]
 }
 
 prv fn toLower(text: [c8])-> [c8] {

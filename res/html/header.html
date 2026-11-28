@@ -12,25 +12,43 @@
 
     <title>$(Title)</title>
     $(Meta)
+
+    <script>
+      // the explorer layout, and the theme the site is read with, applied before the first paint
+      document.documentElement.classList.add("js");
+      try {
+          var theme = localStorage.getItem("gyllir-doc-theme");
+          if (theme) document.documentElement.setAttribute("data-theme", theme);
+      } catch (err) {}
+    </script>
   </head>
   <body>
 
     <header class="topbar">
-      <button type="button" class="sidebar-toggle" aria-label="Toggle navigation" aria-controls="sidebar">☰</button>
-      <a class="brand" href="index.html">$(Title)</a>
+      <button type="button" class="sidebar-toggle" aria-label="Show the modules" aria-controls="sidebar">☰</button>
+      <a class="brand" href="index.html">
+        <svg class="brand-mark" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 2l9 5v10l-9 5-9-5V7z"></path><path d="M12 7v10M8 9.5l4 2.5 4-2.5"></path></svg>
+        <span>$(Project)</span>
+      </a>
 
-      <form id="gotosymbol" class="search" role="search">
-        <input type="text" class="search-input" placeholder="Search this page…" autocomplete="off">
-        <ul id="search-results" class="search-results" hidden></ul>
-      </form>
+      <nav id="module-breadcrumb" class="breadcrumb" aria-label="Breadcrumb"></nav>
+
+      <button type="button" class="search-open" aria-haspopup="dialog" hidden>
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"></circle><path d="M20 20l-3.5-3.5"></path></svg>
+        <span class="search-open-label">Search all symbols</span>
+        <kbd>Ctrl K</kbd>
+      </button>
 
       $(Links)
       $(Source)
+      <button type="button" class="symbols-toggle" aria-label="Show the symbols of this module" aria-controls="symbols" hidden>
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h10"></path></svg>
+      </button>
       <button type="button" class="theme-toggle" aria-label="Toggle theme">☾</button>
     </header>
 
-    <div class="layout">
-      <nav class="sidebar" id="sidebar">
+    <div class="layout explorer">
+      <nav class="sidebar" id="sidebar" aria-label="Modules">
         <ul id="module-list-source" hidden>
           $(Modules)
         </ul>
@@ -43,18 +61,16 @@
             </noscript>
           </ul>
         </section>
-
-        <section class="sidebar-section" id="symbol-section" hidden>
-          <h2>$(Title)</h2>
-          <ul id="symbol-list" class="tree"></ul>
-        </section>
       </nav>
 
+      <section class="symbols" id="symbols" aria-label="Symbols of this module" hidden></section>
+
       <main class="content">
-        <nav id="module-breadcrumb" class="breadcrumb" aria-label="Breadcrumb"></nav>
+        <article id="detail" class="detail" hidden></article>
 
         <div id="declaration-list">
           $(Body)
         </div>
       </main>
     </div><!-- /.layout -->
+

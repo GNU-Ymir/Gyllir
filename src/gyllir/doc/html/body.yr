@@ -265,6 +265,8 @@ pub class HtmlBody over HtmlNode {
      *    - templates: the html of its template parameters ("" if it has none)
      *    - test: its template test, as written in the source ("" if it has none)
      *    - members: the html of its members ("" if it has none)
+     *    - protect: its protection, written into the page for the explorer to filter the private
+     *      declarations out (see 'res/js/main.js')
      * */
     fn dumpDeclaration(self,
                        dmut stream: &StringStream,
@@ -274,7 +276,8 @@ pub class HtmlBody over HtmlNode {
                        doc: [c8],
                        templates: [c8] = "",
                        test: [c8] = "",
-                       members: [c8] = "") {
+                       members: [c8] = "",
+                       protect: Protection = Protection::PUB) {
         let dmut inner = copy StringStream();
         formatter::format(alias inner, ressources::INLINE_CODE, copy ["Code" => code]);
         inner:.write(doc);
@@ -285,6 +288,7 @@ pub class HtmlBody over HtmlNode {
         formatter::format(alias stream,
                           ressources::DECLARATION,
                           copy ["Kind" => kind,
+                                "Protection" => self.dumpProtection(protect),
                                 "Name" => formatter::htmlEscape(name),
                                 "Templates" => self.dumpHeaderTemplates(templates, test),
                                 "Content" => inner[]]);
@@ -305,7 +309,7 @@ pub class HtmlBody over HtmlNode {
             ~ self.dumpTestLine(templateTest);
 
         self.dumpDeclaration(alias stream, "def", name, code, self.docOf(d, re),
-                             templates-> tempFormat, test-> templateTest);
+                             templates-> tempFormat, test-> templateTest, protect-> d.protect);
     }
 
     /*!
@@ -338,7 +342,8 @@ pub class HtmlBody over HtmlNode {
         self.dumpClassConditionalMethods(alias contentStream, tr.condMethods);
 
         self.dumpDeclaration(alias stream, "trait", name, code, self.docOf(tr, re),
-                             templates-> tempFormat, test-> templateTest, members-> contentStream[]);
+                             templates-> tempFormat, test-> templateTest, members-> contentStream[],
+                             protect-> tr.protect);
     }
 
     /*!
@@ -407,7 +412,8 @@ pub class HtmlBody over HtmlNode {
         self.dumpClassTemplateMethods(alias contentStream, c.templateMethods);
 
         self.dumpDeclaration(alias stream, kind, name, code, self.docOf(c, re),
-                             templates-> tempFormat, test-> templateTest, members-> contentStream[]);
+                             templates-> tempFormat, test-> templateTest, members-> contentStream[],
+                             protect-> c.protect);
     }
 
     /**
@@ -578,7 +584,8 @@ pub class HtmlBody over HtmlNode {
         let code = self.dumpProtection(field.protect) ~ " let" ~ isRef ~ isMut ~ " " ~ esc(field.name) ~ typed ~ value
             ~ ";" ~ self.dumpTestLine(templateTest);
 
-        self.dumpDeclaration(alias stream, "let", field.name, code, self.dumpCommonSymbol(field), test-> templateTest);
+        self.dumpDeclaration(alias stream, "let", field.name, code, self.dumpCommonSymbol(field), test-> templateTest,
+                             protect-> field.protect);
     }
 
     /*!
@@ -686,7 +693,7 @@ pub class HtmlBody over HtmlNode {
         let code = attrs ~ self.signature(head, params, ")-> " ~ self.dumpType(func.retType), func.throwers, templateTest);
 
         self.dumpDeclaration(alias stream, "fn", name, code, self.docOf(func, re),
-                             templates-> tempFormat, test-> templateTest);
+                             templates-> tempFormat, test-> templateTest, protect-> func.protect);
     }
 
     /**
@@ -712,7 +719,7 @@ pub class HtmlBody over HtmlNode {
         let code = attrs ~ self.signature(head, params, ")", ctor.throwers, templateTest);
 
         self.dumpDeclaration(alias stream, "ctor", name.file(), code, self.dumpCommonSymbol(ctor),
-                             templates-> tempFormat, test-> templateTest);
+                             templates-> tempFormat, test-> templateTest, protect-> ctor.protect);
     }
 
     /**
@@ -752,7 +759,7 @@ pub class HtmlBody over HtmlNode {
         let code = attrStream[] ~ self.signature(head, params, ")-> " ~ self.dumpType(method.retType), method.throwers, templateTest);
 
         self.dumpDeclaration(alias stream, "fn", name.file(), code, self.dumpCommonSymbol(method),
-                             templates-> tempFormat, test-> templateTest);
+                             templates-> tempFormat, test-> templateTest, protect-> method.protect);
     }
 
     /**
@@ -854,7 +861,8 @@ pub class HtmlBody over HtmlNode {
         }
 
         self.dumpDeclaration(alias stream, "enum", name, code, self.docOf(e, re),
-                             templates-> tempFormat, test-> templateTest, members-> contentStream[]);
+                             templates-> tempFormat, test-> templateTest, members-> contentStream[],
+                             protect-> e.protect);
     }
 
     /*!
@@ -886,7 +894,7 @@ pub class HtmlBody over HtmlNode {
             codeStream:.write(" = ", esc(g.value));
         }
 
-        self.dumpDeclaration(alias stream, "let", name, codeStream[], self.docOf(g, re));
+        self.dumpDeclaration(alias stream, "let", name, codeStream[], self.docOf(g, re), protect-> g.protect);
     }
 
     /*!
@@ -908,7 +916,8 @@ pub class HtmlBody over HtmlNode {
         self.dumpMacroCtors(alias contentStream, m.ctors);
         self.dumpMacroRules(alias contentStream, m.rules);
 
-        self.dumpDeclaration(alias stream, "macro", name, code, self.docOf(m, re), members-> contentStream[]);
+        self.dumpDeclaration(alias stream, "macro", name, code, self.docOf(m, re), members-> contentStream[],
+                             protect-> m.protect);
     }
 
     /**
@@ -969,7 +978,7 @@ pub class HtmlBody over HtmlNode {
             }
         }
 
-        self.dumpDeclaration(alias stream, kind, n.file(), code[], self.dumpCommonSymbol(rule));
+        self.dumpDeclaration(alias stream, kind, n.file(), code[], self.dumpCommonSymbol(rule), protect-> rule.protect);
     }
 
     /*!
@@ -991,46 +1000,33 @@ pub class HtmlBody over HtmlNode {
             s: &ScalarType => { esc(s.name) }
             c: &ClassType if (self.relocated(c.fullName) != "") => {
                 let (href, shown) = self.relocate(c.fullName);
-                let beg = "<a class=\"symbol-link\" href=\"" ~ href ~ "\">";
-
-                if (c.isClass && andClass) {
-                    if c.innerMut && withMut && !c.isDMut {
-                        "&amp;(mut " ~ beg ~ esc(shown) ~ "</a>)"
-                    } else {
-                        "&amp;(" ~ beg ~ esc(shown) ~ "</a>)"
-                    }
-                } else { beg ~ esc(shown) ~ "</a>" }
+                self.dumpClassName(c, self.typeName(shown, href-> href), andClass-> andClass, withMut-> withMut)
             }
             c: &ClassType => {
-                let (beg, end) = if (!self.isLinked(c.module)) {
-                    ("", "")
+                let href = if (!self.isLinked(c.module)) {
+                    ""
                 } else if self.isLocal(c.module) {
-                    ("<a class=\"symbol-link\" href=\"#" ~ c.name ~ "\">", "</a>")
+                    "#" ~ c.name
                 } else {
-                    ("<a class=\"symbol-link\" href=\"" ~ c.module.toStr(sep-> "_") ~ ".html#" ~ c.name ~ "\">", "</a>")
+                    c.module.toStr(sep-> "_") ~ ".html#" ~ c.name
                 };
 
-                if (c.isClass && andClass) {
-                    if c.innerMut && withMut && !c.isDMut {
-                        "&amp;(mut " ~ beg ~ esc(c.fullName) ~ end ~ ")"
-                    } else {
-                        "&amp;(" ~ beg ~ esc(c.fullName) ~ end ~ ")"
-                    }
-                } else { beg ~ esc(c.fullName) ~ end }
+                self.dumpClassName(c, self.typeName(c.fullName, href-> href), andClass-> andClass, withMut-> withMut)
             }
             e: &EnumType if (self.relocated(e.fullName) != "") => {
                 let (href, shown) = self.relocate(e.fullName);
-                "<a class=\"symbol-link\" href=\"" ~ href ~ "\">" ~ esc(shown) ~ "</a>"
+                self.typeName(shown, href-> href)
             }
             e: &EnumType => {
-                if (!self.isLinked(e.module)) {
-                    esc(e.fullName)
+                let href = if (!self.isLinked(e.module)) {
+                    ""
                 } else if self.isLocal(e.module) {
-                    "<a class=\"symbol-link\" href=\"#" ~ e.name ~ "\">" ~ esc(e.fullName) ~ "</a>"
+                    "#" ~ e.name
                 } else {
-                    "<a class=\"symbol-link\" href=\"./" ~ e.module.toStr(sep-> "_") ~ ".html#" ~ e.name ~ "\">"
-                    ~ esc(e.fullName) ~ "</a>"
-                }
+                    "./" ~ e.module.toStr(sep-> "_") ~ ".html#" ~ e.name
+                };
+
+                self.typeName(e.fullName, href-> href)
             }
             o: &OptionType => {
                 std::format::format("({})?", self.dumpType(o.child, withMut-> withMut && !type.isDMut && !type.isDMut))
@@ -1075,15 +1071,15 @@ pub class HtmlBody over HtmlNode {
 
                 if (a.module.toStr() == "") { esc(a.fullName) } else if (self.relocated(a.fullName) != "") {
                     let (href, shown) = self.relocate(a.fullName);
-                    "<a class=\"symbol-link\" href=\"" ~ href ~ "\">" ~ esc(shown) ~ "</a>"
-                } else if (!self.isLinked(a.module)) { esc(a.fullName) } else {
-                    let beg = if self.isLocal(a.module) {
-                        "<a class=\"symbol-link\" href=\"#" ~ a.name ~ "\">"
+                    self.typeName(shown, href-> href)
+                } else if (!self.isLinked(a.module)) { self.typeName(a.fullName) } else {
+                    let href = if self.isLocal(a.module) {
+                        "#" ~ a.name
                     } else {
-                        "<a class=\"symbol-link\" href=\"" ~ a.module.toStr(sep-> "_") ~ ".html#" ~ a.name ~ "\">"
+                        a.module.toStr(sep-> "_") ~ ".html#" ~ a.name
                     };
 
-                    beg ~ esc(a.fullName) ~ "</a>"
+                    self.typeName(a.fullName, href-> href)
                 }
             }
             _ => { "" }
@@ -1096,6 +1092,40 @@ pub class HtmlBody over HtmlNode {
         } else {
             inner
         }
+    }
+
+    /**
+     * @returns: the html of the name of a type, the last component of its qualified name (its
+     *    template arguments kept), linked to 'href' when it is set and with the qualified name in
+     *    its tooltip when it is shortened
+     * @params:
+     *    - fullName: the qualified name of the type ('std::config::config_::Config')
+     *    - href: the already escaped url of its declaration, "" when the site does not document it
+     * */
+    fn typeName(self, fullName: [c8], href: [c8] = "")-> [c8] {
+        let short = shortTypeName(fullName);
+        let title = if (short == fullName) { "" } else { " title=\"" ~ esc(fullName) ~ "\"" };
+
+        if (href.len != 0us) {
+            return "<a class=\"symbol-link\" href=\"" ~ href ~ "\"" ~ title ~ ">" ~ esc(short) ~ "</a>";
+        }
+
+        if (title.len == 0us) return esc(short);
+        "<span class=\"y_type\"" ~ title ~ ">" ~ esc(short) ~ "</span>"
+    }
+
+    /**
+     * @returns: the html of a class type whose name is already rendered: a reference to a class
+     *    ('&(Foo)', '&(mut Foo)'), or the name alone for a record or when 'andClass' is unset
+     * */
+    fn dumpClassName(self, c: &ClassType, name: [c8], andClass: bool, withMut: bool)-> [c8] {
+        if (c.isClass && andClass) {
+            if c.innerMut && withMut && !c.isDMut {
+                "&amp;(mut " ~ name ~ ")"
+            } else {
+                "&amp;(" ~ name ~ ")"
+            }
+        } else { name }
     }
 
     /**
@@ -1334,6 +1364,26 @@ pub fn visibleLen(html: [c8])-> usize {
     }
 
     len
+}
+
+/**
+ * @returns: the name of a type without the modules qualifying it, its template arguments left as
+ *    they are ('Foo!{i32}' for 'app::impl_::Foo!{i32}')
+ * */
+pub fn shortTypeName(fullName: [c8])-> [c8] {
+    let (base, args) = if let Ok(i) = std::algorithm::searching::find(fullName, '!') {
+        (fullName[0us .. i], fullName[i .. $])
+    } else { (fullName, "") };
+
+    // a reversed range would iterate downwards
+    if (base.len < 2us) return fullName;
+
+    let mut start = 0us;
+    for i in 1us .. base.len {
+        if (base[i - 1us] == ':'c8 && base[i] == ':'c8) start = i + 1us;
+    }
+
+    base[start .. $] ~ args
 }
 
 /**

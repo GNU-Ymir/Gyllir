@@ -203,7 +203,10 @@ calls `run()`; every sub-command is dispatched and implemented from there.
   - `doc.yr` — `RepoDocBuilder`: entry point for `gyllir doc`, wiring `gyllir/doc/*` together.
     Only the modules `ReexportTable::isDocumented` accepts get a page (the public ones, every one
     with `--private`, `privateRequested`); a page generated with `--private` carries
-    `head::__PRIVATE_META__`, which `pagesUpToDate` compares against the flag.
+    `head::__PRIVATE_META__`, which `pagesUpToDate` compares against the flag. It also writes
+    `search-index.js` (`defaults::__SEARCH_INDEX_FILE__`, `SymbolIndex::toJs`: a script assigning
+    `window.GYLLIR_INDEX`, so a file:// site can load it), which the Ctrl K search of the pages
+    reads; a site without one is regenerated.
   - `coverage.yr` — `RepoCoverageBuilder`: `gyllir doc --coverage`/`--coverage-file`/
     `--coverage-only`, renders the coverage the unittest executable left in the package root into
     `<doc output>/__coverage/` (a summary, a page per source file, and a `coverage.json` of the
@@ -254,7 +257,12 @@ calls `run()`; every sub-command is dispatched and implemented from there.
     `formatter.yr`, `ressources.yr`), using the static assets under `res/`. `body.yr` lays every
     signature out through `signature()`: one line when it fits `__SIGNATURE_WIDTH__` visible
     columns, one parameter per line otherwise, then the `throws` and the template test (`if ...`)
-    on lines of their own; every string from the doc json goes through `esc`. The header of a
+    on lines of their own; every string from the doc json goes through `esc`. A type is named by
+    its last component (`shortTypeName`), its qualified name in the `title` of its link, or of a
+    `<span class="y_type">` when the site does not document it; every declaration carries
+    `data-protection`. The pages are read through an explorer `res/js/main.js` builds out of that
+    markup (modules | symbols of the module | one symbol, named by the url hash: `#Class.method`,
+    `#Class.self~2` for an overload), the markup itself being the page without javascript. The header of a
     declaration shows its template parameters and its test (`.y_template_params`,
     `.y_template_test`). `graph.yr` draws the
     inheritance graphs `body.yr` puts in the pages (a class's *Hierarchy*: ancestors then every
