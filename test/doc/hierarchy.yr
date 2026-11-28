@@ -1,4 +1,4 @@
-use gyllir::doc::{hierarchy, loader, symbols};
+use gyllir::doc::{hierarchy, loader, reexport, symbols};
 use gyllir::doc::types::{_, any, class_};
 
 use std::config::{_, json};
@@ -172,4 +172,62 @@ __test qualify_leaves_a_qualified_name_alone {
     assert(hierarchy::qualify("app::Base", "app") == "app::Base", "a qualified name should be left alone");
     assert(hierarchy::qualify("Box", "app::shapes") == "app::shapes::Box", "a template name should be qualified");
     assert(hierarchy::qualify("Box", "") == "Box", "nothing to qualify a name with in the root module");
+}
+
+/**
+ * @returns: the inheritance graph of a documentation json, with its re-exports resolved
+ * */
+prv fn graphWith(cfg: &Config, showPrivate: bool)-> &hierarchy::InheritanceGraph {
+    let root = (SymbolLoader()).load(cfg);
+    copy hierarchy::InheritanceGraph(root, reexports-> copy reexport::ReexportTable(root, showPrivate-> showPrivate))
+}
+
+/**
+ * The public module 'app' re-exports the class 'Shape' of a private module, declares 'Circle' over
+ * it, and 'Square' over its private class 'Hidden'
+ * */
+prv fn reexportSample()-> &Config {
+    json #{
+        "kind" : "module",
+        "name" : "",
+        "childs" : [
+            {"kind" : "module", "name" : "app", "protect" : "pub", "childs" : [
+                {"kind" : "def", "name" : "app::Shape", "protect" : "pub", "type" : {"kind" : "class", "name" : "app::impl_::Shape"}},
+                {"kind" : "class", "name" : "app::Circle", "protect" : "pub",
+                 "ancestor" : {"kind" : "class", "name" : "app::impl_::Shape"}},
+                {"kind" : "class", "name" : "app::Hidden", "protect" : "prv"},
+                {"kind" : "class", "name" : "app::Square", "protect" : "pub",
+                 "ancestor" : {"kind" : "class", "name" : "app::Hidden"}},
+                {"kind" : "module", "name" : "app::impl_", "protect" : "prv", "childs" : [
+                    {"kind" : "class", "name" : "app::impl_::Shape", "protect" : "pub"}
+                ]}
+            ]}
+        ]
+    }
+}
+
+__test reexported_class_is_drawn_where_it_is_documented {
+    // A class of a private module re-exported by a public one is drawn (and linked) as the public
+    // module documents it, its relations kept under its qualified name
+    let g = graphWith(reexportSample(), showPrivate-> false);
+    if let Ok(n) = g.find("app::impl_::Shape") {
+        assert(n.module == "app::impl_", "the module of a node is the one declaring it");
+        assert(n.page == "app", "the page of a re-exported class is the one of the module re-exporting it");
+        assert(n.anchor == "Shape" && n.display == "Shape", "a re-exported class is named as the def");
+    } else assert(false, "the re-exported class should be in the graph");
+
+    assert(g.children("app::impl_::Shape") == ["app::Circle"], "the class declared over it should be its child");
+}
+
+__test undocumented_class_is_left_out_of_the_graph {
+    // A private class is not drawn by default, a class declared over it naming it as an ancestor
+    // the site does not document
+    let hidden = graphWith(reexportSample(), showPrivate-> false);
+    if let Ok(_) = hidden.find("app::Hidden") { assert(false, "a private class should not be drawn by default"); }
+    if let Ok(n) = hidden.find("app::Square") {
+        assert(n.ancestor == "app::Hidden", "the ancestor should still be named");
+    } else assert(false, "the public class should be drawn");
+
+    let shown = graphWith(reexportSample(), showPrivate-> true);
+    if let Ok(_) = shown.find("app::Hidden") {} else assert(false, "a private class should be drawn with '--private'");
 }

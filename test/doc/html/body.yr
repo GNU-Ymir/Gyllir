@@ -1,8 +1,10 @@
 use gyllir::doc::{types::_, types::array, types::class_, types::enum_, types::fptr, types::map, types::option, types::pointer, types::range, types::scalar, types::slice, types::tuple};
 use gyllir::doc::html::body;
+use gyllir::doc::{loader, reexport};
 use gyllir::doc::symbols::{_, class_, ctor, def_, enum_, function, global, macro_, method, module, template_::_, template_::var, trait_, variable};
 
 use std::stream;
+use std::config::{_, json};
 
 fn dump(mod_: &Module)-> [c8] {
     let body        = copy HtmlBody("MyProject", mod_);
@@ -610,4 +612,156 @@ __test private_submodule_marked {
 
     assert(contains(dump(mod_), "<a href=\"mymod_inner.html\">inner</a> <span class=\"y_protection\">prv</span></td><td></td>"),
            "a private submodule should be marked as such");
+}
+
+/*!
+ * ====================================================================================================
+ * ====================================================================================================
+ * ===================================          RE-EXPORTS          ===================================
+ * ====================================================================================================
+ * ====================================================================================================
+ */
+
+/**
+ * A package whose public module 'app' re-exports a class and a function of private modules, declares
+ * a function taking the class, a private function and a value def
+ * */
+prv fn reexportSample()-> &Config {
+    json #{
+        "kind" : "module",
+        "name" : "",
+        "childs" : [
+            {"kind" : "module", "name" : "app", "protect" : "pub", "childs" : [
+                {"kind" : "def", "name" : "app::File", "protect" : "pub", "type" : {"kind" : "class", "name" : "app::file::File"}},
+                {"kind" : "def", "name" : "app::absolute", "protect" : "pub", "value" : "app::sys::absolute"},
+                {"kind" : "def", "name" : "app::MAX", "protect" : "pub", "value" : "42"},
+                {"kind" : "function", "name" : "app::open", "protect" : "pub",
+                 "params" : [{"name" : "f", "mutability" : "", "ref" : false, "lazy" : false,
+                              "type" : {"kind" : "class", "name" : "app::file::File", "mutability" : ""}}]},
+                {"kind" : "function", "name" : "app::helper", "protect" : "prv"},
+                {"kind" : "module", "name" : "app::file", "protect" : "prv", "childs" : [
+                    {"kind" : "class", "name" : "app::file::File", "protect" : "pub", "doc" : "a file"}
+                ]},
+                {"kind" : "module", "name" : "app::sys", "protect" : "prv", "childs" : [
+                    {"kind" : "function", "name" : "app::sys::absolute", "protect" : "pub", "doc" : "make it absolute"}
+                ]}
+            ]}
+        ]
+    }
+}
+
+/**
+ * @returns: the page of the module 'app' of 'reexportSample', as 'gyllir doc' renders it
+ * */
+prv fn dumpApp(showPrivate: bool)-> [c8] {
+    let root      = (SymbolLoader()).load(reexportSample());
+    let reexports = copy reexport::ReexportTable(root, showPrivate-> showPrivate);
+
+    let mut app: &Module = copy Module("", "", INTERNAL_LOCATION, Protection::PUB);
+    if let r: &Module = root {
+        for c in r.childs if let m: &Module = c { app = m; }
+    }
+
+    let body        = copy HtmlBody("MyProject", app, reexports-> reexports);
+    let dmut stream = copy StringStream();
+    body.dumpHtml(alias stream);
+    stream[]
+}
+
+__test reexported_declarations_are_documented_as_themselves {
+    // The defs re-exporting a class and a function are documented as that class and that function,
+    // under the name of the def, the documentation preceded by where they are declared
+    let page = dumpApp(showPrivate-> false);
+    assert(contains(page, "data-kind=\"class\">class</span>\n    <span class=\"y_symbol_name symbol-link\">File</span>"),
+           "the def re-exporting a class should be documented as a class");
+    assert(contains(page, "data-kind=\"fn\">fn</span>\n    <span class=\"y_symbol_name symbol-link\">absolute</span>"),
+           "the def re-exporting a function should be documented as a function");
+    assert(contains(page, "pub fn absolute()-> </code>"), "the function should be displayed under the name of the def");
+    assert(contains(page, "<p>make it absolute</p>"), "the documentation of the function should be shown");
+    assert(contains(page, "<p class=\"doc-reexport\">Re-exported from <code>app::sys::absolute</code></p>"),
+           "a module without a page of its own is named, not linked");
+    assert(!contains(page, "data-kind=\"def\">def</span>\n    <span class=\"y_symbol_name symbol-link\">absolute</span>"),
+           "the def itself should not be documented");
+}
+
+__test value_def_stays_a_def {
+    // A def naming nothing the site declares is documented as it is
+    let page = dumpApp(showPrivate-> false);
+    assert(contains(page, "pub def MAX = 42</code>"), "a value def should be documented as a def");
+}
+
+__test reexport_links_to_the_private_page_with_private {
+    // With '--private' the private module has its page, the declaration links to it
+    let page = dumpApp(showPrivate-> true);
+    assert(contains(page, "Re-exported from <a class=\"symbol-link\" href=\"app_sys.html#absolute\">app::sys::absolute</a>"),
+           "the declaration should link to the page of its module");
+}
+
+__test type_of_a_private_module_links_to_its_reexport {
+    // A type declared in a private module and re-exported is named and linked as the public module
+    // re-exports it
+    let page = dumpApp(showPrivate-> false);
+    assert(contains(page, "f: &amp;(<a class=\"symbol-link\" href=\"#File\">app::File</a>)"),
+           "the type should link to the re-export on the page");
+}
+
+__test private_symbols_are_hidden_by_default {
+    // A private declaration is only documented with '--private'
+    let hidden = dumpApp(showPrivate-> false);
+    assert(!contains(hidden, "id=\"helper\""), "a private function should not be documented by default");
+
+    let shown = dumpApp(showPrivate-> true);
+    assert(contains(shown, "id=\"helper\""), "a private function should be documented with '--private'");
+}
+
+__test private_members_are_hidden_by_default {
+    // A private method of a public class is only documented with '--private', a protected one always
+    let dmut c = copy ClassSymbol("app::Foo", "", INTERNAL_LOCATION, Protection::PUB);
+    let m1     = copy Method("hidden", "", INTERNAL_LOCATION, Protection::PRV);
+    let m2     = copy Method("kept", "", INTERNAL_LOCATION, Protection::PROT);
+    c.methods = copy [m1, m2];
+
+    let dmut mod_  = copy Module("app", "", INTERNAL_LOCATION, Protection::PUB);
+    let s: &Symbol = c;
+    mod_.childs = copy [s];
+
+    let root: &Symbol = mod_;
+    let dmut stream   = copy StringStream();
+    (copy HtmlBody("MyProject", mod_, reexports-> copy reexport::ReexportTable(root, showPrivate-> false))).dumpHtml(alias stream);
+
+    assert(!contains(stream[], "id=\"hidden\""), "a private method should not be documented by default");
+    assert(contains(stream[], "id=\"kept\""), "a protected method should be documented");
+}
+
+__test reexported_overload_set_of_template_defs {
+    // An overload set of template defs named like the def re-exporting them is documented as them
+    let root = (SymbolLoader()).load(json #{
+        "kind" : "module",
+        "name" : "",
+        "childs" : [
+            {"kind" : "module", "name" : "app", "protect" : "pub", "childs" : [
+                {"kind" : "def", "name" : "app::isPtr", "protect" : "pub", "value" : "isPtr"},
+                {"kind" : "module", "name" : "app::impl_", "protect" : "prv", "childs" : [
+                    {"kind" : "template", "name" : "isPtr", "protect" : "pub",
+                     "templates" : [{"kind" : "any", "content" : "T"}],
+                     "content" : [{"kind" : "def", "name" : "isPtr", "protect" : "pub", "value" : "true"}]},
+                    {"kind" : "template", "name" : "isPtr", "protect" : "pub",
+                     "templates" : [{"kind" : "any", "content" : "U"}],
+                     "content" : [{"kind" : "def", "name" : "isPtr", "protect" : "pub", "value" : "false"}]}
+                ]}
+            ]}
+        ]
+    });
+
+    let mut app: &Module = copy Module("", "", INTERNAL_LOCATION, Protection::PUB);
+    if let r: &Module = root {
+        for c in r.childs if let m: &Module = c { app = m; }
+    }
+
+    let dmut stream = copy StringStream();
+    (copy HtmlBody("MyProject", app, reexports-> copy reexport::ReexportTable(root, showPrivate-> false))).dumpHtml(alias stream);
+
+    assert(contains(stream[], "pub def isPtr {T} = true</code>"), "the first overload should be documented");
+    assert(contains(stream[], "pub def isPtr {U} = false</code>"), "the second overload should be documented");
+    assert(!contains(stream[], "pub def isPtr = isPtr</code>"), "the re-export itself should not be documented");
 }
