@@ -2,6 +2,9 @@ in text;
 
 use std::stream;
 
+/**
+ * A run of free text, written as is: a comment may hold html on purpose (e.g. '<hr>')
+ * */
 @final
 pub class CommentText over CommentNode {
     let _content: [c8];
@@ -10,11 +13,15 @@ pub class CommentText over CommentNode {
         with _content = content
     {}
 
+    pub over isBlock(self)-> bool {
+        false
+    }
+
     pub over dumpHtml(self, dmut stream: &StringStream) {
         stream:.write(self._content);
     }
 
-    pub over dumpTextShort(self)-> [c8] {
+    pub over dumpInline(self)-> [c8] {
         self._content
     }
 

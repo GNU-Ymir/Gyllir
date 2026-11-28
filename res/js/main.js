@@ -587,25 +587,6 @@
     }
 
     /* ---------------------------------------------------------------------
-     * Long doc-comment sections ("@params"/"@returns"/…) — a small standalone
-     * toggle, not converted to <details> since it sits inside a <dt>/<dd> pair.
-     * ------------------------------------------------------------------- */
-
-    function initDescClosing() {
-        document.addEventListener("click", function (evt) {
-            var span = evt.target.closest(".desc-closing");
-            if (!span) return;
-
-            var dt = span.closest("dt");
-            var dd = dt ? dt.nextElementSibling : null;
-            if (!dd || dd.tagName !== "DD") return;
-
-            dd.hidden = !dd.hidden;
-            span.textContent = dd.hidden ? "[+]" : "[−]";
-        });
-    }
-
-    /* ---------------------------------------------------------------------
      * Syntax highlighting
      * ------------------------------------------------------------------- */
 
@@ -693,6 +674,12 @@
         registerYmirLanguage();
         hljs.configure({ languages: [] });
         document.querySelectorAll("code").forEach(function (block) {
+            // plain text blocks ("```text") are left alone, and so are the languages this
+            // highlight.js build does not know, rather than guessed at
+            if (block.classList.contains("nohighlight")) return;
+            var languageMatch = block.className.match(/language-(\S+)/);
+            if (languageMatch && !hljs.getLanguage(languageMatch[1])) return;
+
             if (block.querySelector("a")) {
                 highlightWithLinks(block);
             } else {
@@ -720,6 +707,5 @@
 
         initSymbolNavigation();
         jumpToRequestedSymbol(searchIndex);
-        initDescClosing();
     });
 })();

@@ -10,6 +10,10 @@ use std::syntax;
 
 /**
  * A comment node used to format the comments of a symbol
+ *
+ * The root node (empty head) is the free text of a comment, followed by its '@sections', each of
+ * which is a node named after its head. Their content is a flow of inline nodes (text, style),
+ * grouped into paragraphs, and of block nodes (code blocks, lists) set between them.
  * */
 pub class CommentNode {
 
@@ -79,6 +83,47 @@ pub class CommentNode {
         stream[]
     }
 
+    /**
+     * @returns: the title of a section, "" for the root node
+     * */
+    pub fn title(self)-> [c8] {
+        match self._head {
+            ""                   => { "" }
+            "param" | "params"   => { "Parameters" }
+            "return" | "returns" => { "Returns" }
+            "throw" | "throws"   => { "Throws" }
+            "complexity"         => { "Complexity" }
+            "assume" | "assumes" => { "Assumes" }
+            "assert" | "asserts" => { "Assertions" }
+            "example"            => { "Example" }
+            "warning"            => { "Warning" }
+            "info" | "infos"     => { "Information" }
+            "note" | "notes"     => { "Note" }
+            "see"                => { "See also" }
+            "authors" | "author" => { "Authors" }
+            "license"            => { "License" }
+            _                    => { self.capitalizedHead() }
+        }
+    }
+
+    /**
+     * @returns: true iif the node is set apart from the text around it (a code block, a list, a
+     *    section), false for the inline nodes a paragraph is made of
+     * */
+    pub fn isBlock(self)-> bool {
+        true
+    }
+
+    /**
+     * @returns: true iif the node is a section rendered as a callout (warnings, notes)
+     * */
+    pub fn isCallout(self)-> bool {
+        match self._head {
+            "warning" | "info" | "infos" | "note" | "notes" => { true }
+            _ => { false }
+        }
+    }
+
     /*!
      * ====================================================================================================
      * ====================================================================================================
@@ -91,51 +136,259 @@ pub class CommentNode {
      * Transform the node into html
      * @params:
      *    - stream: the stream to populate
+     * @info: writes nothing for a node without content, so an undocumented symbol gets no doc block
      */
     pub fn dumpHtml(self, dmut stream: &StringStream) {
-        if (self._childrens.len == 0 && self._head == "description") return;
-
-        stream:.write("<dt class=\"head\">");
-        let dmut innerStream = copy StringStream();
-        for i in self._childrens {
-            i.dumpHtml(alias innerStream);
+        if (self._head == "") {
+            self.dumpRoot(alias stream);
+        } else {
+            self.dumpSection(alias stream);
         }
-
-        if (self._head != "" && innerStream[].len > 256) {
-            stream:.write("<span class=\"desc-closing\">[−]</span> ");
-        }
-
-        match self._head {
-            "param" | "params"   => { stream:.write("Parameters"); }
-            "return" | "returns" => { stream:.write("Returns"); }
-            "throw" | "throws"   => { stream:.write("Throws"); }
-            "complexity"         => { stream:.write("Complexity"); }
-            "assume" | "assumes" => { stream:.write("Assumes"); }
-            "assert" | "asserts" => { stream:.write("Assertions"); }
-            "example"            => { stream:.write("Example"); }
-            "warning"            => { stream:.write("Warning"); }
-            "info" | "infos"     => { stream:.write("Information"); }
-            "authors" | "author" => { stream:.write("Authors"); }
-            "license"            => { stream:.write("License"); }
-            _                    => { stream:.write(self.capitalizedHead()); }
-        }
-
-        stream:.write("</dt><dd>", innerStream[], "</dd>");
     }
 
     /**
-     * Dump a short version of the comment
+     * Dump the free text of the comment, then its sections
+     * */
+    fn dumpRoot(self, dmut stream: &StringStream) {
+        let mut flow: [&CommentNode] = [];
+        for c in self._childrens if !c.isSection() { flow ~= [c]; }
+
+        let desc = dumpFlow(flow);
+        if (desc.len != 0us) {
+            stream:.write("<div class=\"doc-desc\">", desc, "</div>");
+        }
+
+        for c in self._childrens if c.isSection() {
+            c.dumpHtml(alias stream);
+        }
+    }
+
+    /**
+     * Dump a section, a collapsible block titled by its head, or a callout
+     * */
+    fn dumpSection(self, dmut stream: &StringStream) {
+        let body = if (self._head == "param" || self._head == "params") {
+            dumpFlow(self._childrens, params-> true)
+        } else {
+            dumpFlow(self._childrens)
+        };
+
+        if (body.len == 0us) return;
+
+        let cls = sectionClass(self._head);
+        if (self.isCallout()) {
+            stream:.write("<aside class=\"doc-callout doc-", cls, "\"><div class=\"doc-callout-head\">",
+                          self.title(), "</div><div class=\"doc-section-body\">", body, "</div></aside>");
+        } else {
+            stream:.write("<details class=\"doc-section doc-", cls, "\" open><summary>",
+                          self.title(), "</summary><div class=\"doc-section-body\">", body, "</div></details>");
+        }
+    }
+
+    /**
+     * Dump the node as the content of a '@params' section, where a list item starting with
+     * 'name:' documents the parameter 'name'
+     * */
+    pub fn dumpParamsHtml(self, dmut stream: &StringStream) {
+        self.dumpHtml(alias stream);
+    }
+
+    /**
+     * @returns: true iif the node is an '@section' of the comment
+     * */
+    pub fn isSection(self)-> bool {
+        self._head != ""
+    }
+
+    /**
+     * Dump a short version of the comment: the first sentence of its free text
+     * @returns: "" when the comment has no free text
      * */
     pub fn dumpTextShort(self)-> [c8] {
         if self._head != "" return "";
 
-        let mut result = "";
+        // the inline content up to the first block or the first blank line
+        let dmut inline = copy StringStream();
         for i in self._childrens {
-            result ~= i.dumpTextShort();
+            if (i.isBlock()) break;
+            inline:.write(i.dumpInline());
         }
 
-        result
+        let paragraphs = splitParagraphs(inline[]);
+        if (paragraphs.len == 0us) return "";
+
+        firstSentence(collapseWhite(paragraphs[0]))
+    }
+
+    /**
+     * @returns: the html of an inline node, "" for a block node
+     * */
+    pub fn dumpInline(self)-> [c8] {
+        ""
     }
 
     impl Streamable;
+}
+
+/*!
+ * ====================================================================================================
+ * ====================================================================================================
+ * ======================================          FLOW          ======================================
+ * ====================================================================================================
+ * ====================================================================================================
+ */
+
+/**
+ * Dump a flow of nodes, the consecutive inline nodes being grouped into paragraphs
+ * @params:
+ *    - nodes: the nodes to dump
+ *    - tight: true to write the paragraph of a flow holding only one without its '<p>' (a list
+ *             item, whose text may be followed by a sub list)
+ *    - params: true iif the flow is the content of a '@params' section
+ * @returns: the html of the flow, "" if it holds nothing but white spaces
+ * */
+pub fn dumpFlow(nodes: [&CommentNode], tight: bool = false, params: bool = false)-> [c8] {
+    // each part is (true, the text of a paragraph) or (false, the html of a block)
+    let mut parts: [([c8], bool)] = [];
+    let dmut inline = copy StringStream();
+    let mut nbParagraphs = 0us;
+
+    for n in nodes {
+        if (n.isBlock()) {
+            for p in splitParagraphs(inline[]) {
+                parts ~= [(p, true)];
+                nbParagraphs += 1us;
+            }
+
+            inline:.clear();
+            let dmut block = copy StringStream();
+            if (params) {
+                n.dumpParamsHtml(alias block);
+            } else {
+                n.dumpHtml(alias block);
+            }
+
+            parts ~= [(block[], false)];
+        } else {
+            inline:.write(n.dumpInline());
+        }
+    }
+
+    for p in splitParagraphs(inline[]) {
+        parts ~= [(p, true)];
+        nbParagraphs += 1us;
+    }
+
+    let dmut stream = copy StringStream();
+    for p in parts {
+        if (p.1 && !(tight && nbParagraphs == 1us)) {
+            stream:.write("<p>", p.0, "</p>");
+        } else {
+            stream:.write(p.0);
+        }
+    }
+
+    stream[]
+}
+
+/**
+ * @returns: the paragraphs of an inline content, trimmed, a paragraph ending on a line holding
+ *    nothing but white spaces; the blank ones are dropped
+ * */
+pub fn splitParagraphs(content: [c8])-> [[c8]] {
+    let mut res: [[c8]] = [];
+    let mut start = 0us, mut lineStart = 0us, mut blank = true;
+
+    for i, c in content {
+        if (c == '\n'c8) {
+            if (blank && lineStart != 0us) {
+                let p = trimWhite(content[start .. lineStart]);
+                if (p.len != 0us) res ~= [p];
+                start = i + 1us;
+            }
+
+            lineStart = i + 1us;
+            blank = true;
+        } else if (!isWhite(c)) {
+            blank = false;
+        }
+    }
+
+    let p = trimWhite(content[start .. $]);
+    if (p.len != 0us) res ~= [p];
+
+    res
+}
+
+/**
+ * @returns: the content without its leading and trailing white spaces
+ * */
+pub fn trimWhite(content: [c8])-> [c8] {
+    let mut start = 0us, mut end = content.len;
+    while start < end && isWhite(content[start]) { start += 1us; }
+    while end > start && isWhite(content[end - 1us]) { end -= 1us; }
+
+    content[start .. end]
+}
+
+/**
+ * @returns: the content, every run of white spaces replaced by a single space
+ * */
+pub fn collapseWhite(content: [c8])-> [c8] {
+    let dmut stream = copy StringStream();
+    let mut wasWhite = false;
+    for c in content {
+        if (isWhite(c)) {
+            if (!wasWhite) stream:.write(' 'c8);
+            wasWhite = true;
+        } else {
+            stream:.write(c);
+            wasWhite = false;
+        }
+    }
+
+    trimWhite(stream[])
+}
+
+/**
+ * @returns: the first sentence of a text, up to its first '.' followed by a white space (or
+ *    ending the text), the whole text when there is none
+ * */
+pub fn firstSentence(content: [c8])-> [c8] {
+    for i, c in content {
+        if (c == '.'c8 && (i + 1us == content.len || isWhite(content[i + 1us]))) {
+            return content[0us .. i + 1us];
+        }
+    }
+
+    content
+}
+
+/**
+ * @returns: the class naming a section in the html, its head with nothing but letters
+ * */
+fn sectionClass(head: [c8])-> [c8] {
+    match head {
+        "param"   => { return "params"; }
+        "return"  => { return "returns"; }
+        "throw"   => { return "throws"; }
+        "infos"   => { return "info"; }
+        "notes"   => { return "note"; }
+        "author"  => { return "authors"; }
+        "assume"  => { return "assumes"; }
+        "assert"  => { return "asserts"; }
+        _ => {}
+    }
+
+    let dmut stream = copy StringStream();
+    for c in head {
+        if ((c >= 'a'c8 && c <= 'z'c8) || (c >= '0'c8 && c <= '9'c8)) stream:.write(c);
+        else stream:.write('-'c8);
+    }
+
+    stream[]
+}
+
+fn isWhite(c: c8)-> bool {
+    c == ' 'c8 || c == '\n'c8 || c == '\t'c8 || c == '\r'c8
 }

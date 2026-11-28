@@ -2,175 +2,197 @@ use gyllir::doc::comment::parser;
 
 use std::stream;
 
-__test plain_text_no_markup {
-    // Plain text with no markup is kept as-is, and bubbles up through dumpTextShort()
-    let p           = copy CommentParser("hello world");
+fn html(content: [c8])-> [c8] {
+    let p           = copy CommentParser(content);
     let dmut stream = copy StringStream();
     p.dumpHtml(alias stream);
+    stream[]
+}
 
-    assert(stream[] == "<dt class=\"head\"></dt><dd>hello world</dd>", "unexpected html for plain text");
-    assert(p.dumpTextShort() == "hello world", "unexpected short text for plain text");
+fn desc(inner: [c8])-> [c8] {
+    "<div class=\"doc-desc\">" ~ inner ~ "</div>"
+}
+
+fn section(cls: [c8], title: [c8], inner: [c8])-> [c8] {
+    "<details class=\"doc-section doc-" ~ cls ~ "\" open><summary>" ~ title ~ "</summary><div class=\"doc-section-body\">"
+        ~ inner ~ "</div></details>"
+}
+
+__test plain_text_no_markup {
+    // Plain text with no markup is one paragraph of the description, and its own short text
+    assert(html("hello world") == desc("<p>hello world</p>"), "unexpected html for plain text");
+    assert((copy CommentParser("hello world")).dumpTextShort() == "hello world", "unexpected short text for plain text");
 }
 
 __test leading_star_stripped_per_line {
     // A leading "*" on a line (the doc-comment continuation marker) is stripped, once per line
-    let p           = copy CommentParser(" * line one\n * line two");
-    let dmut stream = copy StringStream();
-    p.dumpHtml(alias stream);
-
-    assert(stream[] == "<dt class=\"head\"></dt><dd>  line one\n  line two</dd>", "unexpected html with leading stars");
-    assert(p.dumpTextShort() == "  line one\n  line two", "unexpected short text with leading stars");
+    assert(html(" * line one\n * line two") == desc("<p>line one\n  line two</p>"), "unexpected html with leading stars");
+    assert((copy CommentParser(" * line one\n * line two")).dumpTextShort() == "line one line two",
+           "unexpected short text with leading stars");
 }
 
 __test empty_input_parses_empty_root {
-    // An empty input parses to an empty root node
-    let p           = copy CommentParser("");
-    let dmut stream = copy StringStream();
-    p.dumpHtml(alias stream);
-
-    assert(stream[] == "<dt class=\"head\"></dt><dd></dd>", "unexpected html for empty content");
-    assert(p.dumpTextShort() == "", "unexpected short text for empty content");
+    // An empty comment writes nothing at all, an undocumented symbol gets no doc block
+    assert(html("") == "", "unexpected html for empty content");
+    assert(html(" \n  \n") == "", "a comment holding nothing but white spaces should write nothing");
+    assert((copy CommentParser("")).dumpTextShort() == "", "unexpected short text for empty content");
 }
 
 __test escape_sequences_converted {
     // Escape sequences (e.g. "\n") are converted to their real character
-    let p           = copy CommentParser("a \\n b");
-    let dmut stream = copy StringStream();
-    p.dumpHtml(alias stream);
+    assert(html("a \\n b") == desc("<p>a \n b</p>"), "unexpected html for an escaped newline");
+}
 
-    assert(stream[] == "<dt class=\"head\"></dt><dd>a \n b</dd>", "unexpected html for an escaped newline");
-    assert(p.dumpTextShort() == "a \n b", "unexpected short text for an escaped newline");
+__test blank_line_separates_paragraphs {
+    // A line holding nothing but white spaces ends a paragraph
+    assert(html("one\nstill one\n  \ntwo") == desc("<p>one\nstill one</p><p>two</p>"), "unexpected paragraphs");
 }
 
 __test head_section_parsed_into_subnode {
-    // An "@head:" section is parsed into its own sub node, excluded from the short text
-    let p           = copy CommentParser("@params: some text");
-    let dmut stream = copy StringStream();
-    p.dumpHtml(alias stream);
-
-    assert(stream[] == "<dt class=\"head\"></dt><dd><dt class=\"head\">Parameters</dt><dd> some text</dd></dd>",
+    // An "@head:" section is a collapsible section of its own, excluded from the short text
+    assert(html("@params: some text") == section("params", "Parameters", "<p>some text</p>"),
            "unexpected html for a \"@params:\" section");
-    assert(p.dumpTextShort() == "", "an \"@head\" section should not contribute to the short text");
+    assert((copy CommentParser("@params: some text")).dumpTextShort() == "",
+           "an \"@head\" section should not contribute to the short text");
 }
 
 __test head_section_without_colon {
-    // The trailing ":" of a "@head" is optional; without it, no leading space is kept
-    let p           = copy CommentParser("@custom no colon text");
-    let dmut stream = copy StringStream();
-    p.dumpHtml(alias stream);
-
-    assert(stream[] == "<dt class=\"head\"></dt><dd><dt class=\"head\">Custom</dt><dd>no colon text</dd></dd>",
+    // The trailing ":" of a "@head" is optional
+    assert(html("@custom no colon text") == section("custom", "Custom", "<p>no colon text</p>"),
            "unexpected html for a \"@head\" section without a colon");
 }
 
-__test fenced_code_block_becomes_code_node {
-    // A fenced code block becomes a CommentCode child, excluded from the short text
-    let p           = copy CommentParser("before\n```\nlet x = 1;\n```\nafter");
-    let dmut stream = copy StringStream();
-    p.dumpHtml(alias stream);
+__test sections_follow_the_description {
+    // The free text comes first, in its own block, then each section in order
+    assert(html("text\n@returns: r\n@complexity: c")
+           == desc("<p>text</p>") ~ section("returns", "Returns", "<p>r</p>") ~ section("complexity", "Complexity", "<p>c</p>"),
+           "unexpected html for a description followed by sections");
+}
 
-    assert(
-        stream[]
-        == "<dt class=\"head\"></dt><dd>before\n<pre><code class=\"language-ymir\">let x = 1;\n</code></pre>after</dd>",
-        "unexpected html for a fenced code block"
-    );
-    assert(p.dumpTextShort() == "before\nafter", "code block content should be excluded from the short text");
+__test warning_rendered_as_callout {
+    // "@warning" and "@note" are callouts rather than collapsible sections
+    assert(html("@warning: careful")
+           == "<aside class=\"doc-callout doc-warning\"><div class=\"doc-callout-head\">Warning</div><div class=\"doc-section-body\"><p>careful</p></div></aside>",
+           "unexpected html for a warning");
+    assert(html("@note: see")
+           == "<aside class=\"doc-callout doc-note\"><div class=\"doc-callout-head\">Note</div><div class=\"doc-section-body\"><p>see</p></div></aside>",
+           "unexpected html for a note");
+}
+
+__test params_listed_by_name {
+    // An item of a "@params" list starting with "name:" is the name of the parameter then its
+    // description, any other item stays a plain one
+    let out = html("@params:\n - a: the first\n - b : the second\n - something else");
+    let expected = "<ul class=\"doc-params\">"
+        ~ "<li><code class=\"doc-param-name\">a</code><div class=\"doc-param-desc\">the first</div></li>"
+        ~ "<li><code class=\"doc-param-name\">b</code><div class=\"doc-param-desc\">the second</div></li>"
+        ~ "<li>something else</li></ul>";
+
+    assert(out == section("params", "Parameters", expected), "unexpected html for a \"@params\" list");
+}
+
+__test fenced_code_block_becomes_code_node {
+    // A fenced code block is a block between two paragraphs, excluded from the short text
+    assert(html("before\n```\nlet x = 1;\n```\nafter")
+           == desc("<p>before</p><pre><code class=\"language-ymir\">let x = 1;\n</code></pre><p>after</p>"),
+           "unexpected html for a fenced code block");
+    assert((copy CommentParser("before\n```\nlet x = 1;\n```\nafter")).dumpTextShort() == "before",
+           "the short text should stop at the code block");
+}
+
+__test code_block_escaped {
+    // The content of a code block is text, never markup: a '<' cannot open an element
+    assert(html("```\nif a < b && c > d {}\n```")
+           == desc("<pre><code class=\"language-ymir\">if a &lt; b &amp;&amp; c &gt; d {}\n</code></pre>"),
+           "the content of a code block should be escaped");
+}
+
+__test code_block_language_kept {
+    // The language after the opening fence decides the highlighting: none for plain text, the
+    // named one otherwise, Ymir by default
+    assert(html("```text\n(?<name>x)\n```")
+           == desc("<pre data-lang=\"text\"><code class=\"nohighlight\">(?&lt;name&gt;x)\n</code></pre>"),
+           "a text block should not be highlighted");
+    assert(html("```bash\nls\n```") == desc("<pre data-lang=\"bash\"><code class=\"language-bash\">ls\n</code></pre>"),
+           "a block in another language should name it");
+    assert(html("```ymir\nlet x = 1;\n```") == desc("<pre><code class=\"language-ymir\">let x = 1;\n</code></pre>"),
+           "a block naming Ymir should be highlighted as Ymir");
+}
+
+__test escaped_block_does_not_swallow_the_sections {
+    // The regex module of midgard: an unescaped "<name>" in a block used to swallow everything
+    // after it; the warning following it is still a section of its own
+    let out = html("syntax:\n```text\n(?<name>x)  a named group\n```\n@warning: exponential");
+    assert(out
+           == desc("<p>syntax:</p><pre data-lang=\"text\"><code class=\"nohighlight\">(?&lt;name&gt;x)  a named group\n</code></pre>")
+              ~ "<aside class=\"doc-callout doc-warning\"><div class=\"doc-callout-head\">Warning</div><div class=\"doc-section-body\"><p>exponential</p></div></aside>",
+           "unexpected html for a text block followed by a warning");
 }
 
 __test dash_prefixed_lines_become_list {
     // "-" prefixed lines become <li> items wrapped in a <ul>
-    let p           = copy CommentParser("- item one\n- item two");
-    let dmut stream = copy StringStream();
-    p.dumpHtml(alias stream);
-
-    assert(stream[] == "<dt class=\"head\"></dt><dd><ul><li> item one\n</li><li> item two</li></ul></dd>",
+    assert(html("- item one\n- item two") == desc("<ul><li>item one</li><li>item two</li></ul>"),
            "unexpected html for a \"-\" list");
-    assert(p.dumpTextShort() == " item one\n item two", "unexpected short text for a \"-\" list");
 }
 
 __test plus_marker_equivalent_list {
     // "+" is an equivalent list item marker
-    let p           = copy CommentParser("+ plus one\n+ plus two");
-    let dmut stream = copy StringStream();
-    p.dumpHtml(alias stream);
-
-    assert(stream[] == "<dt class=\"head\"></dt><dd><ul><li> plus one\n</li><li> plus two</li></ul></dd>",
+    assert(html("+ plus one\n+ plus two") == desc("<ul><li>plus one</li><li>plus two</li></ul>"),
            "unexpected html for a \"+\" list");
 }
 
 __test inline_style_markers_parsed {
     // "**"/"__" (bold), "_"/"*" (italic) and "`" (inline code) markers are parsed into styled spans
-    let p           = copy CommentParser("a **bold** and _italic_ and `code`");
-    let dmut stream = copy StringStream();
-    p.dumpHtml(alias stream);
+    let expected = "a <strong>bold</strong> and <em>italic</em> and <code class=\"language-ymir\">code</code>";
+    assert(html("a **bold** and _italic_ and `code`") == desc("<p>" ~ expected ~ "</p>"), "unexpected html for inline styles");
+    assert((copy CommentParser("a **bold** and _italic_ and `code`")).dumpTextShort() == expected,
+           "unexpected short text for inline styles");
+}
 
-    let expected = "a <strong>bold</strong> and <em>italic</em> and <code class=\"language-ymir hljs\">code</code>";
-    assert(stream[] == "<dt class=\"head\"></dt><dd>" ~ expected ~ "</dd>", "unexpected html for inline styles");
-    // unlike other node kinds, CommentStyle keeps its tags in the short text too
-    assert(p.dumpTextShort() == expected, "unexpected short text for inline styles");
+__test inline_code_escaped {
+    // The content of an inline code is escaped too
+    assert(html("see `a<b>`") == desc("<p>see <code class=\"language-ymir\">a&lt;b&gt;</code></p>"),
+           "the content of an inline code should be escaped");
 }
 
 __test style_marker_requires_whitespace {
     // A style marker is only recognized when it follows whitespace, not in the middle of a word
-    let p           = copy CommentParser("a__b");
-    let dmut stream = copy StringStream();
-    p.dumpHtml(alias stream);
-
-    assert(stream[] == "<dt class=\"head\"></dt><dd>a__b</dd>", "unexpected html for a mid-word marker");
-    assert(p.dumpTextShort() == "a__b", "unexpected short text for a mid-word marker");
+    assert(html("a__b") == desc("<p>a__b</p>"), "unexpected html for a mid-word marker");
 }
 
 __test styles_parsed_inside_head_section {
     // Inline styles are also parsed inside the body of an "@head" section
-    let p           = copy CommentParser("@example:\n a **bold** word");
-    let dmut stream = copy StringStream();
-    p.dumpHtml(alias stream);
+    assert(html("@example:\n a **bold** word") == section("example", "Example", "<p>a <strong>bold</strong> word</p>"),
+           "unexpected html for a styled \"@head\" section");
+}
 
-    assert(
-        stream[]
-        == "<dt class=\"head\"></dt><dd><dt class=\"head\">Example</dt><dd>\n a <strong>bold</strong> word</dd></dd>",
-        "unexpected html for a styled \"@head\" section"
-    );
+__test short_text_is_the_first_sentence {
+    // The short text of a comment (the summary of a module in the table of its parent) is the
+    // first sentence of its first paragraph
+    assert((copy CommentParser("First one. Second\n one.\n\nOther")).dumpTextShort() == "First one.",
+           "the short text should stop at the end of the first sentence");
+    assert((copy CommentParser("No dot\n here\n\nOther")).dumpTextShort() == "No dot here",
+           "the short text should stop at the end of the first paragraph");
+    assert((copy CommentParser("version 1.2 is out")).dumpTextShort() == "version 1.2 is out",
+           "a dot inside a word does not end a sentence");
 }
 
 __test nested_list_reusing_marker {
     // An item indented deeper than the enclosing one opens a sub list, even when it reuses
     // the marker of its parent, and a dedented item closes that sub list
-    let p           = copy CommentParser("- outer\n  - nested\n- outer2");
-    let dmut stream = copy StringStream();
-    p.dumpHtml(alias stream);
-
-    assert(
-        stream[]
-        == "<dt class=\"head\"></dt><dd><ul><li> outer\n  <ul><li> nested\n</li></ul></li><li> outer2</li></ul></dd>",
-        "unexpected html for a nested list reusing the \"-\" marker"
-    );
-    assert(p.dumpTextShort() == " outer\n   nested\n outer2", "unexpected short text for a nested list");
+    assert(html("- outer\n  - nested\n- outer2") == desc("<ul><li>outer<ul><li>nested</li></ul></li><li>outer2</li></ul>"),
+           "unexpected html for a nested list reusing the \"-\" marker");
 }
 
 __test nested_list_switching_marker {
     // Nesting does not depend on the marker character: switching it gives the same tree
-    let p           = copy CommentParser("- outer\n  + nested\n- outer2");
-    let dmut stream = copy StringStream();
-    p.dumpHtml(alias stream);
-
-    assert(
-        stream[]
-        == "<dt class=\"head\"></dt><dd><ul><li> outer\n  <ul><li> nested\n</li></ul></li><li> outer2</li></ul></dd>",
-        "unexpected html for a nested list switching to the \"+\" marker"
-    );
+    assert(html("- outer\n  + nested\n- outer2") == desc("<ul><li>outer<ul><li>nested</li></ul></li><li>outer2</li></ul>"),
+           "unexpected html for a nested list switching to the \"+\" marker");
 }
 
 __test dedent_picks_up_enclosing_list {
     // Dedenting picks the enclosing list back up at the matching indentation level
-    let p           = copy CommentParser("- a\n  - b\n    - c\n  - d\n- e");
-    let dmut stream = copy StringStream();
-    p.dumpHtml(alias stream);
-
-    assert(
-        stream[]
-        == "<dt class=\"head\"></dt><dd><ul><li> a\n  <ul><li> b\n    <ul><li> c\n  </li></ul></li><li> d\n</li></ul></li><li> e</li></ul></dd>",
-        "unexpected html for a three level list"
-    );
-    assert(p.dumpTextShort() == " a\n   b\n     c\n   d\n e", "unexpected short text for a three level list");
+    assert(html("- a\n  - b\n    - c\n  - d\n- e")
+           == desc("<ul><li>a<ul><li>b<ul><li>c</li></ul></li><li>d</li></ul></li><li>e</li></ul>"),
+           "unexpected html for a three level list");
 }

@@ -1,9 +1,14 @@
 in style;
 
 use gyllir::doc::comment::tokens;
+use gyllir::doc::html::formatter;
 
 use std::stream;
 
+/**
+ * A run of bold, italic or inline code text
+ * @info: the content of an inline code is escaped, it is code and never markup
+ * */
 @final
 pub class CommentStyle over CommentNode {
     let _style: [c8];
@@ -14,21 +19,15 @@ pub class CommentStyle over CommentNode {
         , _content = content
     {}
 
-    pub over dumpHtml(self, dmut stream: &StringStream) {
-        match self._style {
-            CommentTokens::BOLD_STAR | CommentTokens::BOLD_UNDER => {
-                stream:.write("<strong>", self._content, "</strong>");
-            }
-            CommentTokens::ITALIC_STAR | CommentTokens::ITALIC_UNDER => {
-                stream:.write("<em>", self._content, "</em>");
-            }
-            CommentTokens::CODE_SEVEN => {
-                stream:.write("<code class=\"language-ymir hljs\">", self._content, "</code>");
-            }
-        }
+    pub over isBlock(self)-> bool {
+        false
     }
 
-    pub over dumpTextShort(self)-> [c8] {
+    pub over dumpHtml(self, dmut stream: &StringStream) {
+        stream:.write(self.dumpInline());
+    }
+
+    pub over dumpInline(self)-> [c8] {
         match self._style {
             CommentTokens::BOLD_STAR | CommentTokens::BOLD_UNDER => {
                 "<strong>" ~ self._content ~ "</strong>"
@@ -37,7 +36,7 @@ pub class CommentStyle over CommentNode {
                 "<em>" ~ self._content ~ "</em>"
             }
             CommentTokens::CODE_SEVEN => {
-                "<code class=\"language-ymir hljs\">" ~ self._content ~ "</code>"
+                "<code class=\"language-ymir\">" ~ formatter::htmlEscape(self._content) ~ "</code>"
             }
             _ => {
                 ""
