@@ -3,6 +3,8 @@ in loader;
 use gyllir::doc::types::_;
 use gyllir::doc::symbols::{_, template_::_};
 
+use gyllir::doc::comment::utf;
+
 use std::config;
 
 pub record SymbolLoader {
@@ -158,7 +160,7 @@ pub record SymbolLoader {
                 if let Ok(type: &Dict) = a["type"]? { var.type = self.loadType(type); }
                 if self.isTrue(a, "ref") { var.isRef = true; }
                 if self.isTrue(a, "lazy") { var.isLazy = true; }
-                if let Ok(Str(value-> default)) = a["value"]? { var.defaultValue = default; }
+                if let Ok(Str(value-> default)) = a["value"]? { var.defaultValue = unescape(default); }
 
                 if let Ok(Str(value-> m)) = a["mutability"]? {
                     var.isMut = (if (m == "mut") { true } else { false });
@@ -213,7 +215,7 @@ pub record SymbolLoader {
             for a in arr[] if let fi: &Dict = a {
                 let field = self.loadField(fi);
                 if let Ok(Str(value-> cond)) = a["condition"]? && cond != "" {
-                    result.condFields ~= [(field, cond)];
+                    result.condFields ~= [(field, unescape(cond))];
                 } else {
                     result.fields ~= [field];
                 }
@@ -224,7 +226,7 @@ pub record SymbolLoader {
             for c in arr[] if let d: &Dict = c {
                 let ctor = self.loadCtor(d);
                 if let Ok(Str(value-> cond)) = d["condition"]? && cond != "" {
-                    result.condCtors ~= [(ctor, cond)];
+                    result.condCtors ~= [(ctor, unescape(cond))];
                 } else {
                     result.ctors ~= [ctor];
                 }
@@ -235,7 +237,7 @@ pub record SymbolLoader {
             for c in arr[] if let d: &Dict = c {
                 let m = self.loadMethod(d);
                 if let Ok(Str(value-> cond)) = d["condition"]? && cond != "" {
-                    result.condMethods ~= [(m, cond)];
+                    result.condMethods ~= [(m, unescape(cond))];
                 } else {
                     result.methods ~= [m];
                 }
@@ -279,7 +281,7 @@ pub record SymbolLoader {
         if let Ok(type: &Dict) = fi["type"]? { var.type = self.loadType(type); }
         if self.isTrue(fi, "ref") { var.isRef = true; }
         if self.isTrue(fi, "lazy") { var.isLazy = true; }
-        if let Ok(Str(value-> default)) = fi["value"]? { var.defaultValue = default; }
+        if let Ok(Str(value-> default)) = fi["value"]? { var.defaultValue = unescape(default); }
 
         if let Ok(Str(value-> m)) = fi["mutability"]? {
             var.isMut = (if (m == "mut") { true } else { false });
@@ -295,11 +297,11 @@ pub record SymbolLoader {
     fn loadAssertion(self, a: &Dict)-> Assertion {
         let mut res = Assertion();
         if let Ok(Str(value-> test)) = a["test"]? {
-            res.test = test;
+            res.test = unescape(test);
         }
 
         if let Ok(Str(value-> msg)) = a["msg"]? {
-            res.msg = msg;
+            res.msg = unescape(msg);
         }
 
         if let Ok(Str(value-> doc)) = a["doc"]? {
@@ -307,7 +309,7 @@ pub record SymbolLoader {
         }
 
         if let Ok(Str(value-> condition)) = a["condition"]? {
-            res.condition = condition;
+            res.condition = unescape(condition);
         }
 
         res
@@ -322,7 +324,7 @@ pub record SymbolLoader {
         } else { EMPTY_ANY };
 
         let condition = if let Ok(Str(value-> cond)) = i["condition"]? {
-            cond
+            unescape(cond)
         } else { "" };
 
         (type, condition)
@@ -347,7 +349,7 @@ pub record SymbolLoader {
             for a in arr[] if let d: &Dict = a {
                 let m = self.loadMethod(d);
                 if let Ok(Str(value-> cond)) = d["condition"]? && cond != "" {
-                    result.condMethods ~= [(m, cond)];
+                    result.condMethods ~= [(m, unescape(cond))];
                 } else {
                     result.methods ~= [m];
                 }
@@ -389,7 +391,7 @@ pub record SymbolLoader {
                 } else { "" };
 
                 let value = if let Ok(Str(value-> value)) = d["value"]? {
-                    value
+                    unescape(value)
                 } else { "" };
 
                 let fdoc = if let Ok(Str(value-> fdoc)) = d["doc"]? {
@@ -435,7 +437,7 @@ pub record SymbolLoader {
         }
 
         if let Ok(Str(value-> value)) = glb["value"]? {
-            result.value = value;
+            result.value = unescape(value);
         }
 
         result
@@ -458,7 +460,7 @@ pub record SymbolLoader {
 
         if let Ok(Str(value-> value)) = def_["value"]? {
             result.isValue = true;
-            result.value = value;
+            result.value = unescape(value);
         } else if let Ok(ty: &Dict) = def_["type"]? {
             result.isValue = false;
             result.type = self.loadType(ty);
@@ -511,12 +513,12 @@ pub record SymbolLoader {
         }
 
         if let Ok(Str(value-> rule)) = m["rule"]? {
-            result.rule = rule;
+            result.rule = unescape(rule);
         }
 
         if let Ok(arr: &Array) = m["skips"]? {
             for a in arr[] if let Str(value-> v) = a {
-                result.skips ~= [v];
+                result.skips ~= [unescape(v)];
             }
         }
 
@@ -540,7 +542,7 @@ pub record SymbolLoader {
         result.params = self.loadTemplateParams(tmpl);
 
         if let Ok(Str(value-> test)) = tmpl["test"]? {
-            result.test = test;
+            result.test = unescape(test);
         }
 
         if let Ok(a: &Array) = tmpl["content"]? {
@@ -611,7 +613,7 @@ pub record SymbolLoader {
         } else { "" };
 
         let content = if let Ok(Str(value-> content)) = param["content"]? {
-            content
+            unescape(content)
         } else { "" };
 
         copy TemplateOfVarParam(var, kind, content)
@@ -650,7 +652,7 @@ pub record SymbolLoader {
      * */
     fn loadTemplateAnyParam(self, param: &Dict)-> &TemplateAnyParam {
         let content = if let Ok(Str(value-> content)) = param["content"]? {
-            content
+            unescape(content)
         } else { "" };
 
         copy TemplateAnyParam(content)

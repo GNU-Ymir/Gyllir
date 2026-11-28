@@ -42,3 +42,28 @@ pub fn escapeChars(content: [c8])-> [c8] {
 
     stream
 }
+
+/**
+ * Undo the escaping gyc applies to the strings of a doc json on top of the json one: '\"' is '"',
+ * '\\' is '\', '\n' is a new line, ...
+ * @info: unlike 'escapeChars', which reads a comment, the leading '*' of the lines are kept
+ * */
+pub fn unescape(content: [c8])-> [c8] {
+    let mut stream: [c8] = [];
+    let mut it            = 0us;
+    while it < content.len {
+        if (content[it] == '\\' && it + 1us < content.len) {
+            if let Ok(x) = ESCAPE_CHARS[content[it + 1us]] {
+                stream ~= [cast!c8(x)];
+            } else {
+                stream ~= [content[it], content[it + 1us]];
+            }
+            it += 2us;
+        } else {
+            stream ~= [content[it]];
+            it += 1us;
+        }
+    }
+
+    stream
+}
