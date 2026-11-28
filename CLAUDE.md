@@ -201,6 +201,9 @@ calls `run()`; every sub-command is dispatched and implemented from there.
     (`v<version>`) are opt-in, and `--dry` changes nothing. A named version is an error, not a
     silent no-op.
   - `doc.yr` — `RepoDocBuilder`: entry point for `gyllir doc`, wiring `gyllir/doc/*` together.
+    Only the modules `ReexportTable::isDocumented` accepts get a page (the public ones, every one
+    with `--private`, `privateRequested`); a page generated with `--private` carries
+    `head::__PRIVATE_META__`, which `pagesUpToDate` compares against the flag.
   - `coverage.yr` — `RepoCoverageBuilder`: `gyllir doc --coverage`/`--coverage-file`/
     `--coverage-only`, renders the coverage the unittest executable left in the package root into
     `<doc output>/__coverage/` (a summary, a page per source file, and a `coverage.json` of the
@@ -261,7 +264,10 @@ calls `run()`; every sub-command is dispatched and implemented from there.
   - `hierarchy.yr` — `InheritanceGraph`: every class/record/entity/trait of the site keyed by
     qualified name (`qualify`: the doc json leaves a template's name, and its pattern's ancestor,
     unqualified), its `over` ancestor and implemented traits (`typeName` drops an instance's
-    `!{...}`), plus the reverse `children`/`implementors`. Built once from the whole loaded tree by
+    `!{...}`), plus the reverse `children`/`implementors`. A node keeps the `module` declaring it
+    (what resolves its unqualified ancestors) apart from the `page`/`anchor` documenting it (the
+    public re-export of a class of a private module), which is all `html/graph.yr` links and groups
+    by; a class the site does not document is left out. Built once from the whole loaded tree by
     `repo/doc.yr` and handed to every `HtmlBody`, since a page documents one module while a graph
     spans several; `HtmlBody` defaults to `EMPTY_GRAPH`, which draws nothing. An ancestor the site
     does not document stays in the graph by name, unlinked.
@@ -275,7 +281,18 @@ calls `run()`; every sub-command is dispatched and implemented from there.
   - `index.yr` — `SymbolIndex`: the flat, searchable list of every symbol of a site, built from
     that same loaded tree and queried by `repo/doc_server.yr`'s `/symbol`. Its names and kinds
     mirror what `html/body.yr` writes into the pages, so a result can be resolved against the page
-    it points to.
+    it points to (a re-export is indexed as its target, under the name of the `def`).
+  - `reexport.yr` — `ReexportTable`, built once from the whole loaded tree and handed to the graph,
+    every `HtmlBody` and the index: resolves each `def` naming a declaration of the site (the type
+    form `def X: m::X`, the value form `def x = m::x`, a template's ` {T}` suffix dropped, an
+    overload set — which gyc leaves unqualified — looked up in the `def`'s module then its sub
+    modules) through every `def` it goes through (`find`), and records where a declaration of a
+    private module is documented publicly (`location`: the shallowest public `def`). `HtmlBody`
+    documents a resolved `def` as its targets, each wrapped in a `Reexported` symbol (the `def`'s
+    name and doc, a "Re-exported from" line), in the group of its real kind, and links a type of a
+    private module to its `location`. It also holds the visibility of the site: `isDocumented`
+    (module has a page), `isShown` (not `prv`, or `--private`); `EMPTY_REEXPORTS` documents
+    everything, so a page rendered on its own is unfiltered.
 - `src/gyllir/utils/` — `git.yr` (`GitManager`: shells out to `git` for clone/checkout/tags/
   init/commit, used by `manager.yr`, `init.yr`, `bump.yr`), `log.yr` (colored CLI status
   output), `errors.yr` (shared exception types, e.g. `RecursiveDependency`), `progress.yr`
