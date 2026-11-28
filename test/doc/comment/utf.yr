@@ -1,68 +1,42 @@
 use gyllir::doc::comment::utf;
 
 __test plain_text_left_untouched {
-    // Content with no stars or escape sequences is left untouched
-    assert(escapeChars("hello world") == "hello world", "unexpected result for plain text");
+    // Content with no escape sequences is left untouched
+    assert(unescape("hello world") == "hello world", "unexpected result for plain text");
 }
 
-__test leading_star_stripped {
-    // A "*" at the very start of the content is the doc-comment continuation marker, and is stripped
-    assert(escapeChars("* text") == " text", "a leading star should be stripped");
-}
-
-__test leading_spaces_before_star_kept {
-    // Leading spaces before the star are kept, only the star itself is removed
-    assert(escapeChars("   * text") == "    text", "leading spaces should be kept, only the star removed");
-}
-
-__test only_first_star_of_run_stripped {
-    // Only the first star of a run is stripped, further stars on the same line are kept
-    assert(escapeChars("** text") == "* text", "only the first leading star should be stripped");
-}
-
-__test star_not_at_line_start_kept {
-    // A star that isn't at the start of a line (i.e. preceded by non-space content) is kept as-is
-    assert(escapeChars("abc*def") == "abc*def", "a star in the middle of a line should not be stripped");
-}
-
-__test each_line_resets_star_state {
-    // Each line is considered independently: a newline resets the "start of line" state
-    assert(escapeChars("one\n * two") == "one\n  two",
-           "a star at the start of a subsequent line should also be stripped");
-
-    // ...but a star right after another word (not a fresh line) is not special
-    assert(escapeChars("a*\n*b") == "a*\nb", "unexpected result across a line boundary");
+__test leading_stars_kept {
+    // gyc already stripped the leading '*' of every line of a doc comment, the remaining ones are content
+    assert(unescape("* a") == "* a", "a leading star should be kept");
+    assert(unescape("one\\n */\\n two") == "one\n */\n two", "the closing star of a nested comment should be kept");
+    assert(unescape("**bold**") == "**bold**", "a leading bold run should be kept");
+    assert(unescape("abc*def") == "abc*def", "a star in the middle of a line should be kept");
 }
 
 __test known_escape_sequences_converted {
     // Known escape sequences are converted to their real control character
-    assert(escapeChars("\\n") == "\n", "\\n should escape to a real line feed");
-    assert(escapeChars("\\t") == "\t", "\\t should escape to a real tab");
-    assert(escapeChars("\\r") == "\r", "\\r should escape to a real carriage return");
-    assert(escapeChars("\\\\") == "\\", "\\\\ should escape to a single backslash");
-    assert(escapeChars("\\'") == "'", "\\' should escape to a single quote");
-    assert(escapeChars("\\\"") == "\"", "\\\" should escape to a double quote");
+    assert(unescape("\\n") == "\n", "\\n should escape to a real line feed");
+    assert(unescape("\\t") == "\t", "\\t should escape to a real tab");
+    assert(unescape("\\r") == "\r", "\\r should escape to a real carriage return");
+    assert(unescape("\\\\") == "\\", "\\\\ should escape to a single backslash");
+    assert(unescape("\\'") == "'", "\\' should escape to a single quote");
+    assert(unescape("\\\"") == "\"", "\\\" should escape to a double quote");
 
     // The remaining mappings target non-printable control characters
-    assert(escapeChars("\\a") == "\u{7}", "\\a should escape to a real bell character");
-    assert(escapeChars("\\b") == "\u{8}", "\\b should escape to a real backspace character");
-    assert(escapeChars("\\f") == "\u{12}", "\\f should escape to a real form feed character");
-    assert(escapeChars("\\v") == "\u{11}", "\\v should escape to a real vertical tab character");
+    assert(unescape("\\a") == "\u{7}", "\\a should escape to a real bell character");
+    assert(unescape("\\b") == "\u{8}", "\\b should escape to a real backspace character");
+    assert(unescape("\\f") == "\u{12}", "\\f should escape to a real form feed character");
+    assert(unescape("\\v") == "\u{11}", "\\v should escape to a real vertical tab character");
 }
 
 __test unknown_escape_sequence_kept {
     // A backslash followed by a character that has no known escape mapping is kept as-is
-    assert(escapeChars("\\z") == "\\z", "an unknown escape sequence should be kept unmodified");
+    assert(unescape("\\z") == "\\z", "an unknown escape sequence should be kept unmodified");
 }
 
 __test trailing_lone_backslash_kept {
     // A lone trailing backslash (nothing left to escape) is kept as-is, and doesn't crash
-    assert(escapeChars("abc\\") == "abc\\", "a trailing lone backslash should be kept unmodified");
-}
-
-__test escaped_newline_resets_star_state {
-    // Escaping and star stripping compose: an escaped newline also resets the star-stripping state
-    assert(escapeChars("one\\n * two") == "one\n  two", "an escaped newline should reset the star-stripping state");
+    assert(unescape("end\\") == "end\\", "a trailing lone backslash should be kept unmodified");
 }
 
 __test unescape_json_string {
@@ -70,6 +44,4 @@ __test unescape_json_string {
     assert(unescape("__pragma!operator(\\\"==\\\", U, U)") == "__pragma!operator(\"==\", U, U)",
            "an escaped quote should be unescaped");
     assert(unescape("\\\"\\\\n\\\"") == "\"\\n\"", "an escaped backslash should be unescaped once");
-    assert(unescape("* a") == "* a", "unlike a comment, a leading star is kept");
-    assert(unescape("end\\") == "end\\", "a trailing backslash is kept");
 }
