@@ -23,8 +23,8 @@ __test bare_function_declaration {
            ~ "    <span class=\"symbol-target\" id=\"foo\">&nbsp;</span>\n"
            ~ "    <span class=\"y_symbol_kind kind-fn\" data-kind=\"fn\">fn</span>\n"
            ~ "    <span class=\"y_symbol_name symbol-link\">foo</span>\n" ~ "    \n" ~ "  </summary>\n"
-           ~ "  <div class=\"declaration-content\" id=\"foo-content\"><pre><code class=\"language-ymir\">pub fn foo ()-> </code></pre>\n"
-           ~ "<div class=\"doc\"><dt class=\"head\"></dt><dd></dd></div></div>\n" ~ "</details>\n",
+           ~ "  <div class=\"declaration-content\" id=\"foo-content\"><pre><code class=\"language-ymir\">pub fn foo()-> </code></pre>\n"
+           ~ "</div>\n" ~ "</details>\n",
         "unexpected html for a bare function"
     );
 }
@@ -42,7 +42,7 @@ __test global_default_type {
            ~ "    <span class=\"y_symbol_kind kind-let\" data-kind=\"let\">let</span>\n"
            ~ "    <span class=\"y_symbol_name symbol-link\">MAX</span>\n" ~ "    \n" ~ "  </summary>\n"
            ~ "  <div class=\"declaration-content\" id=\"MAX-content\"><pre><code class=\"language-ymir\">pub lazy MAX</code></pre>\n"
-           ~ "<div class=\"doc\"><dt class=\"head\"></dt><dd></dd></div></div>\n" ~ "</details>\n",
+           ~ "</div>\n" ~ "</details>\n",
         "unexpected html for a global with no type"
     );
 }
@@ -61,8 +61,8 @@ __test type_alias_def {
            ~ "    <span class=\"symbol-target\" id=\"MyInt\">&nbsp;</span>\n"
            ~ "    <span class=\"y_symbol_kind kind-def\" data-kind=\"def\">def</span>\n"
            ~ "    <span class=\"y_symbol_name symbol-link\">MyInt</span>\n" ~ "    \n" ~ "  </summary>\n"
-           ~ "  <div class=\"declaration-content\" id=\"MyInt-content\"><pre><code class=\"language-ymir\">pub def MyInt : i32</code></pre>\n"
-           ~ "<div class=\"doc\"><dt class=\"head\"></dt><dd></dd></div></div>\n" ~ "</details>\n",
+           ~ "  <div class=\"declaration-content\" id=\"MyInt-content\"><pre><code class=\"language-ymir\">pub def MyInt: i32</code></pre>\n"
+           ~ "</div>\n" ~ "</details>\n",
         "unexpected html for a type def"
     );
 }
@@ -83,19 +83,19 @@ __test enum_self_referential_type {
            ~ "    <span class=\"y_symbol_kind kind-enum\" data-kind=\"enum\">enum</span>\n"
            ~ "    <span class=\"y_symbol_name symbol-link\">Color</span>\n" ~ "    \n" ~ "  </summary>\n"
            ~ "  <div class=\"declaration-content\" id=\"Color-content\"><pre><code class=\"language-ymir\">pub enum Color: u8</code></pre>\n"
-           ~ "<div class=\"doc\"><dt class=\"head\"></dt><dd></dd></div><div class=\"member-list\"><details class=\"declaration y_decl\" open>\n"
+           ~ "<div class=\"member-list\"><details class=\"declaration y_decl\" open>\n"
            ~ "  <summary>\n" ~ "    <span class=\"symbol-target\" id=\"RED\">&nbsp;</span>\n"
            ~ "    <span class=\"y_symbol_kind kind-let\" data-kind=\"let\">let</span>\n"
            ~ "    <span class=\"y_symbol_name symbol-link\">RED</span>\n" ~ "    \n" ~ "  </summary>\n"
            ~ "  <div class=\"declaration-content\" id=\"RED-content\"><pre><code class=\"language-ymir\">RED = 0</code></pre>\n"
-           ~ "<div class=\"doc\"><dt class=\"head\"></dt><dd></dd></div></div>\n" ~ "</details>\n" ~ "</div>\n"
+           ~ "</div>\n" ~ "</details>\n" ~ "</div>\n"
            ~ "</div>\n" ~ "</details>\n",
         "unexpected html for an enum with a field"
     );
 }
 
 __test empty_macro {
-    // A macro with no ctors/rules still renders its own declaration wrapper, with an empty member-list
+    // A macro with no ctors/rules still renders its own declaration wrapper, without a member-list
     let dmut mod_  = copy Module("mymod", "", INTERNAL_LOCATION, Protection::PUB);
     let m: &Symbol = copy Macro("mymacro", "", INTERNAL_LOCATION, Protection::PUB);
     mod_.childs = copy [m];
@@ -107,7 +107,6 @@ __test empty_macro {
            ~ "    <span class=\"y_symbol_kind kind-macro\" data-kind=\"macro\">macro</span>\n"
            ~ "    <span class=\"y_symbol_name symbol-link\">mymacro</span>\n" ~ "    \n" ~ "  </summary>\n"
            ~ "  <div class=\"declaration-content\" id=\"mymacro-content\"><pre><code class=\"language-ymir\">pub macro mymacro</code></pre>\n"
-           ~ "<div class=\"doc\"><dt class=\"head\"></dt><dd></dd></div><div class=\"member-list\"></div>\n"
            ~ "</div>\n" ~ "</details>\n",
         "unexpected html for an empty macro"
     );
@@ -150,18 +149,19 @@ __test class_field_module_links {
 }
 
 __test submodule_table {
-    // Two nested modules populate the submodule table, sorted and formatted with an underscore-joined url
+    // A nested module populates the submodule table, with an underscore-joined url and the first
+    // sentence of its documentation; a public one gets no protection pill
     let dmut mod_    = copy Module("mymod", "", INTERNAL_LOCATION, Protection::PUB);
-    let sub: &Symbol = copy Module("mymod::sub", "docs for sub", INTERNAL_LOCATION, Protection::PUB);
+    let sub: &Symbol = copy Module("mymod::sub", "docs for sub. More details", INTERNAL_LOCATION, Protection::PUB);
     mod_.childs = copy [sub];
 
     assert(
         dump(mod_)
         == "<details class=\"member-group\" open>\n" ~ "  <summary>Inner modules</summary>\n"
-           ~ "  <div class=\"member-group-body\">\n" ~ "    <table class=\"book\">\n" ~ "      <thead>\n"
-           ~ "        <tr><th class=\"fst\" scope=\"col\">Submodule</th><th class=\"fst\" scope=\"col\">Protection</th><th scope=\"col\">Documentation</th></tr>\n"
+           ~ "  <div class=\"member-group-body\">\n" ~ "    <table class=\"book module-table\">\n" ~ "      <thead>\n"
+           ~ "        <tr><th class=\"fst\" scope=\"col\">Module</th><th scope=\"col\">Documentation</th></tr>\n"
            ~ "      </thead>\n" ~ "      <tbody>\n"
-           ~ "        <tr><td><a href=\"mymod_sub.html\">sub</a></td><td><em>pub</em></td><td>docs for sub</td></tr>\n\n"
+           ~ "        <tr><td><a href=\"mymod_sub.html\">sub</a></td><td>docs for sub.</td></tr>\n\n"
            ~ "      </tbody>\n" ~ "    </table>\n" ~ "  </div>\n" ~ "</details>\n",
         "unexpected html for a submodule table"
     );
@@ -202,7 +202,8 @@ __test functions_sorted_alphabetically {
 }
 
 __test templated_function {
-    // A function wrapped in a Template renders with the template's test condition and params
+    // A function wrapped in a Template renders its params after its name, and its test on a line of
+    // its own after the signature; the header shows both
     let dmut mod_ = copy Module("mymod", "", INTERNAL_LOCATION, Protection::PUB);
     let dmut tmpl = copy Template("foo", "", INTERNAL_LOCATION, Protection::PUB);
     tmpl.test = "T != U";
@@ -221,10 +222,12 @@ __test templated_function {
         == "<details class=\"declaration y_decl\" open>\n" ~ "  <summary>\n"
            ~ "    <span class=\"symbol-target\" id=\"foo\">&nbsp;</span>\n"
            ~ "    <span class=\"y_symbol_kind kind-fn\" data-kind=\"fn\">fn</span>\n"
-           ~ "    <span class=\"y_symbol_name symbol-link\">foo</span>\n" ~ "     {class T}\n" ~ "  </summary>\n"
-           ~ "  <div class=\"declaration-content\" id=\"foo-content\"><pre><code class=\"language-ymir\">pub fn if (T != U)\n"
-           ~ "       foo {class T} ()-> </code></pre>\n"
-           ~ "<div class=\"doc\"><dt class=\"head\"></dt><dd></dd></div></div>\n" ~ "</details>\n",
+           ~ "    <span class=\"y_symbol_name symbol-link\">foo</span>\n"
+           ~ "    <span class=\"y_template_params\">{class T}</span><span class=\"y_template_test\" title=\"if T != U\">if T != U</span>\n"
+           ~ "  </summary>\n"
+           ~ "  <div class=\"declaration-content\" id=\"foo-content\"><pre><code class=\"language-ymir\">pub fn foo {class T} ()-> \n"
+           ~ "    if T != U</code></pre>\n"
+           ~ "</div>\n" ~ "</details>\n",
         "unexpected html for a templated function"
     );
 }
@@ -280,13 +283,13 @@ __test every_type_rendered {
 
     let out = dumpOne(f);
 
-    assert(contains(out, "arr : [i32 ; 3]"), "unexpected rendering of an array type");
-    assert(contains(out, "sli : [u8]"), "unexpected rendering of a slice type");
-    assert(contains(out, "map : [i32 => f64]"), "unexpected rendering of a map type");
-    assert(contains(out, "tup : (i32,bool)"), "unexpected rendering of a tuple type");
-    assert(contains(out, "opt : (i32)?"), "unexpected rendering of an option type");
-    assert(contains(out, "ptr : *(void)"), "unexpected rendering of a pointer type");
-    assert(contains(out, "rng : ..i32"), "unexpected rendering of a range type");
+    assert(contains(out, "arr: [i32 ; 3]"), "unexpected rendering of an array type");
+    assert(contains(out, "sli: [u8]"), "unexpected rendering of a slice type");
+    assert(contains(out, "map: [i32 => f64]"), "unexpected rendering of a map type");
+    assert(contains(out, "tup: (i32, bool)"), "unexpected rendering of a tuple type");
+    assert(contains(out, "opt: (i32)?"), "unexpected rendering of an option type");
+    assert(contains(out, "ptr: *(void)"), "unexpected rendering of a pointer type");
+    assert(contains(out, "rng: ..i32"), "unexpected rendering of a range type");
 }
 
 __test function_pointer_and_delegate_types {
@@ -311,10 +314,10 @@ __test function_pointer_and_delegate_types {
 
     let out = dumpOne(f);
 
-    assert(contains(out, "fptr : fn (i32)-> bool"), "unexpected rendering of a function pointer type");
-    assert(contains(out, "dg : dg (ref i32, lazy u8)-> void"), "unexpected rendering of a delegate type");
-    assert(contains(out, "mutSlice : mut [i32]"), "a mutable type should be prefixed with \"mut\"");
-    assert(contains(out, "dmutSlice : dmut [i32]"), "a deeply mutable type should be prefixed with \"dmut\"");
+    assert(contains(out, "fptr: fn (i32)-> bool"), "unexpected rendering of a function pointer type");
+    assert(contains(out, "dg: dg (ref i32, lazy u8)-> void"), "unexpected rendering of a delegate type");
+    assert(contains(out, "mutSlice: mut [i32]"), "a mutable type should be prefixed with \"mut\"");
+    assert(contains(out, "dmutSlice: dmut [i32]"), "a deeply mutable type should be prefixed with \"dmut\"");
 }
 
 __test function_attributes_and_params {
@@ -341,8 +344,8 @@ __test function_attributes_and_params {
     assert(contains(out, "@{unsafe, inline}"),
            "a function that is both inline and unsafe should carry both attributes");
     assert(contains(out, "prv fn"), "the protection of the function should be rendered");
-    assert(contains(out, "ref byRef : i32"), "a reference parameter should be annotated");
-    assert(contains(out, "mut byMut : i32 = 0"), "a mutable parameter and its default value should be rendered");
+    assert(contains(out, "ref byRef: i32"), "a reference parameter should be annotated");
+    assert(contains(out, "mut byMut: i32 = 0"), "a mutable parameter and its default value should be rendered");
     assert(contains(out, "-> i32"), "the return type should be rendered");
     assert(contains(out, "throws"), "the thrown types should be rendered");
 }
@@ -386,10 +389,10 @@ __test record_with_ancestor {
     assert(contains(out, "over "), "the ancestor of the class should be rendered");
     assert(contains(out, "impl "), "the implemented traits should be rendered");
     assert(contains(out, "Assertions"), "the assertions should get a section of their own");
-    assert(contains(out, "cte assert (sizeof(T) > 0, \"a type of its own\")"),
+    assert(contains(out, "cte assert (sizeof(T) &gt; 0, &quot;a type of its own&quot;)"),
            "unexpected rendering of a cte assertion");
     assert(contains(out, "Fields"), "the fields should get a section of their own");
-    assert(contains(out, "prv let mut value : i32 = 0;"),
+    assert(contains(out, "prv let mut value: i32 = 0;"),
            "unexpected rendering of a mutable field with a default value");
 }
 
@@ -425,8 +428,8 @@ __test conditional_and_templated_members {
     assert(contains(out, "Conditional Methods"), "the conditional methods should get a section of their own");
     assert(contains(out, "Template Constructors"), "the template constructors should get a section of their own");
     assert(contains(out, "Template Methods"), "the template methods should get a section of their own");
-    assert(contains(out, "if (T == i32)"), "the condition of a conditional member should be rendered");
-    assert(contains(out, "if (U != i32)"), "the test of a templated member should be rendered");
+    assert(contains(out, "\n    if T == i32"), "the condition of a conditional member should be rendered");
+    assert(contains(out, "\n    if U != i32"), "the test of a templated member should be rendered");
 }
 
 __test abstract_class_named_ctor {
@@ -493,7 +496,7 @@ __test thread_local_static_global {
     let out = dumpOne(g);
 
     assert(contains(out, "@thread"), "a thread local global should carry the thread attribute");
-    assert(contains(out, "pub static COUNTER : i32 = 0"), "unexpected rendering of a static global");
+    assert(contains(out, "pub static COUNTER: i32 = 0"), "unexpected rendering of a static global");
 }
 
 __test enum_cross_module_link {
@@ -539,4 +542,72 @@ __test submodule_table_strips_template {
 
     assert(contains(out, "Inner modules"), "the submodule table should be rendered");
     assert(contains(out, "a templated module"), "the documentation of the submodule should be rendered");
+}
+
+__test long_signature_one_parameter_per_line {
+    // A signature longer than the layout width gets one parameter per line, its closing
+    // parenthesis back at the start of the line, then its throws and test lines
+    let dmut f = copy Function("aFunctionWithAQuiteLongName", "", INTERNAL_LOCATION, Protection::PUB);
+    f.parameters = copy [mkParam("firstParameter", copy ScalarType("i32", "")),
+                         mkParam("secondParameter", copy ScalarType("i32", "")),
+                         mkParam("thirdParameter", copy ScalarType("i32", ""))];
+    f.retType = copy ScalarType("bool", "");
+    f.throwers = copy [copy ClassType("othermod::Err", "", false)];
+
+    let out = dumpOne(f);
+
+    assert(contains(out, "pub fn aFunctionWithAQuiteLongName(\n    firstParameter: i32,\n    secondParameter: i32,\n    thirdParameter: i32\n)-> bool\n    throws "),
+           "a long signature should be laid out one parameter per line");
+}
+
+__test short_signature_on_one_line {
+    // A signature that fits is written on one line
+    let dmut f = copy Function("add", "", INTERNAL_LOCATION, Protection::PUB);
+    f.parameters = copy [mkParam("a", copy ScalarType("i32", "")), mkParam("b", copy ScalarType("i32", ""))];
+    f.retType = copy ScalarType("i32", "");
+
+    assert(contains(dumpOne(f), "pub fn add(a: i32, b: i32)-> i32</code>"), "a short signature should fit on one line");
+}
+
+__test template_test_escaped {
+    // The template test is written after the signature and in the header, escaped both times
+    let dmut tmpl = copy Template("split", "", INTERNAL_LOCATION, Protection::PUB);
+    tmpl.test = "N < 4 && __pragma!operator(\"==\", U, U)";
+    tmpl.params = copy [copy TemplateVarParam("T", "class")];
+
+    let dmut f = copy Function("split", "", INTERNAL_LOCATION, Protection::PUB);
+    let dmut sep = copy Variable("sep", "", INTERNAL_LOCATION, Protection::PUB);
+    sep.type = copy ScalarType("c8", "");
+    sep.defaultValue = "'<'";
+    f.parameters = copy [sep];
+    let fs: &Symbol = f;
+    tmpl.inners = copy [fs];
+
+    let out = dumpOne(tmpl);
+    let test = "if N &lt; 4 &amp;&amp; __pragma!operator(&quot;==&quot;, U, U)";
+
+    assert(contains(out, "pub fn split {class T} (sep: c8 = '&lt;')-> \n    " ~ test ~ "</code>"),
+           "the test should follow the signature, escaped");
+    assert(contains(out, "<span class=\"y_template_test\" title=\"" ~ test ~ "\">" ~ test ~ "</span>"),
+           "the header should show the escaped test");
+}
+
+__test undocumented_symbol_has_no_doc_block {
+    // An undocumented symbol gets no doc block, a documented one gets its own
+    let f: &Symbol = copy Function("foo", "", INTERNAL_LOCATION, Protection::PUB);
+    assert(!contains(dumpOne(f), "class=\"doc\""), "an undocumented symbol should get no doc block");
+
+    let g: &Symbol = copy Function("bar", "does things", INTERNAL_LOCATION, Protection::PUB);
+    assert(contains(dumpOne(g), "<div class=\"doc\"><div class=\"doc-desc\"><p>does things</p></div></div>"),
+           "a documented symbol should get its doc block");
+}
+
+__test private_submodule_marked {
+    // A submodule that is not public gets a protection pill next to its name
+    let dmut mod_    = copy Module("mymod", "", INTERNAL_LOCATION, Protection::PUB);
+    let sub: &Symbol = copy Module("mymod::inner", "", INTERNAL_LOCATION, Protection::PRV);
+    mod_.childs = copy [sub];
+
+    assert(contains(dump(mod_), "<a href=\"mymod_inner.html\">inner</a> <span class=\"y_protection\">prv</span></td><td></td>"),
+           "a private submodule should be marked as such");
 }
