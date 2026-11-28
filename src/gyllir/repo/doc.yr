@@ -1,7 +1,7 @@
 in doc;
 
 use gyllir::{config::_, repo::_};
-use gyllir::doc::{_, hierarchy, html::_, symbols::_, types};
+use gyllir::doc::{_, hierarchy, html::_, reexport, symbols::_, types};
 use gyllir::utils::git;
 
 use std::{config, env, fs, io, stream, syntax};
@@ -143,7 +143,9 @@ pub record RepoDocBuilder {
         };
 
         let symbol               = (SymbolLoader()).load(docConfig);
-        let (htmlTable, modules) = self.createHtmlTable(symbol);
+        let showPrivate          = privateRequested(self._args);
+        let reexports            = copy ReexportTable(symbol, showPrivate-> showPrivate);
+        let (htmlTable, modules) = self.createHtmlTable(symbol, reexports);
 
         // Copied on every run, even when the pages themselves are up to date : the assets come from
         // the installed gyllir, so an upgraded (or locally reinstalled) one has to refresh the
@@ -154,12 +156,13 @@ pub record RepoDocBuilder {
 
         // The doc json is unchanged and the pages already there match the current modules exactly
         // (no stray page left by a deleted source, none missing) : nothing to regenerate
-        if (!self._fromFile && content == previousContent && self.pagesUpToDate(outputDir, modules, covUrl)) {
+        if (!self._fromFile && content == previousContent && self.pagesUpToDate(outputDir, modules, covUrl, showPrivate)) {
             utils::log::info("Up to date", "documentation pages in '", outputDir.toStr(), "'");
             return;
         }
 
-        self.generate(alias context, version, outputDir, htmlTable, modules, copy InheritanceGraph(symbol), covUrl);
+        self.generate(alias context, version, outputDir, htmlTable, modules,
+                      copy InheritanceGraph(symbol, reexports-> reexports), reexports, covUrl);
     }
 
     /**
@@ -181,10 +184,11 @@ pub record RepoDocBuilder {
 
     /**
      * @returns: true iif every module in 'modules' already has its page in 'outDir', no extra html
-     * page (e.g. left behind by a module whose source was since removed) is present, and the pages
-     * link to the coverage pages iif 'covUrl' is set
+     * page (e.g. left behind by a module whose source was since removed, or a private one when
+     * 'showPrivate' is unset) is present, the pages link to the coverage pages iif 'covUrl' is set,
+     * and document the private symbols iif 'showPrivate' is set
      * */
-    fn pagesUpToDate(self, outDir: Path, modules: [&Module], covUrl: [c8])-> bool {
+    fn pagesUpToDate(self, outDir: Path, modules: [&Module], covUrl: [c8], showPrivate: bool)-> bool {
         let mut expected: [[c8]] = [];
         for m in modules {
             let name = if m.name == "" { "index" } else { m.name };
@@ -203,11 +207,11 @@ pub record RepoDocBuilder {
 
         if (nbFound != expected.len || expected.len == 0us) return false;
 
-        let linked = if let Ok(_) = index::findSub(self.tryReadFile(outDir.push(expected[0])), head::__COVERAGE_LINK_CLASS__) {
-            true
-        } else { false };
+        let page   = self.tryReadFile(outDir.push(expected[0]));
+        let linked = if let Ok(_) = index::findSub(page, head::__COVERAGE_LINK_CLASS__) { true } else { false };
+        let priv   = if let Ok(_) = index::findSub(page, head::__PRIVATE_META__) { true } else { false };
 
-        linked == (covUrl.len != 0us)
+        linked == (covUrl.len != 0us) && priv == showPrivate
     } catch {
         FsError() => false
     }
@@ -237,14 +241,15 @@ pub record RepoDocBuilder {
     /**
      * Generate the documentation directory
      * */
-    fn generate(self, dmut _: &GyllirManager, version: [c8], outDir: Path, htmlTable: [c8], modules: [&Module], graph: &InheritanceGraph, covUrl: [c8]) {
+    fn generate(self, dmut _: &GyllirManager, version: [c8], outDir: Path, htmlTable: [c8], modules: [&Module],
+                graph: &InheritanceGraph, reexports: &ReexportTable, covUrl: [c8]) {
         utils::log::info("Generate", "documentation pages in '", outDir.toStr(), "'");
         self.removeOldPages(outDir);
 
         // a package declaring no 'registry' has no source to link to
         let git = if self._cfg.registry.isValid() { self._cfg.registry.path.toStr() } else { "" };
         for m in modules {
-            self.generatePage(self._cfg.name, git, version, htmlTable, m, outDir, graph, covUrl);
+            self.generatePage(self._cfg.name, git, version, htmlTable, m, outDir, graph, reexports, covUrl);
         }
     }
 
@@ -296,11 +301,14 @@ pub record RepoDocBuilder {
     /**
      * Generate the page for a module
      * */
-    fn generatePage(self, project: [c8], git: [c8], version: [c8], table: [c8], module: &Module, outDir: Path, graph: &InheritanceGraph, covUrl: [c8]) {
+    fn generatePage(self, project: [c8], git: [c8], version: [c8], table: [c8], module: &Module, outDir: Path,
+                    graph: &InheritanceGraph, reexports: &ReexportTable, covUrl: [c8]) {
         let name = if module.name == "" { "index" } else { module.name };
 
-        let body = copy HtmlBody(project, module, graph-> graph);
-        let head = copy HtmlHeader(project, git, version, name, table, body, coverageUrl-> covUrl);
+        let body = copy HtmlBody(project, module, graph-> graph, reexports-> reexports);
+        let head = copy HtmlHeader(project, git, version, name, table, body,
+                                   coverageUrl-> covUrl,
+                                   showPrivate-> privateRequested(self._args));
         let foot = copy HtmlFooter(name, git, version);
 
         let dmut stream = copy StringStream();
@@ -330,15 +338,16 @@ pub record RepoDocBuilder {
      * Create the html table from the symbol tree
      * @params:
      *    - symbol: the list of symbols loaded from json documentation file
+     *    - reexports: the re-exports of the tree, which tell the modules the site documents
      * @returns:
      *    - .0: the html content of the menu table
-     *    - .1: the list of modules found in the tree
+     *    - .1: the list of modules found in the tree, the ones the site documents (a page each)
      * */
-    fn createHtmlTable(self, symbol: &Symbol)-> ([c8], [&Module]) {
+    fn createHtmlTable(self, symbol: &Symbol, reexports: &ReexportTable)-> ([c8], [&Module]) {
         let dmut stream                = copy StringStream();
         let mut modules: [mut &Module] = [];
         if let m: &Module = symbol {
-            self.dumpModuleTable(m, alias stream, ref modules);
+            self.dumpModuleTable(m, reexports, alias stream, ref modules);
         }
 
         (stream[], modules)
@@ -347,7 +356,11 @@ pub record RepoDocBuilder {
     /**
      * Dump the module table in the stream
      * */
-    fn dumpModuleTable(self, module: &Module, dmut stream: &StringStream, ref mut modules: [mut &Module]) {
+    fn dumpModuleTable(self, module: &Module, reexports: &ReexportTable, dmut stream: &StringStream, ref mut modules: [mut &Module]) {
+        // a private module is left out with all its sub modules, unless the private ones are
+        // documented too : what a public module re-exports from it is documented by that module
+        if (!reexports.isDocumented(module.name)) return;
+
         modules ~= [module];
 
         let path = Path(module.name, sep-> "::");
@@ -361,8 +374,17 @@ pub record RepoDocBuilder {
         // let mut fst = true;
         for ch in module.childs match ch {
             chMod: &Module => {
-                self.dumpModuleTable(chMod, alias stream, ref modules);
+                self.dumpModuleTable(chMod, reexports, alias stream, ref modules);
             }
         }
     }
+}
+
+/**
+ * @returns: true iif the command documents the private modules and symbols too ('--private')
+ * */
+pub fn privateRequested(args: &Config)-> bool {
+    if let Ok(Bool(value-> _ = true)) = args["private"]? { return true; }
+
+    false
 }
