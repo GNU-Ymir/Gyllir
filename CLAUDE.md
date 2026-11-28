@@ -223,7 +223,10 @@ calls `run()`; every sub-command is dispatched and implemented from there.
     serves — that flag is what makes `res/js/main.js` query the endpoint instead of searching only
     the page being viewed. `--coverage` renders the coverage pages before serving; a file missing
     from a served target sub-directory is looked up in the doc root, which is where `__coverage/`
-    and the other targets' sites live.
+    and the other targets' sites live. With no target named on a package declaring several, it
+    serves `__doc/` itself: `/` lists the sites (`res/html/sites.html`), an asset missing from the
+    root is read from a site, and each site has its own index on `/<target>/symbol`, which the page
+    names in `window.GYLLIR_DOC.symbols`.
   - `toolchain.yr` — `CompilerInstaller`: installs a gyc release into `<cache>/compiler/<version>/`
     without root: probes `gyc-<gcc major>_<version>_amd64.deb` for each gcc major of the system
     (newest first), downloads it with `curl`, `dpkg-deb -x`, then links the missing pieces of the

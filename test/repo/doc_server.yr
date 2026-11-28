@@ -22,3 +22,12 @@ __test a_page_without_configuration_is_served_untouched {
 
     assert(doc_server::withServeFlag(content) == content, "the page should be left untouched");
 }
+
+__test site_route_is_named_in_the_page_configuration {
+    // The site of one target among several served from the same directory queries a route of its
+    // own, which its javascript cannot guess
+    let served = doc_server::withServeFlag(page("window.GYLLIR_DOC = { title: \"app\" };"), route-> "/editor/symbol");
+
+    assert(served == page("window.GYLLIR_DOC = { serve: true, symbols: \"/editor/symbol\", title: \"app\" };"),
+           "the route should be added to the configuration object next to the flag");
+}
