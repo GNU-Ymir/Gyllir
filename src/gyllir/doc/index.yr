@@ -1,5 +1,6 @@
 in index;
 
+use gyllir::doc::reexport;
 use gyllir::doc::symbols::{_, template_};
 use gyllir::repo::defaults;
 
@@ -50,12 +51,20 @@ pub class SymbolIndex {
     // Every symbol of the site, in the order the module tree is walked
     let mut _entries: [SymbolEntry] = [];
 
+    // The re-exports of the site, and which of its modules and symbols it documents
+    let _reexports: &ReexportTable;
+
     /**
      * Index every symbol reachable from a symbol tree
      * @params:
      *    - root: the root symbol of the tree, as returned by 'doc::loader::SymbolLoader::load'
+     *    - reexports: the re-exports of the same tree: a 'def' re-exporting declarations is indexed
+     *      as them (under the name of the 'def'), and the modules and symbols the site does not
+     *      document are left out
      * */
-    pub self (root: &Symbol) {
+    pub self (root: &Symbol, reexports: &ReexportTable = reexport::EMPTY_REEXPORTS)
+        with _reexports = reexports
+    {
         if let m: &Module = root {
             self:.loadModule(m);
         }
@@ -131,12 +140,14 @@ pub class SymbolIndex {
      * Index a module and everything it declares, one page per module
      * */
     fn loadModule(mut self, module: &Module) {
+        if (!self._reexports.isDocumented(module.name)) return;
+
         let url = pageUrl(module.name);
         if (module.name.len != 0us) {
             self._entries ~= [SymbolEntry(module.name, "module", module.name, url)];
         }
 
-        for ch in module.childs {
+        for ch in module.childs if (self._reexports.isShown(ch)) {
             match ch {
                 m: &Module => { self:.loadModule(m); }
                 _          => { self:.loadDeclaration(ch, "", module.name, url); }
@@ -152,20 +163,36 @@ pub class SymbolIndex {
      *      level of the page)
      *    - module: the qualified name of the module documented by the page
      *    - url: the file name of the page
+     *    - rename: the name the page displays the symbol under, "" for its own (the name of the
+     *      'def' re-exporting it)
+     *    - direct: true iif the symbol is declared by the module itself, a 'def' only being a
+     *      re-export there: the 'def' a template wraps, or one reached through a re-export (a
+     *      template 'def' of an overload set it re-exports, named like it), is indexed as it is
      * */
-    fn loadDeclaration(mut self, sym: &Symbol, prefix: [c8], module: [c8], url: [c8]) {
+    fn loadDeclaration(mut self, sym: &Symbol, prefix: [c8], module: [c8], url: [c8], rename: [c8] = "", direct: bool = true) {
+        if (!self._reexports.isShown(sym)) return;
+
         match sym {
             // a template declares no symbol of its own : the page documents what it wraps, with
             // the template parameters rendered next to the name (same as 'HtmlBody::loadElement')
             t: &Template => {
                 for i in t.inners {
-                    self:.loadDeclaration(i, prefix, module, url);
+                    self:.loadDeclaration(i, prefix, module, url, rename-> rename, direct-> false);
+                }
+            }
+
+            // a 'def' re-exporting declarations is documented as them (see 'HtmlBody::loadElement')
+            d: &Def if (direct && prefix.len == 0us && self.isReexport(d, module)) => {
+                if let Ok(r) = self._reexports.find(hierarchy::qualify(d.name, module)) {
+                    for t in r.targets {
+                        self:.loadDeclaration(t, prefix, module, url, rename-> symbolName(d.name), direct-> false);
+                    }
                 }
             }
 
             c: &ClassSymbol => {
                 let kind = if (c.isRecord) { "record" } else if (c.isEntity) { "entity" } else { "class" };
-                let name = self:.push(prefix, symbolName(c.name), kind, module, url);
+                let name = self:.push(prefix, nameOf(c.name, rename), kind, module, url);
 
                 for ct in c.ctors { self:.loadDeclaration(ct, name, module, url); }
                 for ct in c.condCtors { self:.loadDeclaration(ct.0, name, module, url); }
@@ -178,14 +205,14 @@ pub class SymbolIndex {
             }
 
             t: &TraitSymbol => {
-                let name = self:.push(prefix, symbolName(t.name), "trait", module, url);
+                let name = self:.push(prefix, nameOf(t.name, rename), "trait", module, url);
 
                 for m in t.methods { self:.loadDeclaration(m, name, module, url); }
                 for m in t.condMethods { self:.loadDeclaration(m.0, name, module, url); }
             }
 
             e: &EnumSymbol => {
-                let name = self:.push(prefix, symbolName(e.name), "enum", module, url);
+                let name = self:.push(prefix, nameOf(e.name, rename), "enum", module, url);
 
                 for f in e.fields {
                     self:.push(name, f.0, "let", module, url);
@@ -193,21 +220,30 @@ pub class SymbolIndex {
             }
 
             m: &Macro => {
-                let name = self:.push(prefix, symbolName(m.name), "macro", module, url);
+                let name = self:.push(prefix, nameOf(m.name, rename), "macro", module, url);
 
                 // a macro constructor is dumped with the 'self' kind, a rule with 'fn'
                 for r in m.ctors { self:.push(name, Path(r.name).file(), "self", module, url); }
                 for r in m.rules { self:.push(name, Path(r.name).file(), "fn", module, url); }
             }
 
-            f: &Function => { self:.push(prefix, symbolName(f.name), "fn", module, url); }
+            f: &Function => { self:.push(prefix, nameOf(f.name, rename), "fn", module, url); }
             m: &Method   => { self:.push(prefix, symbolName(m.name), "fn", module, url); }
             c: &Ctor     => { self:.push(prefix, symbolName(c.name), "ctor", module, url); }
             // a class field is dumped under its raw name, it is never qualified by 'gyc'
             v: &Variable => { self:.push(prefix, v.name, "let", module, url); }
-            g: &Global   => { self:.push(prefix, symbolName(g.name), "let", module, url); }
-            d: &Def      => { self:.push(prefix, symbolName(d.name), "def", module, url); }
+            g: &Global   => { self:.push(prefix, nameOf(g.name, rename), "let", module, url); }
+            d: &Def      => { self:.push(prefix, nameOf(d.name, rename), "def", module, url); }
         }
+    }
+
+    /**
+     * @returns: true iif the 'def' 'd' of the module 'module' re-exports declarations of the site
+     * */
+    fn isReexport(self, d: &Def, module: [c8])-> bool {
+        if let Ok(_) = self._reexports.find(hierarchy::qualify(d.name, module)) { return true; }
+
+        false
     }
 
     /**
@@ -263,6 +299,16 @@ pub fn normalizeKind(kind: [c8])-> [c8] {
  * */
 prv fn symbolName(name: [c8])-> [c8] {
     Path(name, sep-> "::").file()
+}
+
+/**
+ * @returns: 'rename' when it is set (the name of the 'def' re-exporting a symbol), the name of the
+ *    symbol as the page displays it otherwise
+ * */
+prv fn nameOf(name: [c8], rename: [c8])-> [c8] {
+    if (rename.len != 0us) { return rename; }
+
+    symbolName(name)
 }
 
 /**

@@ -1,4 +1,4 @@
-use gyllir::doc::{index, loader, symbols};
+use gyllir::doc::{index, loader, reexport, symbols};
 
 use std::config::{_, json};
 
@@ -210,4 +210,68 @@ __test search_honors_the_limit_and_rejects_an_empty_query {
 
     let (empty, emptyTotal) = i.search("");
     assert(empty.len == 0us && emptyTotal == 0us, "an empty query matches nothing");
+}
+
+__test reexports_are_indexed_as_their_targets {
+    // A def re-exporting a function is indexed as that function, under the name of the def and on
+    // the page of the module re-exporting it, the private module and the private symbols being left
+    // out by default
+    let root = (SymbolLoader()).load(json #{
+        "kind" : "module",
+        "name" : "",
+        "childs" : [
+            {"kind" : "module", "name" : "app", "protect" : "pub", "childs" : [
+                {"kind" : "def", "name" : "app::absolute", "protect" : "pub", "value" : "app::sys::absolute"},
+                {"kind" : "function", "name" : "app::helper", "protect" : "prv"},
+                {"kind" : "module", "name" : "app::sys", "protect" : "prv", "childs" : [
+                    {"kind" : "function", "name" : "app::sys::absolute", "protect" : "pub"}
+                ]}
+            ]}
+        ]
+    });
+
+    let i = copy index::SymbolIndex(root, reexports-> copy reexport::ReexportTable(root, showPrivate-> false));
+    if let Ok(e) = entry(i, "absolute") {
+        assert(e.kind == "fn", "a re-exported function is indexed as a function");
+        assert(e.url == "app.html" && e.module == "app", "a re-exported function is on the page re-exporting it");
+    } else assert(false, "the re-export should be indexed");
+
+    assert(i.entries.len == 2us, "only the public module and the re-export should be indexed");
+    if let Ok(_) = entry(i, "app::sys") { assert(false, "a private module should not be indexed by default"); }
+    if let Ok(_) = entry(i, "helper") { assert(false, "a private function should not be indexed by default"); }
+
+    let all = copy index::SymbolIndex(root, reexports-> copy reexport::ReexportTable(root, showPrivate-> true));
+    if let Ok(_) = entry(all, "app::sys") {} else assert(false, "a private module should be indexed with '--private'");
+    if let Ok(_) = entry(all, "helper") {} else assert(false, "a private function should be indexed with '--private'");
+}
+
+__test reexported_overload_set_of_template_defs_is_indexed_once {
+    // 'pub def isPtr = impl_::isPtr' re-exports an overload set of template defs, each named like
+    // the re-export : they are indexed as defs, not taken for the re-export again
+    let root = (SymbolLoader()).load(json #{
+        "kind" : "module",
+        "name" : "",
+        "childs" : [
+            {"kind" : "module", "name" : "app", "protect" : "pub", "childs" : [
+                {"kind" : "def", "name" : "app::isPtr", "protect" : "pub", "value" : "isPtr"},
+                {"kind" : "module", "name" : "app::impl_", "protect" : "prv", "childs" : [
+                    {"kind" : "template", "name" : "isPtr", "protect" : "pub", "test" : "is!{T}{fn ()-> void}",
+                     "templates" : [{"kind" : "any", "content" : "T"}],
+                     "content" : [{"kind" : "def", "name" : "isPtr", "protect" : "pub", "value" : "true"}]},
+                    {"kind" : "template", "name" : "isPtr", "protect" : "pub", "test" : "!is!{T}{fn ()-> void}",
+                     "templates" : [{"kind" : "any", "content" : "T"}],
+                     "content" : [{"kind" : "def", "name" : "isPtr", "protect" : "pub", "value" : "false"}]}
+                ]}
+            ]}
+        ]
+    });
+
+    let i = copy index::SymbolIndex(root, reexports-> copy reexport::ReexportTable(root, showPrivate-> false));
+    let mut found = 0us;
+    for e in i.entries if (e.name == "isPtr") {
+        assert(e.kind == "def" && e.url == "app.html", "each overload should be indexed as a def of the page re-exporting it");
+        found += 1us;
+    }
+
+    assert(found == 2us, "each overload should be indexed once");
 }

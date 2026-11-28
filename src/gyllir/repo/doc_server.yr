@@ -1,7 +1,7 @@
 in doc_server;
 
 use gyllir::config::_;
-use gyllir::doc::{html, index, loader, symbols};
+use gyllir::doc::{html, index, loader, reexport, symbols};
 
 use std::{config, env, fs, io, net, stream, syntax};
 use heimdall::http;
@@ -332,7 +332,8 @@ prv fn loadIndex(cwd: Path, args: &Config, cfg: GyllirPackageConfiguration)-> &i
             .addExtension(defaults::__DOC_EXTENSION__);
 
         if let Ok(symbols) = loadSymbols(jsonFile) {
-            return copy index::SymbolIndex(symbols);
+            let reexports = copy reexport::ReexportTable(symbols, showPrivate-> gyllir::repo::doc::privateRequested(args));
+            return copy index::SymbolIndex(symbols, reexports-> reexports);
         }
 
         utils::log::warn("Warning",

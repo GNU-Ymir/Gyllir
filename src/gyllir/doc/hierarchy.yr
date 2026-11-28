@@ -1,5 +1,6 @@
 in hierarchy;
 
+use gyllir::doc::reexport;
 use gyllir::doc::symbols::{_, class_, module, none_, template_, trait_};
 use gyllir::doc::types::{_, any, class_};
 
@@ -20,8 +21,16 @@ pub record HierarchyNode {
     pub let module: [c8];
 
     // The name the symbol is displayed under: the last component of 'name', followed by the
-    // template parameters of a template ('Box{T}')
+    // template parameters of a template ('Box{T}'), the name of the 'def' re-exporting it when it is
+    // documented under a public one (see 'page')
     pub let display: [c8];
+
+    // The qualified name of the module whose page documents the symbol: 'module', or the public
+    // module re-exporting it when 'module' is private (see 'doc::reexport::ReexportTable::location')
+    pub let page: [c8];
+
+    // The anchor of the symbol in that page, the 'id' 'doc::html::body' gives its declaration
+    pub let anchor: [c8];
 
     // 'class', 'record', 'entity' or 'trait', the 'data-kind' the pages write for the symbol
     pub let kind: [c8];
@@ -35,13 +44,24 @@ pub record HierarchyNode {
     // none), named like 'ancestor'
     pub let traits: [([c8], [c8])];
 
-    pub self (name: [c8], module: [c8], display: [c8], kind: [c8], ancestor: [c8] = "", traits: [([c8], [c8])] = [])
+    /**
+     * @params:
+     *    - page: the module whose page documents the symbol, "" for 'module'
+     *    - anchor: the anchor of the symbol in that page, "" for the last component of 'name'
+     * */
+    pub self (name: [c8], module: [c8], display: [c8], kind: [c8],
+              ancestor: [c8] = "",
+              traits: [([c8], [c8])] = [],
+              page: [c8] = "",
+              anchor: [c8] = "")
         with name = name
         , module = module
         , display = display
         , kind = kind
         , ancestor = ancestor
         , traits = traits
+        , page = { if (page.len == 0us) { module } else { page } }
+        , anchor = { if (anchor.len == 0us) { Path(name, sep-> "::").file() } else { anchor } }
     {}
 
     /**
@@ -50,15 +70,6 @@ pub record HierarchyNode {
     @field
     pub fn isTrait(self)-> bool {
         self.kind == "trait"
-    }
-
-    /**
-     * @returns: the anchor of the symbol in the page of its module, the 'id' 'doc::html::body'
-     *    gives its declaration
-     * */
-    @field
-    pub fn anchor(self)-> [c8] {
-        Path(self.name, sep-> "::").file()
     }
 
     impl Streamable;
@@ -92,12 +103,19 @@ pub class InheritanceGraph {
     // The key of a trait => the classes implementing it directly
     let dmut _implementors: [[c8] => [[c8]]] = copy [];
 
+    // The re-exports of the site, a class or a trait of a private module re-exported by a public
+    // one being drawn (and linked) as the public one documents it
+    let _reexports: &ReexportTable;
+
     /**
      * Build the graph of every class and trait reachable from a symbol tree
      * @params:
      *    - root: the root symbol of the tree, as returned by 'doc::loader::SymbolLoader::load'
+     *    - reexports: the re-exports of the same tree
      * */
-    pub self (root: &Symbol) {
+    pub self (root: &Symbol, reexports: &ReexportTable = reexport::EMPTY_REEXPORTS)
+        with _reexports = reexports
+    {
         if let m: &Module = root {
             self:.loadModule(m);
         }
@@ -154,6 +172,14 @@ pub class InheritanceGraph {
         }
 
         res
+    }
+
+    /**
+     * @returns: true iif the site has a page documenting the module 'page' (see
+     *    'doc::reexport::ReexportTable::isDocumented'), which a node of that page is linked to
+     * */
+    pub fn isDocumented(self, page: [c8])-> bool {
+        self._reexports.isDocumented(page)
     }
 
     /**
@@ -216,16 +242,46 @@ pub class InheritanceGraph {
                     if (t.len != 0us) traits ~= [(t, im.1)];
                 }
 
-                let name = qualify(c.name, module);
-                self:.push(HierarchyNode(name, module, displayName(name, params), kind,
+                let name           = qualify(c.name, module);
+                let (page, anchor) = self.documentedAt(name, module);
+                if (!self.isDrawn(c, page)) return;
+
+                self:.push(HierarchyNode(name, module, displayName(anchor, params), kind,
                                          ancestor-> typeName(c.ancestor),
-                                         traits-> traits));
+                                         traits-> traits,
+                                         page-> page,
+                                         anchor-> anchor));
             }
             t: &TraitSymbol => {
-                let name = qualify(t.name, module);
-                self:.push(HierarchyNode(name, module, displayName(name, params), "trait"));
+                let name           = qualify(t.name, module);
+                let (page, anchor) = self.documentedAt(name, module);
+                if (!self.isDrawn(t, page)) return;
+
+                self:.push(HierarchyNode(name, module, displayName(anchor, params), "trait",
+                                         page-> page,
+                                         anchor-> anchor));
             }
         }
+    }
+
+    /**
+     * @returns: the module whose page documents the symbol 'name' declared in 'module', and its
+     *    anchor in that page: the public module re-exporting it when there is one
+     * */
+    fn documentedAt(self, name: [c8], module: [c8])-> ([c8], [c8]) {
+        if let Ok(loc) = self._reexports.location(name) { return loc; }
+
+        (module, Path(name, sep-> "::").file())
+    }
+
+    /**
+     * @returns: true iif the class or the trait 'sym', documented by the page of 'page', is a node of
+     *    the graph: a symbol the site does not document (a private one, or one of a private module
+     *    no public module re-exports, unless the site documents the private ones too) is left out,
+     *    a class declared over it naming it as an ancestor the site does not document
+     * */
+    fn isDrawn(self, sym: &Symbol, page: [c8])-> bool {
+        self._reexports.isShown(sym) && self._reexports.isDocumented(page)
     }
 
     /**
@@ -264,7 +320,9 @@ pub class InheritanceGraph {
                 let ancestor = if (anc == n) { "" } else { anc };
                 self._nodes[n] = HierarchyNode(node.name, node.module, node.display, node.kind,
                                                ancestor-> ancestor,
-                                               traits-> traits);
+                                               traits-> traits,
+                                               page-> node.page,
+                                               anchor-> node.anchor);
             }
         }
     }
@@ -329,10 +387,10 @@ pub fn qualify(name: [c8], module: [c8])-> [c8] {
 }
 
 /**
- * @returns: the last component of 'name', followed by the template parameters if there are some
+ * @returns: the name of a symbol ('file', not qualified), followed by the template parameters if
+ *    there are some
  * */
-prv fn displayName(name: [c8], params: [&TemplateParam])-> [c8] {
-    let file = Path(name, sep-> "::").file();
+prv fn displayName(file: [c8], params: [&TemplateParam])-> [c8] {
     if (params.len == 0us) return file;
 
     let dmut stream = copy StringStream();

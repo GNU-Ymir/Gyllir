@@ -31,14 +31,18 @@ pub class HtmlHeader over HtmlNode {
     // The url of the coverage pages of the project, relative to the page ("" if there are none)
     let _coverage: [c8];
 
+    // True iif the site documents the private modules and symbols too ('gyllir doc --private')
+    let _showPrivate: bool;
+
     /**
      * Create a header for a page
      * @params:
      *   - name: the name of the page
      *   - coverageUrl: the url of the index of the coverage pages, relative to the page ("" for no
      *     link to them)
+     *   - showPrivate: true iif the site documents the private modules and symbols too
      */
-    pub self (project: [c8], git: [c8], version: [c8], name: [c8], table: [c8], body: &HtmlBody, coverageUrl: [c8] = "")
+    pub self (project: [c8], git: [c8], version: [c8], name: [c8], table: [c8], body: &HtmlBody, coverageUrl: [c8] = "", showPrivate: bool = false)
         with _project = project
         , _git = git
         , _version = version
@@ -46,6 +50,7 @@ pub class HtmlHeader over HtmlNode {
         , _table = table
         , _body = body
         , _coverage = coverageUrl
+        , _showPrivate = showPrivate
     {}
 
     /**
@@ -61,11 +66,18 @@ pub class HtmlHeader over HtmlNode {
                        "Source" => sourceLink(formatter::formatGitUrl(self._git, version-> self._version)),
                        "Modules" => self._table,
                        "Links" => coverageLink(self._coverage),
+                       "Meta" => (if (self._showPrivate) { __PRIVATE_META__ } else { "" }),
                        "Body" => streamBody[]];
 
         formatter::format(alias stream, ressources::HEADER, mp);
     }
 }
+
+/**
+ * The tag in the head of the pages of a site documenting the private modules and symbols too, which
+ * tells them from the pages of a site documenting only the public ones
+ * */
+pub def __PRIVATE_META__ = "<meta name=\"gyllir-doc-private\" content=\"true\">";
 
 /**
  * The class of the link to the coverage pages, which tells a page that has one from a page that

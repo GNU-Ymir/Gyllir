@@ -2,7 +2,7 @@ in body;
 
 use gyllir::doc::{_, symbols::_, types::_};
 use gyllir::doc::comment::{node, parser};
-use gyllir::doc::hierarchy;
+use gyllir::doc::{hierarchy, reexport};
 
 use std::{conv, format, stream};
 use std::algorithm::sorting;
@@ -29,6 +29,11 @@ pub class HtmlBody over HtmlNode {
     // The inheritance graph of the whole site, the classes and traits of the page are drawn from
     let _graph: &InheritanceGraph;
 
+    // The re-exports of the whole site: a 'def' of the page re-exporting a declaration is documented
+    // as that declaration, and a link to a declaration of a private module goes to the public 'def'
+    // re-exporting it
+    let _reexports: &ReexportTable;
+
     let mut _defs: [mut &Symbol]      = [];
     let mut _classes: [mut &Symbol]   = [];
     let mut _traits: [mut &Symbol]    = [];
@@ -44,12 +49,16 @@ pub class HtmlBody over HtmlNode {
      *    - module: the content of the page to dump
      *    - graph: the inheritance graph of the site the page belongs to, no graph is drawn for a
      *      class or a trait it does not know
+     *    - reexports: the re-exports of the site the page belongs to
      */
-    pub self (project: [c8], module: &Module, graph: &InheritanceGraph = hierarchy::EMPTY_GRAPH)
+    pub self (project: [c8], module: &Module,
+              graph: &InheritanceGraph = hierarchy::EMPTY_GRAPH,
+              reexports: &ReexportTable = reexport::EMPTY_REEXPORTS)
         with _project = project
         , _module = module
         , _path = Path(module.name, sep-> "::")
         , _graph = graph
+        , _reexports = reexports
     {
         self:.loadContent();
     }
@@ -172,21 +181,78 @@ pub class HtmlBody over HtmlNode {
                    dmut stream: &StringStream,
                    sym: &Symbol,
                    templates: [&TemplateParam] = [],
-                   templateTest: [c8] = []) {
+                   templateTest: [c8] = [],
+                   re: &Symbol = NONE_SYMBOL) {
         match sym {
-            d: &Def         => self.dumpDef(alias stream, d, templates-> templates, templateTest-> templateTest);
-            c: &ClassSymbol => self.dumpClass(alias stream, c, templates-> templates, templateTest-> templateTest);
-            t: &TraitSymbol => self.dumpTrait(alias stream, t, templates-> templates, templateTest-> templateTest);
-            e: &EnumSymbol  => self.dumpEnum(alias stream, e, templates-> templates, templateTest-> templateTest);
-            f: &Function    => self.dumpFunction(alias stream, f, templates-> templates, templateTest-> templateTest);
-            g: &Global      => self.dumpGlobal(alias stream, g);
-            m: &Macro       => self.dumpMacro(alias stream, m);
+            r: &Reexported  => self.dumpContent(alias stream, r.target, templates-> templates, templateTest-> templateTest, re-> r);
+            d: &Def         => self.dumpDef(alias stream, d, templates-> templates, templateTest-> templateTest, re-> re);
+            c: &ClassSymbol => self.dumpClass(alias stream, c, templates-> templates, templateTest-> templateTest, re-> re);
+            t: &TraitSymbol => self.dumpTrait(alias stream, t, templates-> templates, templateTest-> templateTest, re-> re);
+            e: &EnumSymbol  => self.dumpEnum(alias stream, e, templates-> templates, templateTest-> templateTest, re-> re);
+            f: &Function    => self.dumpFunction(alias stream, f, templates-> templates, templateTest-> templateTest, re-> re);
+            g: &Global      => self.dumpGlobal(alias stream, g, re-> re);
+            m: &Macro       => self.dumpMacro(alias stream, m, re-> re);
             t: &Template => {
                 for c in t.inners {
-                    self.dumpContent(alias stream, c, templates-> t.params, templateTest-> t.test);
+                    self.dumpContent(alias stream, c, templates-> t.params, templateTest-> t.test, re-> re);
                 }
             }
         }
+    }
+
+    /*!
+     * ====================================================================================================
+     * ====================================================================================================
+     * ===================================          RE-EXPORTS          ===================================
+     * ====================================================================================================
+     * ====================================================================================================
+     *
+     * A declaration re-exported by a 'def' of the page is dumped by the same functions as one the
+     * page declares, given the 'Reexported' symbol wrapping it ('re', 'NONE_SYMBOL' for a
+     * declaration of the page): it is displayed under the name of the 'def', and its documentation
+     * starts with where it is declared.
+     */
+
+    /**
+     * @returns: the name a declaration is displayed under, the last component of 'name' or of the
+     *    name of the 'def' re-exporting it
+     * */
+    fn nameOf(self, name: [c8], re: &Symbol)-> [c8] {
+        if let r: &Reexported = re { return Path(r.name, sep-> "::").file(); }
+
+        Path(name, sep-> "::").file()
+    }
+
+    /**
+     * @returns: the qualified name of the module declaring a declaration dumped on the page
+     * */
+    fn homeOf(self, re: &Symbol)-> [c8] {
+        if let r: &Reexported = re { return r.home; }
+
+        self._module.name
+    }
+
+    /**
+     * @returns: the html of the documentation of a declaration, preceded for a re-exported one by
+     *    where it is declared and the documentation of the 'def' re-exporting it
+     * */
+    fn docOf(self, s: &Symbol, re: &Symbol)-> [c8] {
+        if let r: &Reexported = re {
+            // the module declaring it has no page of its own when the site only documents the
+            // public modules, the declaration being documented here instead
+            let origin = if (self._reexports.isDocumented(r.home)) {
+                let anchor = Path(r.origin, sep-> "::").file();
+                let url    = if (r.home == self._module.name) { "#" ~ anchor } else { index::pageUrl(r.home) ~ "#" ~ anchor };
+                "<a class=\"symbol-link\" href=\"" ~ esc(url) ~ "\">" ~ esc(r.origin) ~ "</a>"
+            } else {
+                "<code>" ~ esc(r.origin) ~ "</code>"
+            };
+
+            return "<p class=\"doc-reexport\">Re-exported from " ~ origin ~ "</p>"
+                ~ self.dumpComments(r.doc) ~ self.dumpCommonSymbol(s);
+        }
+
+        self.dumpCommonSymbol(s)
     }
 
     /**
@@ -230,15 +296,15 @@ pub class HtmlBody over HtmlNode {
      *    - stream: the stream to populate
      *    - d: the def to dump
      */
-    fn dumpDef(self, dmut stream: &StringStream, d: &Def, templateTest: [c8] = "", templates: [&TemplateParam] = []) {
-        let p          = Path(d.name, sep-> "::");
+    fn dumpDef(self, dmut stream: &StringStream, d: &Def, templateTest: [c8] = "", templates: [&TemplateParam] = [], re: &Symbol = NONE_SYMBOL) {
+        let name       = self.nameOf(d.name, re);
         let tempFormat = self.dumpTemplates(templates);
 
         let end = if d.isValue { " = " ~ esc(d.value) } else { ": " ~ self.dumpType(d.type) };
-        let code = self.dumpProtection(d.protect) ~ " def " ~ esc(p.file()) ~ withSpace(tempFormat) ~ end
+        let code = self.dumpProtection(d.protect) ~ " def " ~ esc(name) ~ withSpace(tempFormat) ~ end
             ~ self.dumpTestLine(templateTest);
 
-        self.dumpDeclaration(alias stream, "def", p.file(), code, self.dumpCommonSymbol(d),
+        self.dumpDeclaration(alias stream, "def", name, code, self.docOf(d, re),
                              templates-> tempFormat, test-> templateTest);
     }
 
@@ -257,20 +323,21 @@ pub class HtmlBody over HtmlNode {
                  dmut stream: &StringStream,
                  tr: &TraitSymbol,
                  templateTest: [c8] = "",
-                 templates: [&TemplateParam] = []) {
-        let p          = Path(tr.name, sep-> "::");
+                 templates: [&TemplateParam] = [],
+                 re: &Symbol = NONE_SYMBOL) {
+        let name       = self.nameOf(tr.name, re);
         let tempFormat = self.dumpTemplates(templates);
 
-        let code = self.dumpProtection(tr.protect) ~ " trait " ~ esc(p.file()) ~ withSpace(tempFormat)
+        let code = self.dumpProtection(tr.protect) ~ " trait " ~ esc(name) ~ withSpace(tempFormat)
             ~ self.dumpBody(templateTest, "");
 
         let dmut contentStream = copy StringStream();
-        contentStream:.write(graph::traitGraph(self._graph, hierarchy::qualify(tr.name, self._module.name), self._module.name));
+        contentStream:.write(graph::traitGraph(self._graph, hierarchy::qualify(tr.name, self.homeOf(re)), self._module.name));
         self.dumpClassAssertions(alias contentStream, tr.asserts);
         self.dumpClassMethods(alias contentStream, tr.methods);
         self.dumpClassConditionalMethods(alias contentStream, tr.condMethods);
 
-        self.dumpDeclaration(alias stream, "trait", p.file(), code, self.dumpCommonSymbol(tr),
+        self.dumpDeclaration(alias stream, "trait", name, code, self.docOf(tr, re),
                              templates-> tempFormat, test-> templateTest, members-> contentStream[]);
     }
 
@@ -292,8 +359,9 @@ pub class HtmlBody over HtmlNode {
                  dmut stream: &StringStream,
                  c: &ClassSymbol,
                  templateTest: [c8] = "",
-                 templates: [&TemplateParam] = []) {
-        let p          = Path(c.name, sep-> "::");
+                 templates: [&TemplateParam] = [],
+                 re: &Symbol = NONE_SYMBOL) {
+        let name       = self.nameOf(c.name, re);
         let tempFormat = self.dumpTemplates(templates);
 
         let kind = if c.isRecord {
@@ -322,11 +390,11 @@ pub class HtmlBody over HtmlNode {
             "@abstract\n"
         } else { "" };
 
-        let code = attrs ~ self.dumpProtection(c.protect) ~ " " ~ kind ~ " " ~ esc(p.file()) ~ withSpace(tempFormat)
+        let code = attrs ~ self.dumpProtection(c.protect) ~ " " ~ kind ~ " " ~ esc(name) ~ withSpace(tempFormat)
             ~ ancestor ~ self.dumpBody(templateTest, impls[]);
 
         let dmut contentStream = copy StringStream();
-        contentStream:.write(graph::classGraph(self._graph, hierarchy::qualify(c.name, self._module.name), self._module.name));
+        contentStream:.write(graph::classGraph(self._graph, hierarchy::qualify(c.name, self.homeOf(re)), self._module.name));
         self.dumpClassAssertions(alias contentStream, c.asserts);
         self.dumpClassFields(alias contentStream, c.fields);
         self.dumpClassConditionalFields(alias contentStream, c.condFields);
@@ -338,7 +406,7 @@ pub class HtmlBody over HtmlNode {
         self.dumpClassConditionalMethods(alias contentStream, c.condMethods);
         self.dumpClassTemplateMethods(alias contentStream, c.templateMethods);
 
-        self.dumpDeclaration(alias stream, kind, p.file(), code, self.dumpCommonSymbol(c),
+        self.dumpDeclaration(alias stream, kind, name, code, self.docOf(c, re),
                              templates-> tempFormat, test-> templateTest, members-> contentStream[]);
     }
 
@@ -497,6 +565,8 @@ pub class HtmlBody over HtmlNode {
      * Dump a field in html format
      * */
     fn dumpClassField(self, dmut stream: &StringStream, field: &Variable, templateTest: [c8] = "") {
+        if (!self._reexports.isShown(field)) return;
+
         let value = if (field.defaultValue.len != 0) { " = " ~ esc(field.defaultValue) } else { "" };
 
         let type = self.dumpType(field.type);
@@ -596,8 +666,9 @@ pub class HtmlBody over HtmlNode {
                     dmut stream: &StringStream,
                     func: &Function,
                     templateTest: [c8] = "",
-                    templates: [&TemplateParam] = []) {
-        let name       = Path(func.name, sep-> "::");
+                    templates: [&TemplateParam] = [],
+                    re: &Symbol = NONE_SYMBOL) {
+        let name       = self.nameOf(func.name, re);
         let tempFormat = self.dumpTemplates(templates);
 
         let attrs = if func.isInline && func.isUnsafe {
@@ -611,10 +682,10 @@ pub class HtmlBody over HtmlNode {
         let mut params: [[c8]] = [];
         for f in func.parameters { params ~= [self.dumpParameter(f)]; }
 
-        let head = self.dumpProtection(func.protect) ~ " fn " ~ esc(name.file()) ~ withSpace(tempFormat, after-> true);
+        let head = self.dumpProtection(func.protect) ~ " fn " ~ esc(name) ~ withSpace(tempFormat, after-> true);
         let code = attrs ~ self.signature(head, params, ")-> " ~ self.dumpType(func.retType), func.throwers, templateTest);
 
-        self.dumpDeclaration(alias stream, "fn", name.file(), code, self.dumpCommonSymbol(func),
+        self.dumpDeclaration(alias stream, "fn", name, code, self.docOf(func, re),
                              templates-> tempFormat, test-> templateTest);
     }
 
@@ -626,6 +697,8 @@ pub class HtmlBody over HtmlNode {
                 ctor: &Ctor,
                 templateTest: [c8] = "",
                 templates: [&TemplateParam] = []) {
+        if (!self._reexports.isShown(ctor)) return;
+
         let name       = Path(ctor.name, sep-> "::");
         let tempFormat = self.dumpTemplates(templates);
 
@@ -650,6 +723,8 @@ pub class HtmlBody over HtmlNode {
                   method: &Method,
                   templateTest: [c8] = "",
                   templates: [&TemplateParam] = []) {
+        if (!self._reexports.isShown(method)) return;
+
         let name       = Path(method.name, sep-> "::");
         let tempFormat = self.dumpTemplates(templates);
 
@@ -761,15 +836,16 @@ pub class HtmlBody over HtmlNode {
                 dmut stream: &StringStream,
                 e: &EnumSymbol,
                 templateTest: [c8] = "",
-                templates: [&TemplateParam] = []) {
-        let p          = Path(e.name, sep-> "::");
+                templates: [&TemplateParam] = [],
+                re: &Symbol = NONE_SYMBOL) {
+        let name       = self.nameOf(e.name, re);
         let tempFormat = self.dumpTemplates(templates);
 
         let type = if let en: &EnumType = e.type {
             ": " ~ self.dumpType(en.proxy, withMut-> false)
         } else { "" };
 
-        let code = self.dumpProtection(e.protect) ~ " enum " ~ esc(p.file()) ~ withSpace(tempFormat) ~ type
+        let code = self.dumpProtection(e.protect) ~ " enum " ~ esc(name) ~ withSpace(tempFormat) ~ type
             ~ self.dumpTestLine(templateTest);
 
         let dmut contentStream = copy StringStream();
@@ -777,7 +853,7 @@ pub class HtmlBody over HtmlNode {
             self.dumpDeclaration(alias contentStream, "let", c.0, esc(c.0) ~ " = " ~ esc(c.1), self.dumpComments(c.2));
         }
 
-        self.dumpDeclaration(alias stream, "enum", p.file(), code, self.dumpCommonSymbol(e),
+        self.dumpDeclaration(alias stream, "enum", name, code, self.docOf(e, re),
                              templates-> tempFormat, test-> templateTest, members-> contentStream[]);
     }
 
@@ -792,14 +868,14 @@ pub class HtmlBody over HtmlNode {
     /**
      * Dump the html representation of a global symbol
      * */
-    fn dumpGlobal(self, dmut stream: &StringStream, g: &Global) {
-        let p = Path(g.name, sep-> "::");
+    fn dumpGlobal(self, dmut stream: &StringStream, g: &Global, re: &Symbol = NONE_SYMBOL) {
+        let name = self.nameOf(g.name, re);
 
         let dmut codeStream = copy StringStream();
         if (g.isThreadLocal) { codeStream:.write("@thread\n"); }
 
         let kind = if (g.isStatic) { "static" } else { "lazy" };
-        codeStream:.write(self.dumpProtection(g.protect), " ", kind, " ", esc(p.file()));
+        codeStream:.write(self.dumpProtection(g.protect), " ", kind, " ", esc(name));
         if let a: &AnyType = g.type {
             if (a.name != "") codeStream:.write(": ", self.dumpType(a));
         } else {
@@ -810,7 +886,7 @@ pub class HtmlBody over HtmlNode {
             codeStream:.write(" = ", esc(g.value));
         }
 
-        self.dumpDeclaration(alias stream, "let", p.file(), codeStream[], self.dumpCommonSymbol(g));
+        self.dumpDeclaration(alias stream, "let", name, codeStream[], self.docOf(g, re));
     }
 
     /*!
@@ -824,15 +900,15 @@ pub class HtmlBody over HtmlNode {
     /**
      * Dump the html representation of a global symbol
      * */
-    fn dumpMacro(self, dmut stream: &StringStream, m: &Macro) {
-        let p    = Path(m.name, sep-> "::");
-        let code = self.dumpProtection(m.protect) ~ " macro " ~ esc(p.file());
+    fn dumpMacro(self, dmut stream: &StringStream, m: &Macro, re: &Symbol = NONE_SYMBOL) {
+        let name = self.nameOf(m.name, re);
+        let code = self.dumpProtection(m.protect) ~ " macro " ~ esc(name);
 
         let dmut contentStream = copy StringStream();
         self.dumpMacroCtors(alias contentStream, m.ctors);
         self.dumpMacroRules(alias contentStream, m.rules);
 
-        self.dumpDeclaration(alias stream, "macro", p.file(), code, self.dumpCommonSymbol(m), members-> contentStream[]);
+        self.dumpDeclaration(alias stream, "macro", name, code, self.docOf(m, re), members-> contentStream[]);
     }
 
     /**
@@ -873,6 +949,8 @@ pub class HtmlBody over HtmlNode {
      * Dump the html representation of a macro rule
      * */
     fn dumpMacroRule(self, dmut stream: &StringStream, rule: &MacroRule, kind: [c8]) {
+        if (!self._reexports.isShown(rule)) return;
+
         let n    = Path(rule.name);
         let name = if kind == "self" { "" } else { " " ~ esc(n.file()) };
 
@@ -911,23 +989,43 @@ pub class HtmlBody over HtmlNode {
                 std::format::format("[{} ; {}]", self.dumpType(a.child, withMut-> withMut && !type.isDMut), a.len)
             }
             s: &ScalarType => { esc(s.name) }
+            c: &ClassType if (self.relocated(c.fullName) != "") => {
+                let (href, shown) = self.relocate(c.fullName);
+                let beg = "<a class=\"symbol-link\" href=\"" ~ href ~ "\">";
+
+                if (c.isClass && andClass) {
+                    if c.innerMut && withMut && !c.isDMut {
+                        "&amp;(mut " ~ beg ~ esc(shown) ~ "</a>)"
+                    } else {
+                        "&amp;(" ~ beg ~ esc(shown) ~ "</a>)"
+                    }
+                } else { beg ~ esc(shown) ~ "</a>" }
+            }
             c: &ClassType => {
-                let beg = if self.isLocal(c.module) {
-                    "<a class=\"symbol-link\" href=\"#" ~ c.name ~ "\">"
+                let (beg, end) = if (!self.isLinked(c.module)) {
+                    ("", "")
+                } else if self.isLocal(c.module) {
+                    ("<a class=\"symbol-link\" href=\"#" ~ c.name ~ "\">", "</a>")
                 } else {
-                    "<a class=\"symbol-link\" href=\"" ~ c.module.toStr(sep-> "_") ~ ".html#" ~ c.name ~ "\">"
+                    ("<a class=\"symbol-link\" href=\"" ~ c.module.toStr(sep-> "_") ~ ".html#" ~ c.name ~ "\">", "</a>")
                 };
 
                 if (c.isClass && andClass) {
                     if c.innerMut && withMut && !c.isDMut {
-                        "&amp;(mut " ~ beg ~ esc(c.fullName) ~ "</a>)"
+                        "&amp;(mut " ~ beg ~ esc(c.fullName) ~ end ~ ")"
                     } else {
-                        "&amp;(" ~ beg ~ esc(c.fullName) ~ "</a>)"
+                        "&amp;(" ~ beg ~ esc(c.fullName) ~ end ~ ")"
                     }
-                } else { beg ~ esc(c.fullName) ~ "</a>" }
+                } else { beg ~ esc(c.fullName) ~ end }
+            }
+            e: &EnumType if (self.relocated(e.fullName) != "") => {
+                let (href, shown) = self.relocate(e.fullName);
+                "<a class=\"symbol-link\" href=\"" ~ href ~ "\">" ~ esc(shown) ~ "</a>"
             }
             e: &EnumType => {
-                if self.isLocal(e.module) {
+                if (!self.isLinked(e.module)) {
+                    esc(e.fullName)
+                } else if self.isLocal(e.module) {
                     "<a class=\"symbol-link\" href=\"#" ~ e.name ~ "\">" ~ esc(e.fullName) ~ "</a>"
                 } else {
                     "<a class=\"symbol-link\" href=\"./" ~ e.module.toStr(sep-> "_") ~ ".html#" ~ e.name ~ "\">"
@@ -975,7 +1073,10 @@ pub class HtmlBody over HtmlNode {
                     return "void";
                 }
 
-                if (a.module.toStr() == "") { esc(a.fullName) } else {
+                if (a.module.toStr() == "") { esc(a.fullName) } else if (self.relocated(a.fullName) != "") {
+                    let (href, shown) = self.relocate(a.fullName);
+                    "<a class=\"symbol-link\" href=\"" ~ href ~ "\">" ~ esc(shown) ~ "</a>"
+                } else if (!self.isLinked(a.module)) { esc(a.fullName) } else {
                     let beg = if self.isLocal(a.module) {
                         "<a class=\"symbol-link\" href=\"#" ~ a.name ~ "\">"
                     } else {
@@ -1055,6 +1156,45 @@ pub class HtmlBody over HtmlNode {
         self._path == p
     }
 
+    /**
+     * @returns: true iif a type declared in the module 'p' is linked to its declaration: the site
+     *    has a page documenting that module
+     * */
+    fn isLinked(self, p: Path)-> bool {
+        self._reexports.isDocumented(p.toStr(sep-> "::"))
+    }
+
+    /**
+     * @returns: the href of the public declaration of the type 'fullName' when it is declared in a
+     *    private module and re-exported by a public one, "" otherwise
+     * @params:
+     *    - fullName: the qualified name of the type, followed by its template arguments if any
+     *      ('app::impl_::Foo!{i32}')
+     * */
+    fn relocated(self, fullName: [c8])-> [c8] {
+        let (href, _) = self.relocate(fullName);
+        href
+    }
+
+    /**
+     * @returns:
+     *    - .0: the href of the public declaration of the type 'fullName' (see 'relocated'), "" if
+     *      there is none
+     *    - .1: the name of the type as the public module re-exports it ('app::Foo!{i32}')
+     * */
+    fn relocate(self, fullName: [c8])-> ([c8], [c8]) {
+        let (base, args) = if let Ok(i) = std::algorithm::searching::find(fullName, '!') {
+            (fullName[0us .. i], fullName[i .. $])
+        } else { (fullName, "") };
+
+        if let Ok((module, anchor)) = self._reexports.location(base) {
+            let href = if (module == self._module.name) { "#" ~ anchor } else { index::pageUrl(module) ~ "#" ~ anchor };
+            return (esc(href), hierarchy::qualify(anchor, module) ~ args);
+        }
+
+        ("", fullName)
+    }
+
     /*!
      * ====================================================================================================
      * ====================================================================================================
@@ -1067,7 +1207,7 @@ pub class HtmlBody over HtmlNode {
      * Load the content to export symbols in the correct order
      * */
     fn loadContent(mut self) {
-        for ch in self._module.childs {
+        for ch in self._module.childs if (self._reexports.isShown(ch)) {
             self:.loadElement(ch, ch);
         }
 
@@ -1087,6 +1227,11 @@ pub class HtmlBody over HtmlNode {
     fn loadElement(mut self, root: &Symbol, element: &Symbol) {
         match element {
             Module()      => { self._modules ~= [root]; }
+            d: &Def if (root of Def) && self.isReexport(d) => {
+                if let Ok(r) = self._reexports.find(hierarchy::qualify(d.name, self._module.name)) {
+                    self:.loadReexport(d, r);
+                }
+            }
             Def()         => { self._defs ~= [root]; }
             ClassSymbol() => { self._classes ~= [root]; }
             TraitSymbol() => { self._traits ~= [root]; }
@@ -1107,6 +1252,40 @@ pub class HtmlBody over HtmlNode {
                         newTemplate.inners = copy [c];
                         self:.loadElement(root-> newTemplate, c);
                     }
+                }
+            }
+        }
+    }
+
+    /**
+     * @returns: true iif the 'def' 'd' of the page re-exports declarations of the site
+     * */
+    fn isReexport(self, d: &Def)-> bool {
+        if let Ok(_) = self._reexports.find(hierarchy::qualify(d.name, self._module.name)) { return true; }
+
+        false
+    }
+
+    /**
+     * Load the declarations a 'def' of the page re-exports, each in the collection of its kind,
+     * wrapped in a 'Reexported' symbol so that they are dumped under the name of the 'def'
+     * */
+    fn loadReexport(mut self, d: &Def, r: Reexport) {
+        for target in r.targets {
+            match target {
+                t: &Template => {
+                    // the declarations of a template are dumped one by one (see 'loadElement')
+                    for c in t.inners {
+                        let dmut single = copy Template(t.name, t.doc, t.loc, t.protect);
+                        single.test = t.test;
+                        single.params = t.params;
+                        single.inners = copy [c];
+
+                        self:.loadElement(root-> copy Reexported(d, single, r.home, r.origin), c);
+                    }
+                }
+                _ => {
+                    self:.loadElement(root-> copy Reexported(d, target, r.home, r.origin), target);
                 }
             }
         }

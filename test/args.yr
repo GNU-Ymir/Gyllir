@@ -382,6 +382,19 @@ __test doc_option_values_are_not_target {
     } else assert(false, "-i should be parsed as input");
 }
 
+__test doc_private_flag {
+    // 'doc' and 'doc serve' only document the public modules and symbols, unless '--private'
+    let doc = sub(parse(copy ["gyllir", "doc"]), "doc");
+    assert("private" !in doc || !flag(doc, "private"), "--private should default to false");
+
+    let priv = sub(parse(copy ["gyllir", "doc", "--private", "cli"]), "doc");
+    assert(flag(priv, "private"), "--private should be parsed");
+    assert(target(priv) == "cli", "--private takes no value, the target should be parsed");
+
+    let serve = sub(parse(copy ["gyllir", "doc", "serve", "--private"]), "doc");
+    assert(flag(serve, "private"), "--private should be parsed by 'doc serve'");
+}
+
 __test doc_coverage_flags {
     // 'doc' takes the coverage flags, and the value of '--coverage-file' is not a target
     let doc = sub(parse(copy ["gyllir", "doc", "--coverage-only", "--coverage-file", "cov.json", "cli"]), "doc");

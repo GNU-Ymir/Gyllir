@@ -73,7 +73,7 @@ pub fn traitGraph(graph: &InheritanceGraph, name: [c8], page: [c8])-> [c8] {
 pub fn moduleGraph(graph: &InheritanceGraph, module: [c8])-> [c8] {
     let mut classes: [[c8]] = [];
     let mut inherits        = false;
-    for n in graph.nodes if (n.module == module && !n.isTrait) {
+    for n in graph.nodes if (n.page == module && !n.isTrait) {
         classes ~= [n.name];
         if (n.ancestor.len != 0us) inherits = true;
     }
@@ -154,6 +154,8 @@ prv fn nodeHtml(graph: &InheritanceGraph, name: [c8], page: [c8], current: [c8] 
 
         let box = if (name == current) {
             "<span class=\"" ~ classes ~ " current\" title=\"" ~ title ~ "\">" ~ label ~ "</span>"
+        } else if (!graph.isDocumented(n.page)) {
+            "<span class=\"" ~ classes ~ " external\" title=\"" ~ title ~ "\">" ~ label ~ "</span>"
         } else {
             "<a class=\"" ~ classes ~ " symbol-link\" href=\"" ~ formatter::htmlEscape(linkOf(n, page))
             ~ "\" title=\"" ~ title ~ "\">" ~ label ~ "</a>"
@@ -183,7 +185,7 @@ prv fn traitHtml(graph: &InheritanceGraph, name: [c8], cond: [c8], page: [c8])->
     let classes = if (cond.len != 0us) { "hierarchy-impl conditional" } else { "hierarchy-impl" };
     let title   = formatter::htmlEscape(if (cond.len != 0us) { name ~ " (if " ~ cond ~ ")" } else { name });
 
-    if let Ok(n) = graph.find(name) {
+    if let Ok(n) = graph.find(name) && graph.isDocumented(n.page) {
         return "<a class=\"" ~ classes ~ " symbol-link\" href=\"" ~ formatter::htmlEscape(linkOf(n, page))
             ~ "\" title=\"" ~ title ~ "\">" ~ formatter::htmlEscape(n.display) ~ "</a>";
     }
@@ -211,19 +213,19 @@ prv fn group(title: [c8], tree: [c8])-> [c8] {
  */
 
 /**
- * @returns: the name a node is displayed under in the page of 'page': its own name in the page of
- *    its module, qualified relatively to 'page' in the page of a parent module ('code::CommentCode'
- *    from 'doc::comment::node'), fully qualified elsewhere
+ * @returns: the name a node is displayed under in the page of 'page': its own name in the page
+ *    documenting it, qualified relatively to 'page' in the page of a parent module
+ *    ('code::CommentCode' from 'doc::comment::node'), fully qualified elsewhere
  * */
 prv fn labelOf(n: HierarchyNode, page: [c8])-> [c8] {
-    if (n.module == page || n.module.len == 0us) { return n.display; }
+    if (n.page == page || n.page.len == 0us) { return n.display; }
 
     let prefix = page ~ "::";
-    if (page.len != 0us && n.module.len > prefix.len && n.module[0us .. prefix.len] == prefix) {
-        return n.module[prefix.len .. $] ~ "::" ~ n.display;
+    if (page.len != 0us && n.page.len > prefix.len && n.page[0us .. prefix.len] == prefix) {
+        return n.page[prefix.len .. $] ~ "::" ~ n.display;
     }
 
-    n.module ~ "::" ~ n.display
+    n.page ~ "::" ~ n.display
 }
 
 /**
@@ -243,16 +245,16 @@ prv fn inherits(graph: &InheritanceGraph, name: [c8], tr: [c8])-> bool {
  * @returns: the url of the declaration of a node, from the page of 'page'
  * */
 prv fn linkOf(n: HierarchyNode, page: [c8])-> [c8] {
-    if (n.module == page) { return "#" ~ n.anchor; }
+    if (n.page == page) { return "#" ~ n.anchor; }
 
-    index::pageUrl(n.module) ~ "#" ~ n.anchor
+    index::pageUrl(n.page) ~ "#" ~ n.anchor
 }
 
 /**
- * @returns: the module of the class 'name', "" if the site does not document it
+ * @returns: the module whose page documents the class 'name', "" if the site does not document it
  * */
 prv fn moduleOf(graph: &InheritanceGraph, name: [c8])-> [c8] {
-    if let Ok(n) = graph.find(name) { return n.module; }
+    if let Ok(n) = graph.find(name) { return n.page; }
 
     ""
 }

@@ -1,0 +1,165 @@
+use gyllir::doc::{loader, reexport, symbols};
+use gyllir::doc::symbols::{_, class_, def_, function, template_};
+
+use std::config::{_, json};
+
+/**
+ * @returns: the re-exports of a documentation json, as 'gyllir doc' resolves them
+ * */
+prv fn tableOf(cfg: &Config, showPrivate: bool = true)-> &reexport::ReexportTable {
+    copy reexport::ReexportTable((SymbolLoader()).load(cfg), showPrivate-> showPrivate)
+}
+
+/**
+ * A package declaring its symbols in private modules, re-exported by the public module 'app' (and
+ * one of them by its public sub module 'app::sub' too), each 'def' written as gyc dumps it:
+ *  - File: the type form, naming a class
+ *  - absolute: the value form, naming a function
+ *  - sum: the value form, naming a template, followed by its parameters
+ *  - setLevel: an overload set, which gyc leaves unqualified
+ *  - Chained: a 'def' naming another 'def'
+ *  - MAX: a value, Ext: a class of another package, A and B: a cycle
+ * */
+prv fn sample()-> &Config {
+    json #{
+        "kind" : "module",
+        "name" : "",
+        "childs" : [
+            {"kind" : "module", "name" : "app", "protect" : "pub", "childs" : [
+                {"kind" : "def", "name" : "app::File", "protect" : "pub", "type" : {"kind" : "class", "name" : "app::file::File"}},
+                {"kind" : "def", "name" : "app::absolute", "protect" : "pub", "value" : "app::sys::absolute"},
+                {"kind" : "def", "name" : "app::sum", "protect" : "pub", "value" : "app::utils::sum {T}"},
+                {"kind" : "def", "name" : "app::setLevel", "protect" : "pub", "value" : "setLevel"},
+                {"kind" : "def", "name" : "app::Chained", "protect" : "pub", "value" : "app::sys::Middle"},
+                {"kind" : "def", "name" : "app::MAX", "protect" : "pub", "value" : "42"},
+                {"kind" : "def", "name" : "app::Ext", "protect" : "pub", "type" : {"kind" : "class", "name" : "other::Thing"}},
+                {"kind" : "def", "name" : "app::A", "protect" : "pub", "value" : "app::B"},
+                {"kind" : "def", "name" : "app::B", "protect" : "pub", "value" : "app::A"},
+                {"kind" : "function", "name" : "app::run", "protect" : "pub"},
+                {"kind" : "module", "name" : "app::sub", "protect" : "pub", "childs" : [
+                    {"kind" : "def", "name" : "app::sub::File", "protect" : "pub", "type" : {"kind" : "class", "name" : "app::file::File"}}
+                ]},
+                {"kind" : "module", "name" : "app::file", "protect" : "prv", "childs" : [
+                    {"kind" : "class", "name" : "app::file::File", "protect" : "pub"}
+                ]},
+                {"kind" : "module", "name" : "app::sys", "protect" : "prv", "childs" : [
+                    {"kind" : "function", "name" : "app::sys::absolute", "protect" : "pub"},
+                    {"kind" : "def", "name" : "app::sys::Middle", "protect" : "pub", "type" : {"kind" : "class", "name" : "app::file::File"}}
+                ]},
+                {"kind" : "module", "name" : "app::utils", "protect" : "prv", "childs" : [
+                    {"kind" : "template", "name" : "sum", "protect" : "pub",
+                     "templates" : [{"kind" : "any", "content" : "T"}],
+                     "content" : [{"kind" : "function", "name" : "sum", "protect" : "pub"}]}
+                ]},
+                {"kind" : "module", "name" : "app::config", "protect" : "prv", "childs" : [
+                    {"kind" : "function", "name" : "app::config::setLevel", "protect" : "pub"},
+                    {"kind" : "function", "name" : "app::config::setLevel", "protect" : "pub"}
+                ]}
+            ]}
+        ]
+    }
+}
+
+__test type_def_resolves_to_the_class_it_names {
+    // 'pub def File: file::File' re-exports the class of the private module
+    let t = tableOf(sample());
+    if let Ok(r) = t.find("app::File") {
+        assert(r.targets.len == 1us, "a class is re-exported alone");
+        assert(r.targets[0] of ClassSymbol, "the target should be the class");
+        assert(r.home == "app::file", "unexpected module for the target");
+        assert(r.origin == "app::file::File", "unexpected qualified name for the target");
+        assert(r.module == "app", "unexpected module for the def");
+    } else assert(false, "the def should be resolved");
+}
+
+__test value_def_resolves_to_a_function_or_a_template {
+    // 'pub def absolute = sys::absolute', and a template whose parameters follow its name
+    let t = tableOf(sample());
+    if let Ok(r) = t.find("app::absolute") {
+        assert(r.targets.len == 1us && (r.targets[0] of Function), "the target should be the function");
+        assert(r.origin == "app::sys::absolute", "unexpected qualified name for the function");
+    } else assert(false, "the function def should be resolved");
+
+    if let Ok(r) = t.find("app::sum") {
+        assert(r.targets.len == 1us && (r.targets[0] of Template), "the target should be the template");
+        assert(r.home == "app::utils", "unexpected module for the template");
+        assert(r.origin == "app::utils::sum", "the template is named without its parameters");
+    } else assert(false, "the template def should be resolved");
+}
+
+__test unqualified_overload_set_is_found_in_a_sub_module {
+    // gyc leaves the target of a 'def' naming an overload set unqualified, every overload is
+    // re-exported
+    let t = tableOf(sample());
+    if let Ok(r) = t.find("app::setLevel") {
+        assert(r.targets.len == 2us, "every overload should be re-exported");
+        assert(r.home == "app::config", "the overloads should be found in the sub module declaring them");
+    } else assert(false, "the overload set should be resolved");
+}
+
+__test chain_of_defs_is_followed_to_its_end {
+    // 'Chained' names 'sys::Middle', itself naming the class
+    let t = tableOf(sample());
+    if let Ok(r) = t.find("app::Chained") {
+        assert(r.targets.len == 1us && (r.targets[0] of ClassSymbol), "the chain should end on the class");
+        assert(r.origin == "app::file::File", "unexpected end of the chain");
+    } else assert(false, "the chain should be resolved");
+}
+
+__test def_naming_no_declaration_is_not_a_reexport {
+    // A value, a class of another package
+    let t = tableOf(sample());
+    if let Ok(_) = t.find("app::MAX") { assert(false, "a value is not a re-export"); }
+    if let Ok(_) = t.find("app::Ext") { assert(false, "a class the site does not declare is not a re-export"); }
+    if let Ok(_) = t.find("app::run") { assert(false, "a declaration that is not a def is not a re-export"); }
+}
+
+__test cycle_of_defs_is_not_followed {
+    // 'A' names 'B' naming 'A' : the resolution stops, 'A' being documented as the def it names
+    let t = tableOf(sample());
+    if let Ok(r) = t.find("app::A") {
+        assert(r.targets.len == 1us && (r.targets[0] of Def), "the cycle should stop on the def named");
+    } else assert(false, "the def should still name the other one");
+}
+
+__test private_declaration_is_located_at_the_shallowest_public_def {
+    // 'app' and 'app::sub' both re-export the class, a reader knows 'app' first
+    let t = tableOf(sample());
+    if let Ok((module, anchor)) = t.location("app::file::File") {
+        assert(module == "app", "the class should be documented by the shallowest module re-exporting it");
+        assert(anchor == "File", "the anchor is the name of the def");
+    } else assert(false, "the class should be located");
+
+    if let Ok((module, anchor)) = t.location("app::sys::absolute") {
+        assert(module == "app" && anchor == "absolute", "unexpected location for the function");
+    } else assert(false, "the function should be located");
+
+    if let Ok(_) = t.location("app::run") { assert(false, "a declaration of a public module stays where it is"); }
+}
+
+__test public_modules_and_shown_symbols {
+    // Only the public modules (all their parents public) are documented by default, everything
+    // with '--private'
+    let pub_ = tableOf(sample(), showPrivate-> false);
+    assert(pub_.isPublic("app") && pub_.isPublic("app::sub"), "a public module should be public");
+    assert(!pub_.isPublic("app::sys"), "a private module should not be public");
+    assert(pub_.isDocumented("") && pub_.isDocumented("app"), "a public module should be documented");
+    assert(!pub_.isDocumented("app::sys"), "a private module should not be documented by default");
+    assert(!pub_.isDocumented("other"), "a module the site does not declare is not documented");
+
+    let all = tableOf(sample(), showPrivate-> true);
+    assert(all.isDocumented("app::sys"), "a private module should be documented with '--private'");
+    assert(!all.isDocumented("other"), "a module the site does not declare is never documented");
+
+    let hidden: &Symbol = copy Function("app::helper", "", INTERNAL_LOCATION, Protection::PRV);
+    let shown: &Symbol  = copy Function("app::run", "", INTERNAL_LOCATION, Protection::PUB);
+    let prot: &Symbol   = copy Function("app::run", "", INTERNAL_LOCATION, Protection::PROT);
+    assert(!pub_.isShown(hidden) && all.isShown(hidden), "a private symbol is only shown with '--private'");
+    assert(pub_.isShown(shown) && pub_.isShown(prot), "a symbol that is not private is always shown");
+}
+
+__test empty_table_resolves_nothing_and_documents_everything {
+    // The table of a page rendered on its own: no re-export, every module linked as before
+    assert(reexport::EMPTY_REEXPORTS.isDocumented("anything"), "the empty table should document every module");
+    if let Ok(_) = reexport::EMPTY_REEXPORTS.find("app::File") { assert(false, "the empty table knows no def"); }
+}

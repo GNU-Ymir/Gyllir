@@ -24,11 +24,12 @@ __test plain_text_no_markup {
     assert((copy CommentParser("hello world")).dumpTextShort() == "hello world", "unexpected short text for plain text");
 }
 
-__test leading_star_stripped_per_line {
-    // A leading "*" on a line (the doc-comment continuation marker) is stripped, once per line
-    assert(html(" * line one\n * line two") == desc("<p>line one\n  line two</p>"), "unexpected html with leading stars");
-    assert((copy CommentParser(" * line one\n * line two")).dumpTextShort() == "line one line two",
-           "unexpected short text with leading stars");
+__test nested_comment_in_code_kept {
+    // gyc already stripped the continuation '*' of each line: the '*' + '/' closing a comment nested
+    // in an example is code, kept whole
+    assert(html("```\n/*\n  text\n*/\nlet x = 1;\n```")
+           == desc("<pre><code class=\"language-ymir\">/*\n  text\n*/\nlet x = 1;\n</code></pre>"),
+           "the closing star of a nested comment should be kept");
 }
 
 __test empty_input_parses_empty_root {

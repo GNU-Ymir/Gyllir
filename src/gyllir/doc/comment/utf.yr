@@ -11,42 +11,12 @@ lazy ESCAPE_CHARS = copy ['a' => 7u8,
                           '\'' => 39u8,
                           '\"' => 34u8];
 
-pub fn escapeChars(content: [c8])-> [c8] {
-    let mut stream: [c8] = [];
-    let mut it            = 0us;
-    let mut cutStars      = true;
-    while it < content.len {
-        if (content[it] == '\\') {
-            if (it + 1us < content.len) {
-                if let Ok(x) = ESCAPE_CHARS[content[it + 1us]] {
-                    stream ~= [cast!c8(x)];
-                } else {
-                    stream ~= [content[it], content[it + 1us]];
-                }
-                it += 1us;
-            } else stream ~= [content[it]];
-        } else {
-            if (cutStars && content[it] == '*') {
-                cutStars = false;
-            } else {
-                stream ~= [content[it]];
-            }
-        }
-
-        it += 1us;
-
-        if (stream.len > 0) {
-            if (stream[$ - 1] == '\n') { cutStars = true; } else if (stream[$ - 1] != ' ') { cutStars = false; }
-        }
-    }
-
-    stream
-}
-
 /**
  * Undo the escaping gyc applies to the strings of a doc json on top of the json one: '\"' is '"',
  * '\\' is '\', '\n' is a new line, ...
- * @info: unlike 'escapeChars', which reads a comment, the leading '*' of the lines are kept
+ * @info: the leading '*' of the lines of a doc comment are kept, gyc already stripped one, and
+ * stripping another would eat the star of a line starting with two (the closing '*' + '/' of a
+ * comment nested in an example, a '**' bold run, ...)
  * */
 pub fn unescape(content: [c8])-> [c8] {
     let mut stream: [c8] = [];

@@ -1,0 +1,459 @@
+in reexport;
+
+use gyllir::doc::symbols::{_, def_, module, none_, template_};
+use gyllir::doc::types::{_, any, class_, enum_};
+
+use std::{char, stream};
+use std::algorithm::searching;
+use std::fs;
+
+/**
+ * A declaration of a module, as the table of the re-exports of a site indexes it
+ * */
+record Decl {
+
+    // The qualified name of the declaration ('app::impl_::Foo'), the doc json leaving the name of
+    // a template unqualified
+    pub let key: [c8];
+
+    // The qualified name of the module declaring it
+    pub let module: [c8];
+
+    // The declaration itself, a 'Template' for a template
+    pub let sym: &Symbol;
+
+    pub self (key: [c8], module: [c8], sym: &Symbol)
+        with key = key
+        , module = module
+        , sym = sym
+    {}
+}
+
+/**
+ * A 'def' naming another declaration of the site (a class, a function, a template, ...), resolved
+ * through every 'def' it goes through
+ * */
+pub record Reexport {
+
+    // The qualified name of the 'def' ('app::Foo')
+    pub let name: [c8];
+
+    // The qualified name of the module declaring the 'def'
+    pub let module: [c8];
+
+    // The declarations the 'def' names in the end, several for an overload set
+    pub let targets: [&Symbol];
+
+    // The qualified name of the module declaring them
+    pub let home: [c8];
+
+    // Their qualified name ('app::impl_::Foo')
+    pub let origin: [c8];
+
+    pub self (name: [c8], module: [c8], targets: [&Symbol], home: [c8], origin: [c8])
+        with name = name
+        , module = module
+        , targets = targets
+        , home = home
+        , origin = origin
+    {}
+}
+
+/**
+ * A declaration displayed by the page of a module re-exporting it, under the name of the 'def'
+ * re-exporting it, instead of the 'def' itself
+ * */
+@final
+pub class Reexported over Symbol {
+
+    // The declaration re-exported, a 'Template' wrapping a single declaration for a template
+    pub let target: &Symbol;
+
+    // The qualified name of the module declaring 'target'
+    pub let home: [c8];
+
+    // The qualified name of 'target'
+    pub let origin: [c8];
+
+    /**
+     * @params:
+     *    - d: the 'def' re-exporting the declaration, whose name, documentation and location the
+     *      declaration is displayed with
+     * */
+    pub self (d: &Def, target: &Symbol, home: [c8], origin: [c8])
+        with super(d.name, d.doc, d.loc, d.protect)
+        , target = target
+        , home = home
+        , origin = origin
+    {}
+
+    impl Streamable;
+}
+
+/**
+ * A table without any re-export, the one of a page rendered on its own
+ * */
+pub lazy EMPTY_REEXPORTS = copy ReexportTable(NONE_SYMBOL);
+
+/**
+ * The 'def's of a documentation site naming another of its declarations, and the other way around
+ * the public name of the declarations of private modules.
+ *
+ * A package commonly declares its symbols in private modules, re-exported by a public one
+ * ('pub def File: file::File', 'pub def absolute = sys::absolute'). The doc json records each of
+ * these 'def's with the name of what it re-exports, so that a page showing them as they are only
+ * gives a name to follow, possibly to another 'def'. The table resolves each of them to the
+ * declarations they name in the end, so that the page of the module re-exporting them documents
+ * these declarations instead, and records where a declaration of a private module is documented
+ * publicly, so that the links to it point there.
+ *
+ * Built once from the whole symbol tree (as 'doc::loader::SymbolLoader' loads it), since a 'def'
+ * names declarations of other modules.
+ * */
+pub class ReexportTable {
+
+    // Every declaration of the site, in the order the tree was walked
+    let mut _decls: [Decl] = [];
+
+    // The qualified name of a declaration => its indexes in '_decls' (several for an overload set)
+    let dmut _byName: [[c8] => [usize]] = copy [];
+
+    // Every module of the site, in the order the tree was walked
+    let mut _modules: [[c8]] = [];
+
+    // The qualified name of a module => true iif it is public, and so are all of its parents
+    let dmut _public: [[c8] => bool] = copy [];
+
+    // The resolved 'def's
+    let mut _reexports: [Reexport] = [];
+
+    // The qualified name of a 'def' => its index in '_reexports'
+    let dmut _byDef: [[c8] => usize] = copy [];
+
+    // The qualified name of a declaration of a private module => the index in '_reexports' of the
+    // public 'def' it is documented under
+    let dmut _located: [[c8] => usize] = copy [];
+
+    // True iif the site documents the private modules and symbols too ('gyllir doc --private')
+    let _showPrivate: bool;
+
+    /**
+     * Resolve every 'def' reachable from a symbol tree
+     * @params:
+     *    - root: the root symbol of the tree, as returned by 'doc::loader::SymbolLoader::load'
+     *    - showPrivate: true iif the site documents the private modules and symbols too, false when
+     *      it only documents the public ones (the declarations of private modules they re-export
+     *      included, on the page of the public module)
+     * */
+    pub self (root: &Symbol, showPrivate: bool = true)
+        with _showPrivate = showPrivate
+    {
+        if let m: &Module = root {
+            self:.loadModule(m, true);
+        }
+
+        self:.resolveAll();
+    }
+
+    /*!
+     * ====================================================================================================
+     * ====================================================================================================
+     * =====================================          QUERIES          ====================================
+     * ====================================================================================================
+     * ====================================================================================================
+     */
+
+    /**
+     * @returns: the declarations the 'def' named 'name' (qualified) re-exports, none if it names
+     *    nothing the site declares (a value, a type that is not a declaration, a symbol of another
+     *    package, ...)
+     * */
+    pub fn find(self, name: [c8])-> (Reexport)? {
+        if let Ok(i) = self._byDef[name] { return (self._reexports[i])?; }
+
+        none
+    }
+
+    /**
+     * @returns: where the declaration 'name' (qualified) is documented publicly, when it is declared
+     *    in a private module and a public module re-exports it: the qualified name of that module,
+     *    and the anchor of the declaration in its page (the name of the 'def'). none otherwise
+     * */
+    pub fn location(self, name: [c8])-> (([c8], [c8]))? {
+        if let Ok(i) = self._located[name] {
+            let r = self._reexports[i];
+            return ((r.module, Path(r.name, sep-> "::").file()))?;
+        }
+
+        none
+    }
+
+    /**
+     * @returns: true iif the site has a page documenting the module 'name': a public one, or any
+     *    module it declares when it documents the private ones too
+     * */
+    pub fn isDocumented(self, name: [c8])-> bool {
+        if (self._showPrivate) {
+            if let Ok(_) = self._public[name] { return true; }
+
+            // a table built from no tree (a page rendered on its own) knows no module at all
+            return self._modules.len == 0us;
+        }
+
+        self.isPublic(name)
+    }
+
+    /**
+     * @returns: true iif the pages of the site document the symbol 'sym' (a declaration of a module,
+     *    or a member of a class, a trait or a macro): any symbol that is not private, or any symbol
+     *    at all when the site documents the private ones too
+     * */
+    pub fn isShown(self, sym: &Symbol)-> bool {
+        self._showPrivate || sym.protect != Protection::PRV
+    }
+
+    /**
+     * @returns: true iif the module 'name' and all its parents are public (a module the site does
+     *    not declare is not)
+     * */
+    pub fn isPublic(self, name: [c8])-> bool {
+        if let Ok(p) = self._public[name] { return p; }
+
+        false
+    }
+
+    /*!
+     * ====================================================================================================
+     * ====================================================================================================
+     * =====================================          LOADING          ====================================
+     * ====================================================================================================
+     * ====================================================================================================
+     */
+
+    /**
+     * Index the declarations of a module, and the ones of its sub modules
+     * @params:
+     *    - public: true iif the parent of the module is public
+     * */
+    fn loadModule(mut self, module: &Module, public: bool) {
+        // the root of the tree is the package itself, the doc json gives it no protection
+        let isPub = public && (module.name.len == 0us || module.protect == Protection::PUB);
+
+        self._modules ~= [module.name];
+        self._public[module.name] = isPub;
+
+        for ch in module.childs {
+            match ch {
+                m: &Module => { self:.loadModule(m, isPub); }
+                _          => { self:.push(ch, module.name); }
+            }
+        }
+    }
+
+    /**
+     * Index a declaration of the module 'module'
+     * */
+    fn push(mut self, sym: &Symbol, module: [c8]) {
+        if (sym.name.len == 0us) { return; }
+
+        let key = qualified(sym.name, module);
+        self._decls ~= [Decl(key, module, sym)];
+        self._byName[key] = dcopy (self.lookup(key) ~ [self._decls.len - 1us]);
+    }
+
+    /**
+     * Resolve every indexed 'def', and record the public name of the declarations of private
+     * modules they re-export
+     * */
+    fn resolveAll(mut self) {
+        for i in 0us .. self._decls.len {
+            let d = self._decls[i];
+            if let df: &Def = d.sym {
+                let (targets, home, origin) = self.follow(i, []);
+                if (targets.len == 0us) continue;
+
+                self._reexports ~= [Reexport(d.key, d.module, targets, home, origin)];
+                let idx = self._reexports.len - 1us;
+                self._byDef[d.key] = idx;
+
+                // a declaration is documented publicly under the first public 'def' of the
+                // shallowest module re-exporting it, the one a reader is the most likely to know
+                if (df.protect != Protection::PUB || !self.isPublic(d.module) || self.isPublic(home)) continue;
+                if let Ok(prev) = self._located[origin] {
+                    if (depth(self._reexports[prev].module) <= depth(d.module)) continue;
+                }
+
+                self._located[origin] = idx;
+            }
+        }
+    }
+
+    /**
+     * Follow a 'def' to the declarations it names in the end
+     * @params:
+     *    - i: the index in '_decls' of the 'def'
+     *    - visited: the 'def's already followed to get there, a cycle is never followed
+     * @returns:
+     *    - .0: the declarations, none if the 'def' names nothing the site declares
+     *    - .1: the qualified name of the module declaring them
+     *    - .2: their qualified name
+     * */
+    fn follow(self, i: usize, visited: [usize])-> ([&Symbol], [c8], [c8]) {
+        let d    = self._decls[i];
+        let name = if let df: &Def = d.sym { targetName(df) } else { "" };
+        if (name.len == 0us) { return ([], "", ""); }
+
+        let found = self.search(name, d.module, exclude-> i);
+        if (found.len == 0us || containsIndex(visited, found[0])) { return ([], "", ""); }
+
+        // a 'def' naming another 'def' : the chain is followed to its end, and stops at the last
+        // 'def' when that one names nothing the site declares (a value, an alias of a slice, ...)
+        if (found.len == 1us && (self._decls[found[0]].sym of Def)) {
+            let (next, nextHome, nextOrigin) = self.follow(found[0], visited ~ [i]);
+            if (next.len != 0us) { return (next, nextHome, nextOrigin); }
+        }
+
+        let mut targets: [&Symbol] = [];
+        for f in found { targets ~= [self._decls[f].sym]; }
+
+        let first = self._decls[found[0]];
+        (targets, first.module, first.key)
+    }
+
+    /**
+     * @returns: the indexes in '_decls' of the declarations named 'name' by a 'def' of 'module'
+     * @params:
+     *    - name: the name the doc json gives the target of the 'def'
+     *    - module: the qualified name of the module declaring the 'def'
+     *    - exclude: the index of the 'def', which never names itself
+     * */
+    fn search(self, name: [c8], module: [c8], exclude: usize)-> [usize] {
+        if let Ok(_) = searching::find(name, ':'c8) {
+            let direct = without(self.lookup(name), exclude);
+            if (direct.len != 0us || module.len == 0us) { return direct; }
+
+            // a name relative to the module of the 'def'
+            return without(self.lookup(module ~ "::" ~ name), exclude);
+        }
+
+        // the doc json leaves the target of a 'def' naming an overload set unqualified: it is
+        // looked for in the module of the 'def', then in its sub modules, the shallowest first
+        let prefix = module ~ "::";
+        let mut best: [usize] = [];
+        let mut bestDepth     = 0us;
+        for m in self._modules {
+            let inside = (m == module) || module.len == 0us || startsWith(m, prefix);
+            if (!inside) continue;
+
+            let found = without(self.lookup(qualified(name, m)), exclude);
+            if (found.len == 0us) continue;
+
+            if (best.len == 0us || depth(m) < bestDepth) {
+                best = found;
+                bestDepth = depth(m);
+            }
+        }
+
+        best
+    }
+
+    /**
+     * @returns: the indexes in '_decls' of the declarations whose qualified name is 'key'
+     * */
+    fn lookup(self, key: [c8])-> [usize] {
+        if let Ok(l) = self._byName[key] { return l; }
+
+        []
+    }
+}
+
+/*!
+ * ====================================================================================================
+ * ====================================================================================================
+ * ====================================          HELPERS          =====================================
+ * ====================================================================================================
+ * ====================================================================================================
+ */
+
+/**
+ * @returns: the name of the declaration a 'def' re-exports, as the doc json writes it, "" when the
+ *    'def' cannot name one: a value that is not a path ('42', '"text"', 'foo!{i32}'), or a type that
+ *    is not a class, a record, an entity or an enum, or an instance of a template one
+ * */
+pub fn targetName(d: &Def)-> [c8] {
+    let name = if (d.isValue) {
+        // the target of a template is followed by its parameters ('app::impl_::sum {T}')
+        let v = if let Ok(i) = searching::find(d.value, ' 'c8) { d.value[0us .. i] } else { d.value };
+        if (!isPath(v)) return "";
+        v
+    } else {
+        match d.type {
+            c: &ClassType => { c.fullName }
+            e: &EnumType  => { e.fullName }
+            a: &AnyType   => { if (a.module.toStr().len == 0us) { "" } else { a.fullName } }
+            _             => { "" }
+        }
+    };
+
+    if (!isPath(name)) return "";
+    name
+}
+
+/**
+ * @returns: the qualified name of a symbol declared in 'module' (the doc json leaves the name of a
+ *    template unqualified), same as 'doc::hierarchy::qualify', which this module cannot import
+ * */
+prv fn qualified(name: [c8], module: [c8])-> [c8] {
+    if let Ok(_) = searching::find(name, ':'c8) { return name; }
+    if (module.len == 0us) return name;
+
+    module ~ "::" ~ name
+}
+
+/**
+ * @returns: true iif 'text' is a name, qualified or not ('app::Foo', '_bar')
+ * */
+prv fn isPath(text: [c8])-> bool {
+    if (text.len == 0us) return false;
+    if (!char::isAlpha(text[0]) && text[0] != '_'c8) return false;
+
+    for c in text {
+        if (!char::isAlpha(c) && !char::isDigit(c) && c != '_'c8 && c != ':'c8) return false;
+    }
+
+    true
+}
+
+/**
+ * @returns: the number of components of the qualified name of a module, minus one ("" and 'app'
+ *    are at depth 0, 'app::impl_' at depth 1)
+ * */
+prv fn depth(module: [c8])-> usize {
+    let mut res = 0us;
+    if (module.len < 2us) return res;
+
+    for i in 1us .. module.len {
+        if (module[i] == ':'c8 && module[i - 1us] == ':'c8) res += 1us;
+    }
+
+    res
+}
+
+prv fn startsWith(text: [c8], prefix: [c8])-> bool {
+    if (prefix.len > text.len) { return false; }
+
+    text[0us .. prefix.len] == prefix
+}
+
+prv fn without(list: [usize], i: usize)-> [usize] {
+    let mut res: [usize] = [];
+    for x in list if (x != i) { res ~= [x]; }
+
+    res
+}
+
+prv fn containsIndex(list: [usize], i: usize)-> bool {
+    for x in list if (x == i) { return true; }
+
+    false
+}
