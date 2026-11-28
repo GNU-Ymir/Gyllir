@@ -275,3 +275,36 @@ __test reexported_overload_set_of_template_defs_is_indexed_once {
 
     assert(found == 2us, "each overload should be indexed once");
 }
+
+__test js_string_escapes_what_would_break_the_literal {
+    // A name is written into the search index script as a javascript string literal
+    assert(index::jsString("plain") == "\"plain\"", "a plain name should only be quoted");
+    assert(index::jsString("a\"b\\c") == "\"a\\\"b\\\\c\"", "the quotes and backslashes should be escaped");
+    assert(index::jsString("a\nb") == "\"a\\nb\"", "a new line should be escaped");
+    assert(index::jsString("</script>") == "\"\\u003c/script>\"", "a '<' should not be able to close a script");
+}
+
+__test index_script_lists_every_entry {
+    // The search index of a static site is a script assigning every entry to 'window.GYLLIR_INDEX'
+    let i = indexOf(json #{
+        "kind" : "module",
+        "name" : "",
+        "childs" : [
+            {"kind" : "module", "name" : "app", "childs" : [
+                {"kind" : "function", "name" : "app::run"}
+            ]}
+        ]
+    });
+
+    let js = i.toJs();
+    if let Ok(at) = index::findSub(js, "window.GYLLIR_INDEX = [") {
+        assert(at == 0us, "the script should start by assigning the index");
+    } else assert(false, "the script should assign the index");
+    if let Ok(_) = index::findSub(js, "{\"name\":\"app\",\"kind\":\"module\",\"module\":\"app\",\"url\":\"app.html\"}") {} else {
+        assert(false, "the module should be listed");
+    }
+    if let Ok(_) = index::findSub(js, "{\"name\":\"run\",\"kind\":\"fn\",\"module\":\"app\",\"url\":\"app.html\"}") {} else {
+        assert(false, "the function should be listed");
+    }
+    assert(js[$ - 3us .. $] == "];\n", "the script should end the array");
+}
