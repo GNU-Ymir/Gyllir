@@ -241,7 +241,14 @@ pub class CommentParser {
      * @returns: a block of code
      */
     prv fn parseCodeBlock(mut self, type: [c8], nb_space: usize)-> &CommentCode {
-        self:.skipTo(CommentTokens::LINE_RET);
+        // the language named after the opening fence ("```text"), up to the end of its line
+        let dmut lang = copy StringStream();
+        loop {
+            let (n, _, _) = self._lex:.next();
+            if n == "" || n == CommentTokens::LINE_RET { break; }
+            lang:.write(n);
+        }
+
         let dmut stream = copy StringStream();
         let mut skip_space = 0us, mut do_skip = true;
         loop {
@@ -267,7 +274,7 @@ pub class CommentParser {
 
         self:.skipTo(CommentTokens::LINE_RET);
 
-        copy CommentCode(stream[])
+        copy CommentCode(stream[], lang-> trimWhite(lang[]))
     }
 
     /**

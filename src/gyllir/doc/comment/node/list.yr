@@ -2,6 +2,9 @@ in list;
 
 use std::stream;
 
+/**
+ * A list, made of CommentListItem
+ * */
 pub class CommentList over CommentNode {
     pub self () {}
 
@@ -13,18 +16,63 @@ pub class CommentList over CommentNode {
         stream:.write("</ul>");
     }
 
+    pub over dumpParamsHtml(self, dmut stream: &StringStream) {
+        stream:.write("<ul class=\"doc-params\">");
+        for i in self._childrens {
+            i.dumpParamsHtml(alias stream);
+        }
+        stream:.write("</ul>");
+    }
+
     impl Streamable;
 }
 
+/**
+ * An item of a list, whose content is a flow of its own
+ * */
 pub class CommentListItem over CommentNode {
     pub self () {}
+
     pub over dumpHtml(self, dmut stream: &StringStream) {
-        stream:.write("<li>");
-        for i in self._childrens {
-            i.dumpHtml(alias stream);
-        }
-        stream:.write("</li>");
+        stream:.write("<li>", dumpFlow(self._childrens, tight-> true), "</li>");
     }
 
-    impl std::stream::Streamable;
+    /**
+     * Dump the item of a '@params' list: an item starting with 'name:' is written as the name of
+     * the parameter followed by its description, any other one as a plain item
+     * */
+    pub over dumpParamsHtml(self, dmut stream: &StringStream) {
+        let content = dumpFlow(self._childrens, tight-> true);
+        let (name, desc) = splitParam(content);
+        if (name.len == 0us) {
+            stream:.write("<li>", content, "</li>");
+        } else {
+            stream:.write("<li><code class=\"doc-param-name\">", name, "</code><div class=\"doc-param-desc\">",
+                          desc, "</div></li>");
+        }
+    }
+
+    impl Streamable;
+}
+
+/**
+ * @returns:
+ *    - .0: the identifier a '@params' item starts with, followed by a ':', "" when it starts with
+ *          anything else
+ *    - .1: the rest of the item, its leading white spaces skipped
+ * */
+pub fn splitParam(content: [c8])-> ([c8], [c8]) {
+    let mut i = 0us;
+    while i < content.len && isIdentChar(content[i]) { i += 1us; }
+    if (i == 0us) return ("", content);
+
+    let mut j = i;
+    while j < content.len && content[j] == ' 'c8 { j += 1us; }
+    if (j >= content.len || content[j] != ':'c8) return ("", content);
+
+    (content[0us .. i], trimWhite(content[j + 1us .. $]))
+}
+
+fn isIdentChar(c: c8)-> bool {
+    (c >= 'a'c8 && c <= 'z'c8) || (c >= 'A'c8 && c <= 'Z'c8) || (c >= '0'c8 && c <= '9'c8) || c == '_'c8
 }

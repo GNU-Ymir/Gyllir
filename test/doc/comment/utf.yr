@@ -64,3 +64,12 @@ __test escaped_newline_resets_star_state {
     // Escaping and star stripping compose: an escaped newline also resets the star-stripping state
     assert(escapeChars("one\\n * two") == "one\n  two", "an escaped newline should reset the star-stripping state");
 }
+
+__test unescape_json_string {
+    // The strings of a doc json are escaped once more than the json requires: '\"' is '"'
+    assert(unescape("__pragma!operator(\\\"==\\\", U, U)") == "__pragma!operator(\"==\", U, U)",
+           "an escaped quote should be unescaped");
+    assert(unescape("\\\"\\\\n\\\"") == "\"\\n\"", "an escaped backslash should be unescaped once");
+    assert(unescape("* a") == "* a", "unlike a comment, a leading star is kept");
+    assert(unescape("end\\") == "end\\", "a trailing backslash is kept");
+}

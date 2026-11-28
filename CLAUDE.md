@@ -236,12 +236,24 @@ calls `run()`; every sub-command is dispatched and implemented from there.
 - `src/gyllir/doc/` — the documentation generator invoked by `gyllir doc`:
   - `comment/` — parses `/** ... */` doc comments into a small AST (`node/{text,code,list,
     style}.yr`) via a hand-written tokenizer/parser (`tokens.yr`, `parser.yr`, `utf.yr`).
+    `node.yr`'s `dumpFlow` groups the inline nodes into `<p>` (a blank line ends one) between the
+    block ones; the free text goes into `.doc-desc`, each `@section` into a `<details
+    class="doc-section">` (`@warning`/`@info`/`@note`: an `<aside class="doc-callout">`), and an
+    empty comment writes nothing. Code (fenced or inline) is always HTML-escaped, free text never
+    (comments use `<hr>` on purpose); the fence language is kept (`text` → `nohighlight`).
+    `utf.yr`'s `unescape` undoes the extra escaping gyc puts on every code string of the doc json
+    (`\"==\"`), applied by `loader.yr` to tests, conditions, default values, rules, ...
   - `symbols/` — one model type per documented Ymir construct (`class_`, `function`, `method`,
     `enum_`, `trait_`, `ctor`, `macro_`, `template*`, `variable`, `global`, `module`, ...).
   - `types/` — mirrors Ymir's type system for rendering signatures (`class_`, `enum_`, `array`,
     `slice`, `map`, `tuple`, `option`, `fptr`, `pointer`, `range`, `scalar`, `any`).
   - `html/` — renders parsed symbols/comments to a static site (`head.yr`, `body.yr`, `foot.yr`,
-    `formatter.yr`, `ressources.yr`), using the static assets under `res/`. `graph.yr` draws the
+    `formatter.yr`, `ressources.yr`), using the static assets under `res/`. `body.yr` lays every
+    signature out through `signature()`: one line when it fits `__SIGNATURE_WIDTH__` visible
+    columns, one parameter per line otherwise, then the `throws` and the template test (`if ...`)
+    on lines of their own; every string from the doc json goes through `esc`. The header of a
+    declaration shows its template parameters and its test (`.y_template_params`,
+    `.y_template_test`). `graph.yr` draws the
     inheritance graphs `body.yr` puts in the pages (a class's *Hierarchy*: ancestors then every
     descendant; a trait's *Implementors*; a module's *Class hierarchy*) as nested `<ul
     class="hierarchy-tree">` lists in a member group of their own, collapsed by default

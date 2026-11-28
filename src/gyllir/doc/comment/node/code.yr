@@ -1,18 +1,62 @@
 in code;
 
+use gyllir::doc::html::formatter;
+
 use std::stream;
 
+/**
+ * A fenced block of code
+ * */
 pub class CommentCode over CommentNode {
 
+    // The content of the block, as written in the comment
     let _content: [c8];
 
-    pub self (content: [c8])
+    // The language named after the opening fence, "" when there is none
+    let _lang: [c8];
+
+    /**
+     * @params:
+     *    - content: the content of the block
+     *    - lang: the language written after the opening fence ("" for Ymir)
+     * */
+    pub self (content: [c8], lang: [c8] = "")
         with _content = content
+        , _lang = lang
     {}
 
+    /**
+     * @returns: the class of the '<code>' element, which tells the highlighter what to do with it:
+     *    Ymir by default, nothing for plain text, the named language otherwise
+     * */
+    pub fn languageClass(self)-> [c8] {
+        let lang = copy [std::char::toLower(c) for c in self._lang];
+        match lang {
+            "" | "ymir" | "yr" => { "language-ymir" }
+            "text" | "txt" | "plain" | "plaintext" | "none" | "output" => { "nohighlight" }
+            _ => {
+                let dmut stream = copy StringStream();
+                for c in lang {
+                    if ((c >= 'a'c8 && c <= 'z'c8) || (c >= '0'c8 && c <= '9'c8) || c == '+'c8 || c == '#'c8 || c == '_'c8 || c == '-'c8) {
+                        stream:.write(c);
+                    }
+                }
+
+                if (stream[].len == 0us) { "nohighlight" } else { "language-" ~ stream[] }
+            }
+        }
+    }
+
     pub over dumpHtml(self, dmut stream: &StringStream) {
-        stream:.write("<pre><code class=\"language-ymir\">");
-        stream:.write(self._content);
+        let cls = self.languageClass();
+        if (self._lang.len != 0us && cls != "language-ymir") {
+            stream:.write("<pre data-lang=\"", formatter::htmlEscape(self._lang), "\">");
+        } else {
+            stream:.write("<pre>");
+        }
+
+        stream:.write("<code class=\"", cls, "\">");
+        stream:.write(formatter::htmlEscape(self._content));
         stream:.write("</code></pre>");
     }
 
