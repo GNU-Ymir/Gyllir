@@ -19,7 +19,8 @@
  *     'gyllir doc', see gyllir/doc/index.yr), searched by the Ctrl K palette
  *   - `window.GYLLIR_DOC.serve` — set by `gyllir doc serve` (see gyllir/repo/doc_server.yr) on
  *     every page it serves: the palette queries its `/symbol` index when the site has no
- *     'search-index.js'
+ *     'search-index.js' (`window.GYLLIR_DOC.symbols`, `/<target>/symbol`, when the site is one
+ *     of the several targets served from the same directory)
  *   - `.theme-toggle` / `.sidebar-toggle` / `.symbols-toggle` / `.search-open` — top bar buttons
  *
  * The coverage pages load this script too: they only use the theme, the sidebar toggle and the
@@ -1155,7 +1156,9 @@
      * other page only searches its own symbols.
      * ------------------------------------------------------------------- */
 
-    var SYMBOL_ENDPOINT = "/symbol";
+    // the site of one target among several served from the same directory queries its own
+    // route, which the server names in the configuration object (see gyllir/repo/doc_server.yr)
+    var SYMBOL_ENDPOINT = typeof config.symbols === "string" ? config.symbols : "/symbol";
     var QUERY_DEBOUNCE_MS = 120;
     var MAX_RESULTS = 50;
 

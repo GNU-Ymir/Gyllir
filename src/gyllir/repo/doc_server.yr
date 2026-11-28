@@ -4,6 +4,7 @@ use gyllir::config::_;
 use gyllir::doc::{html, index, loader, reexport, symbols};
 
 use std::{config, env, fs, io, net, stream, syntax};
+use std::algorithm::sorting;
 use heimdall::http;
 
 /**
@@ -21,6 +22,13 @@ pub def __DOC_CONFIG_OPENING__ = "window.GYLLIR_DOC = {";
 pub def __SERVE_FLAG__ = " serve: true,";
 
 /**
+ * The key of the configuration object naming the symbol route a served page queries, added next
+ * to '__SERVE_FLAG__' when it is not '__SYMBOL_ROUTE__' (the site of a target, among the several
+ * a package without a target named on the command line serves)
+ * */
+pub def __SYMBOLS_KEY__ = "symbols";
+
+/**
  * Serves an already generated documentation directory ('gyllir doc') over HTTP.
  * */
 pub class RepoDocServer {
@@ -31,14 +39,25 @@ pub class RepoDocServer {
     // The command line options
     let _args: &Config;
 
-    // The symbols of the served documentation, preloaded from the '*.doc.json' of the target the
-    // documentation was generated from, and queried by the '/symbol' route
-    let _index: &index::SymbolIndex;
+    // The name of the package
+    let _project: [c8];
+
+    // The targets whose site is served from a sub directory of the documentation directory, sorted:
+    // every target of a package declaring several when the command line names none, empty when a
+    // single site is served from the root
+    let _sites: [[c8]];
+
+    // The symbols of the served documentation, preloaded from the '*.doc.json' of the targets the
+    // documentation was generated from, keyed by site ("" for the one served from the root), and
+    // queried by the '/symbol' route of each site
+    let _indexes: [[c8] => &index::SymbolIndex];
 
     pub self (path: Path, args: &Config, cfg: GyllirPackageConfiguration)
         with _cwd = path
         , _args = args
-        , _index = loadIndex(path, args, cfg)
+        , _project = cfg.name
+        , _sites = servedSites(args, cfg)
+        , _indexes = loadIndexes(path, args, cfg)
     {}
 
     /**
@@ -46,7 +65,7 @@ pub class RepoDocServer {
      * */
     pub fn run(self) {
         let outDir = self.outputDir();
-        if (!fs::isFile(outDir.push("index.html"))) {
+        if (!self.hasDocumentation()) {
             utils::log::error("Error", "no documentation found in '", outDir.toStr(), "', run 'gyllir doc' first");
             etc::c::process::_yrt_exit(-1);
             panic;
@@ -66,7 +85,11 @@ pub class RepoDocServer {
         };
 
         let dmut server = copy HttpServer(SockAddr(ip, port));
-        server:.route(Path(__SYMBOL_ROUTE__), &self.onSymbol, method-> HttpRequestKind::POST | HttpRequestKind::GET);
+        if (self._sites.len == 0us) {
+            server:.route(Path(__SYMBOL_ROUTE__), &self.onSymbol, method-> HttpRequestKind::POST | HttpRequestKind::GET);
+        } else {
+            server:.route(Path(__SITE_SYMBOL_ROUTE__), &self.onSymbol, method-> HttpRequestKind::POST | HttpRequestKind::GET);
+        }
         server:.setOn404(&self.onRequest);
         server:.start();
 
@@ -101,6 +124,20 @@ pub class RepoDocServer {
     fn onRequest(self, rqt: HttpRequest)-> HttpResponse {
         let mut fsPath = self.resolve(self.outputDir(), rqt.url);
 
+        // the sites of several targets have no page of their own at the root of the documentation
+        // directory, nor its assets: the root lists them, and an asset (the stylesheet of that list,
+        // of the error pages) is read from the first site that has it
+        if (self._sites.len != 0us && !fs::isFile(fsPath)) {
+            if (isRootUrl(rqt.url)) { return self.sitesPage(); }
+            for site in self.availableSites() {
+                let fromSite = self.resolve(self.baseDir().push(site), rqt.url);
+                if (fs::isFile(fromSite)) {
+                    fsPath = fromSite;
+                    break;
+                }
+            }
+        }
+
         // the site of a target sits in a sub directory of the documentation directory, next to the
         // coverage pages ('../__coverage/' from its pages, '/__coverage/' once served) and the sites
         // of the other targets the coverage pages link: what the served sub directory lacks is
@@ -122,7 +159,7 @@ pub class RepoDocServer {
         f:.close();
 
         let body = if (fsPath.extension() == defaults::__HTML_EXTENSION__) {
-            withServeFlag(content)
+            withServeFlag(content, route-> self.symbolRouteOf(rqt.url))
         } else { content };
 
         HttpResponse(200, body-> body, contentType-> self.contentType(fsPath))
@@ -148,6 +185,83 @@ pub class RepoDocServer {
         }
 
         fsPath
+    }
+
+    /**
+     * @returns: the page answering the root of a documentation directory holding the sites of
+     *   several targets, a link to each of them (and to the coverage pages when there are some)
+     * @info: falls back to a plain text list when the template cannot be read, like 'errorPage'
+     * */
+    fn sitesPage(self)-> HttpResponse {
+        let index = "index." ~ defaults::__HTML_EXTENSION__;
+
+        let mut links: [([c8], [c8])] = [];
+        for site in self.availableSites() {
+            links ~= [(site, site ~ "/" ~ index)];
+        }
+
+        if (fs::isFile(self.baseDir().push(defaults::__COVERAGE_DIR__).push(index))) {
+            links ~= [("Coverage", defaults::__COVERAGE_DIR__ ~ "/" ~ index)];
+        }
+
+        let page = ressources::SITES;
+        if (page.len == 0us) {
+            let dmut text = copy StringStream();
+            for l in links { text:.write(l._0, " : /", l._1, "\n"); }
+            return HttpResponse(200, body-> text[]);
+        }
+
+        let dmut items = copy StringStream();
+        for l in links {
+            items:.write("<li><a href=\"", formatter::htmlEscape(l._1), "\">", formatter::htmlEscape(l._0), "</a></li>");
+        }
+
+        let dmut stream = copy StringStream();
+        formatter::format(alias stream,
+                          page,
+                          copy ["Project" => formatter::htmlEscape(self._project), "Sites" => items[]]);
+
+        HttpResponse(200, body-> stream[], contentType-> "text/html; charset=utf-8")
+    }
+
+    /**
+     * @returns: the served sites whose pages were generated
+     * */
+    fn availableSites(self)-> [[c8]] {
+        let mut res: [[c8]] = [];
+        for site in self._sites if (fs::isFile(self.baseDir().push(site).push("index.html"))) {
+            res ~= [site];
+        }
+
+        res
+    }
+
+    /**
+     * @returns: true iif there is something to serve, the pages of the site served from the root, or
+     *   of at least one of the sites of the targets
+     * */
+    fn hasDocumentation(self)-> bool {
+        if (self._sites.len == 0us) {
+            return fs::isFile(self.outputDir().push("index.html"));
+        }
+
+        self.availableSites().len != 0us
+    }
+
+    /**
+     * @returns: the symbol route the page at 'url' queries, the one of its site when several are
+     *   served ('/<target>/symbol'), '__SYMBOL_ROUTE__' otherwise
+     * */
+    fn symbolRouteOf(self, url: Path)-> [c8] {
+        if (self._sites.len != 0us) {
+            for p in url.parts() {
+                if (p == "" || p == "." || p == "..") continue;
+                if (p in self._indexes) { return "/" ~ p ~ __SYMBOL_ROUTE__; }
+                break;
+            }
+        }
+
+        __SYMBOL_ROUTE__
     }
 
     /**
@@ -201,12 +315,19 @@ pub class RepoDocServer {
      *   poked with a plain 'curl'
      * */
     fn onSymbol(self, rqt: HttpRequest)-> HttpResponse {
+        let site = if let Ok(s) = rqt.pathParameters["site"] { s } else { "" };
+        let idx  = if let Ok(i) = self._indexes[site] {
+            i
+        } else {
+            return self.jsonResponse(404, "{\"error\": \"no documentation site to search\"}");
+        };
+
         let (query, kind) = self.symbolQuery(rqt);
         if (query.len == 0us) {
             return self.jsonResponse(400, "{\"error\": \"missing \\\"query\\\"\"}");
         }
 
-        let (results, total) = self._index.search(query, kind-> kind);
+        let (results, total) = idx.search(query, kind-> kind);
 
         let dmut arr = copy Array();
         for r in results {
@@ -305,46 +426,111 @@ pub class RepoDocServer {
 pub def __SYMBOL_ROUTE__ = "/symbol";
 
 /**
+ * The route answering the symbol queries of the site of a target, when the documentation
+ * directory holding the sites of several targets is served
+ * */
+pub def __SITE_SYMBOL_ROUTE__ = "/{site}/symbol";
+
+/**
+ * @params:
+ *    - route: the symbol route the page queries, named in the configuration object unless it is
+ *      the default one ('__SYMBOL_ROUTE__')
  * @returns: the content of a page, with the flag telling its javascript that it is served by
  *   'gyllir doc serve' (and can therefore query '/symbol') added to its configuration object
  * @info: a page whose configuration object cannot be found (generated by another version of
  *   gyllir) is served untouched : its search box just stays local to the page
  * */
-pub fn withServeFlag(content: [c8])-> [c8] {
+pub fn withServeFlag(content: [c8], route: [c8] = __SYMBOL_ROUTE__)-> [c8] {
     if let Ok(i) = index::findSub(content, __DOC_CONFIG_OPENING__) {
-        let cut = i + __DOC_CONFIG_OPENING__.len;
-        return content[0us .. cut] ~ __SERVE_FLAG__ ~ content[cut .. $];
+        let cut  = i + __DOC_CONFIG_OPENING__.len;
+        let flag = if (route == __SYMBOL_ROUTE__) {
+            __SERVE_FLAG__
+        } else {
+            __SERVE_FLAG__ ~ " " ~ __SYMBOLS_KEY__ ~ ": \"" ~ route ~ "\","
+        };
+
+        return content[0us .. cut] ~ flag ~ content[cut .. $];
     }
 
     content
 }
 
 /**
- * Preload the symbols of the documentation being served, from the '*.doc.json' the doc build of
- * the target just produced
+ * @returns: true iif the url names the root of the served directory
+ * */
+prv fn isRootUrl(url: Path)-> bool {
+    for p in url.parts() {
+        if (p != "" && p != "." && p != "..") return false;
+    }
+
+    true
+}
+
+/**
+ * @returns: the targets whose site is served from a sub directory of the documentation directory
+ *   (sorted), following the same resolution as the '--output [target]' of 'gyllir doc' : every
+ *   target of a package declaring several when the command line names none, none otherwise
+ * */
+prv fn servedSites(args: &Config, cfg: GyllirPackageConfiguration)-> [[c8]] {
+    if let Ok(Str(value-> _)) = args["target"]? { return []; }
+
+    let targets = cfg.targets();
+    if (targets.len <= 1us) { return []; }
+
+    let mut names: [mut [c8]] = copy [name for name, _ in targets];
+    sort(alias names, |x, y| => { x < y });
+
+    names
+}
+
+/**
+ * Preload the symbols of the documentation being served, keyed by the site they are queried from
+ * @returns: the index of the site served from the root under "", or the one of every target's
+ *   site under its name when several are served
+ * */
+prv fn loadIndexes(cwd: Path, args: &Config, cfg: GyllirPackageConfiguration)-> [[c8] => &index::SymbolIndex] {
+    let mut res: [[c8] => mut &index::SymbolIndex] = copy [];
+
+    let sites = servedSites(args, cfg);
+    if (sites.len != 0us) {
+        let targets = cfg.targets();
+        for site in sites {
+            if let Ok(t) = targets[site] {
+                res[site] = loadIndex(cwd, args, t);
+            }
+        }
+    } else if let Ok(target) = servedTarget(args, cfg) {
+        res[""] = loadIndex(cwd, args, target);
+    } else {
+        utils::log::warn("Warning", "no target to index the symbols of, '", __SYMBOL_ROUTE__, "' will find nothing");
+        res[""] = copy index::SymbolIndex(none_::NONE_SYMBOL);
+    }
+
+    res
+}
+
+/**
+ * Preload the symbols of the documentation of a target, from the '*.doc.json' its doc build just
+ * produced
  * @info: a documentation directory generated elsewhere (or by an older gyllir) has no such file
  *   next to it : the pages are still served, only '/symbol' comes back empty
  * */
-prv fn loadIndex(cwd: Path, args: &Config, cfg: GyllirPackageConfiguration)-> &index::SymbolIndex {
-    if let Ok(target) = servedTarget(args, cfg) {
-        let jsonFile = defaults::targetCacheDir(cwd, target.name, defaults::__CACHE_DOC_DIR__)
-            .push(target.outputName())
-            .addExtension(defaults::__DOC_EXTENSION__);
+prv fn loadIndex(cwd: Path, args: &Config, target: Target)-> &index::SymbolIndex {
+    let jsonFile = defaults::targetCacheDir(cwd, target.name, defaults::__CACHE_DOC_DIR__)
+        .push(target.outputName())
+        .addExtension(defaults::__DOC_EXTENSION__);
 
-        if let Ok(symbols) = loadSymbols(jsonFile) {
-            let reexports = copy reexport::ReexportTable(symbols, showPrivate-> gyllir::repo::doc::privateRequested(args));
-            return copy index::SymbolIndex(symbols, reexports-> reexports);
-        }
-
-        utils::log::warn("Warning",
-                         "no documentation file '",
-                         jsonFile.toStr(),
-                         "', '",
-                         __SYMBOL_ROUTE__,
-                         "' will find nothing");
-    } else {
-        utils::log::warn("Warning", "no target to index the symbols of, '", __SYMBOL_ROUTE__, "' will find nothing");
+    if let Ok(symbols) = loadSymbols(jsonFile) {
+        let reexports = copy reexport::ReexportTable(symbols, showPrivate-> gyllir::repo::doc::privateRequested(args));
+        return copy index::SymbolIndex(symbols, reexports-> reexports);
     }
+
+    utils::log::warn("Warning",
+                     "no documentation file '",
+                     jsonFile.toStr(),
+                     "', '",
+                     __SYMBOL_ROUTE__,
+                     "' will find nothing");
 
     copy index::SymbolIndex(none_::NONE_SYMBOL)
 }
