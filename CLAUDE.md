@@ -171,14 +171,17 @@ calls `run()`; every sub-command is dispatched and implemented from there.
     (including the YIL-based incremental-recompilation tracking mentioned in recent commits). Each
     cache directory holds a `toolchain.stamp` (the compiler's `--version` line, its `ymir1` path
     and mtime, and the commit of the resolved `[std]`, computed by `manager.yr`'s `toolchainOf`,
-    plus the `version` identifiers of the target when it declares some, see `cacheStamp`): a cache
+    plus the versions the target sets when it sets some, a value quoted, see `cacheStamp`): a cache
     stamped with anything else, or with nothing, is dropped before it is read. A target's `version`
-    entries are passed as `-fversion=<ident>` to the compilation of its sources and to its doc
-    build, not to the link nor the YIL assembly. A unittest build is compiled `-fno-coverage`
-    unless it is a debug run asking a report the coverage instrumentation feeds (`-cov`, `-m`,
-    `-ct`: `withCoverage`, `args::instrumentationRequested`), which gets the `unit_coverage` and
-    `test_coverage` caches of its own, so switching between the two rebuilds nothing; `gyllir test
-    --release` refuses those options. The `finalize*` functions write the artifacts
+    (`target.yr`'s `VersionDecl`s: an array of identifiers, or a table giving each a string or
+    integer value, `true` for none, `false` to leave it unset, so an override can turn one off) is
+    passed as `-fversion=<ident>` / `-fversion=<ident>=<value>` (`Target::version`) to the
+    compilation of its sources and to its doc build, not to the link nor the YIL assembly. A
+    unittest build is compiled `-fno-coverage` unless it is a debug run asking a report the coverage
+    instrumentation feeds (`-cov`, `-m`, `-ct`: `withCoverage`, `args::instrumentationRequested`),
+    which gets the `unit_coverage` and `test_coverage` caches of its own, so switching between the
+    two rebuilds nothing; `gyllir test --release` refuses those options. The `finalize*` functions
+    write the artifacts
     into the target's `output-dir` (created when missing, `artifactFile`), and `finalizeLibrary`
     returns that path, which is what dependents link. `finalizeShared` links `lib<output>.so`
     (`-shared -nomidgardlib -Wl,-Bsymbolic`, the bundled std is not even PIC) without the archives of
