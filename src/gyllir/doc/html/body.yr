@@ -314,7 +314,8 @@ pub class HtmlBody over HtmlNode {
         let code = self.dumpTags(d.tags, re-> re) ~ self.dumpProtection(d.protect) ~ " def " ~ esc(name) ~ withSpace(tempFormat) ~ end
             ~ self.dumpTestLine(templateTest);
 
-        self.dumpDeclaration(alias stream, "def", name, code, self.docOf(d, re),
+        // a 'def' naming a type is listed with the types, under the kind of that type
+        self.dumpDeclaration(alias stream, index::defKind(d), name, code, self.docOf(d, re),
                              templates-> tempFormat, test-> templateTest, protect-> d.protect);
     }
 

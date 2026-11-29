@@ -50,7 +50,7 @@ __test global_default_type {
 }
 
 __test type_alias_def {
-    // A def (type alias)
+    // A def naming a type (an alias) is written with the kind of that type, "type" for a scalar
     let dmut mod_ = copy Module("mymod", "", INTERNAL_LOCATION, Protection::PUB);
     let dmut d    = copy Def("MyInt", "", INTERNAL_LOCATION, Protection::PUB);
     d.type = copy ScalarType("i32", "");
@@ -61,7 +61,7 @@ __test type_alias_def {
         dump(mod_)
         == "<details class=\"declaration y_decl\" data-protection=\"pub\" open>\n" ~ "  <summary>\n"
            ~ "    <span class=\"symbol-target\" id=\"MyInt\">&nbsp;</span>\n"
-           ~ "    <span class=\"y_symbol_kind kind-def\" data-kind=\"def\">def</span>\n"
+           ~ "    <span class=\"y_symbol_kind kind-type\" data-kind=\"type\">type</span>\n"
            ~ "    <span class=\"y_symbol_name symbol-link\">MyInt</span>\n" ~ "    \n" ~ "  </summary>\n"
            ~ "  <div class=\"declaration-content\" id=\"MyInt-content\"><pre><code class=\"language-ymir\">pub def MyInt: i32</code></pre>\n"
            ~ "</div>\n" ~ "</details>\n",
@@ -945,4 +945,22 @@ __test impl_methods_and_trait_defaults {
     let (_, at) = findFirst(page, "Default implementation of");
     let (_, name) = findFirst(page, "symbol-link\">name</span>");
     assert(at != 0us && name < at, "the default taken from the trait should say so");
+}
+
+__test type_def_takes_the_kind_of_its_type {
+    // A def naming a type is listed with the types, under the kind of the type it names
+    let cfg = json #{
+        "kind" : "module", "name" : "m", "format" : 2, "childs" : [
+        {"kind" : "def", "name" : "m::Alias", "protect" : "pub", "type" : {"kind" : "record", "name" : "other::Point"}},
+        {"kind" : "def", "name" : "m::Color", "protect" : "pub", "type" : {"kind" : "enum", "name" : "other::Color"}},
+        {"kind" : "def", "name" : "m::MAX", "protect" : "pub", "value" : "42"}
+    ]};
+    let page = dumpJson(cfg);
+
+    assert(contains(page, "data-kind=\"record\">record</span>\n    <span class=\"y_symbol_name symbol-link\">Alias</span>"),
+           "a def naming a record should be written as a record");
+    assert(contains(page, "data-kind=\"enum\">enum</span>\n    <span class=\"y_symbol_name symbol-link\">Color</span>"),
+           "a def naming an enum should be written as an enum");
+    assert(contains(page, "data-kind=\"def\">def</span>\n    <span class=\"y_symbol_name symbol-link\">MAX</span>"),
+           "a def naming a value should stay a def");
 }
