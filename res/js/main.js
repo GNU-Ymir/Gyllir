@@ -688,13 +688,18 @@
             searchButton.hidden = false;
             searchButton.addEventListener("click", function () { self.palette.open(""); });
         }
+        // a page declaring nothing (a module holding sub modules only, the index of the site) has
+        // no symbols pane, the detail taking its width. A page whose declarations are all private
+        // keeps it, even when they are hidden, since the switch showing them is in it
+        var hasSymbols = model.top.length > 0;
         var symbolsToggle = document.querySelector(".symbols-toggle");
-        if (symbolsToggle) symbolsToggle.hidden = false;
+        if (symbolsToggle) symbolsToggle.hidden = !hasSymbols;
+        document.documentElement.classList.toggle("no-symbols", !hasSymbols);
 
         window.addEventListener("hashchange", function () { self.route(); });
         document.addEventListener("keydown", function (evt) { self.onKey(evt); });
 
-        this.symbols.hidden = false;
+        this.symbols.hidden = !hasSymbols;
         this.detail.hidden = false;
         document.documentElement.classList.add("explorer-ready");
     }
