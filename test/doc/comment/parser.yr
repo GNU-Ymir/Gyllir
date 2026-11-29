@@ -39,9 +39,9 @@ __test empty_input_parses_empty_root {
     assert((copy CommentParser("")).dumpTextShort() == "", "unexpected short text for empty content");
 }
 
-__test escape_sequences_converted {
-    // Escape sequences (e.g. "\n") are converted to their real character
-    assert(html("a \\n b") == desc("<p>a \n b</p>"), "unexpected html for an escaped newline");
+__test escape_sequences_kept {
+    // A comment is parsed as written in the source, a backslash in it is not an escape
+    assert(html("a \\n b") == desc("<p>a \\n b</p>"), "a backslash of a comment should be kept");
 }
 
 __test blank_line_separates_paragraphs {

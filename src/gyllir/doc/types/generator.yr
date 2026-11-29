@@ -1,0 +1,29 @@
+in generator;
+
+use std::stream;
+
+/**
+ * The type of what a generator, an async function or a future produces: 'yield-> T',
+ * 'async-> T', 'future-> T'
+ */
+@final
+pub class GeneratorType over Type {
+
+    // "yield", "async" or "future"
+    pub let kind: [c8];
+
+    // The type it produces
+    pub let child: &Type;
+
+    pub self (kind: [c8], mutability: [c8], inner: &Type)
+        with super(mutability-> mutability)
+        , kind = kind
+        , child = inner
+    {}
+
+    impl Streamable {
+        pub over toStream(self, dmut stream: &StringStream) {
+            stream:.write("Generator (", self.kind, "-> ", self.child, ")");
+        }
+    }
+}

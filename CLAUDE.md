@@ -250,12 +250,19 @@ calls `run()`; every sub-command is dispatched and implemented from there.
     class="doc-section">` (`@warning`/`@info`/`@note`: an `<aside class="doc-callout">`), and an
     empty comment writes nothing. Code (fenced or inline) is always HTML-escaped, free text never
     (comments use `<hr>` on purpose); the fence language is kept (`text` → `nohighlight`).
-    `utf.yr`'s `unescape` undoes the extra escaping gyc puts on every code string of the doc json
-    (`\"==\"`), applied by `loader.yr` to tests, conditions, default values, rules, ...
+    `utf.yr`'s `unescape` undoes the extra escaping gyc up to 1.14.3 puts on every code string and
+    comment of the doc json (`\"==\"`), applied by `loader.yr` to tests, conditions, default
+    values, rules, comments, ... of a doc json of format 1 only (see `loader.yr`); the comment
+    parser itself takes the comment as written in the source.
   - `symbols/` — one model type per documented Ymir construct (`class_`, `function`, `method`,
-    `enum_`, `trait_`, `ctor`, `macro_`, `template*`, `variable`, `global`, `module`, ...).
+    `enum_`, `trait_`, `ctor`, `macro_`, `template*`, `variable`, `global`, `module`, `union_`,
+    `tag`, ...). Every `Symbol` carries the `tags` (`TagUse`) written on top of it; a class's
+    `implements` entries carry the methods of the trait it has (`Method::isDefault` for those
+    taken from the trait's body).
   - `types/` — mirrors Ymir's type system for rendering signatures (`class_`, `enum_`, `array`,
-    `slice`, `map`, `tuple`, `option`, `fptr`, `pointer`, `range`, `scalar`, `any`).
+    `slice`, `map`, `tuple`, `option`, `fptr`, `pointer`, `range`, `scalar`, `any`, `generator`
+    for `yield-> T`/`async-> T`/`future-> T`). A trait or union type is a `ClassType`
+    (`isTrait`/`isUnion`), a union of classes being referenced as a class.
   - `html/` — renders parsed symbols/comments to a static site (`head.yr`, `body.yr`, `foot.yr`,
     `formatter.yr`, `ressources.yr`), using the static assets under `res/`. `body.yr` lays every
     signature out through `signature()`: one line when it fits `__SIGNATURE_WIDTH__` visible
@@ -283,7 +290,10 @@ calls `run()`; every sub-command is dispatched and implemented from there.
     spans several; `HtmlBody` defaults to `EMPTY_GRAPH`, which draws nothing. An ancestor the site
     does not document stays in the graph by name, unlinked.
   - `loader.yr` — loads a previously-produced `*.doc.json` (the `-i`/`--input` flag of
-    `gyllir doc`), so docs can be regenerated without recompiling the whole project.
+    `gyllir doc`), so docs can be regenerated without recompiling the whole project. The root
+    module of a doc json of gyc 1.14.4 on carries `"format": 2` (strings as in the source, one json
+    escaping only); without it the format is 1 and `text()` unescapes once more. The tags of a
+    `template` entry are handed to what it declares (`loadTagged`), the page documenting those.
   - `coverage.yr` — `CoverageReport`/`CoverageFile`: the coverage json of test-rt folded per
     source file. `fromConfigs` merges like test-rt's `CoverageConv` (keyed by `(file, func)`, the
     first file's locations, hits summed; lambdas and empty functions dropped), so the totals match

@@ -50,7 +50,7 @@ __test global_default_type {
 }
 
 __test type_alias_def {
-    // A def (type alias)
+    // A def naming a type (an alias) is written with the kind of that type, "type" for a scalar
     let dmut mod_ = copy Module("mymod", "", INTERNAL_LOCATION, Protection::PUB);
     let dmut d    = copy Def("MyInt", "", INTERNAL_LOCATION, Protection::PUB);
     d.type = copy ScalarType("i32", "");
@@ -61,7 +61,7 @@ __test type_alias_def {
         dump(mod_)
         == "<details class=\"declaration y_decl\" data-protection=\"pub\" open>\n" ~ "  <summary>\n"
            ~ "    <span class=\"symbol-target\" id=\"MyInt\">&nbsp;</span>\n"
-           ~ "    <span class=\"y_symbol_kind kind-def\" data-kind=\"def\">def</span>\n"
+           ~ "    <span class=\"y_symbol_kind kind-type\" data-kind=\"type\">type</span>\n"
            ~ "    <span class=\"y_symbol_name symbol-link\">MyInt</span>\n" ~ "    \n" ~ "  </summary>\n"
            ~ "  <div class=\"declaration-content\" id=\"MyInt-content\"><pre><code class=\"language-ymir\">pub def MyInt: i32</code></pre>\n"
            ~ "</div>\n" ~ "</details>\n",
@@ -371,7 +371,8 @@ __test record_with_ancestor {
     let dmut c = copy ClassSymbol("Foo", "", INTERNAL_LOCATION, Protection::PUB);
     c.isRecord = true;
     c.ancestor = copy ClassType("mymod::Base", "", false);
-    c.implements = copy [(copy ClassType("std::stream::Streamable", "", false), "")];
+    let noMethods: [&Method] = [];
+    c.implements = copy [(copy ClassType("std::stream::Streamable", "", false), "", noMethods)];
 
     let dmut a = Assertion();
     a.test = "sizeof(T) > 0";
@@ -810,4 +811,156 @@ __test type_of_an_undocumented_module_is_shortened_but_titled {
 
     assert(contains(stream[], "c: &amp;(<span class=\"y_type\" title=\"ext::cfg::Config\">Config</span>)"),
            "the type should be shortened, its qualified name kept in the tooltip");
+}
+
+/**
+ * @returns: the page of the module a doc json describes, rendered with the re-exports of the site it
+ *    is the root of
+ * */
+prv fn dumpJson(cfg: &Config)-> [c8] {
+    let root      = (SymbolLoader()).load(cfg);
+    let reexports = copy reexport::ReexportTable(root);
+
+    if let m: &Module = root {
+        let body        = copy HtmlBody("MyProject", m, reexports-> reexports);
+        let dmut stream = copy StringStream();
+        body.dumpHtml(alias stream);
+        return stream[];
+    }
+
+    ""
+}
+
+__test generators_and_asyncs_written_as_declared {
+    // A generator and an async function are written with their keyword, returning the type they
+    // produce, not the 'yield-> T' of what calling them returns
+    let cfg = json #{
+        "kind" : "module", "name" : "m", "format" : 2, "childs" : [
+        {"kind" : "function", "name" : "m::numbers", "protect" : "pub", "attributes" : ["yield"],
+         "ret_type" : {"kind" : "yield", "inner" : {"kind" : "scalar", "name" : "i32"}}},
+        {"kind" : "function", "name" : "m::later", "protect" : "pub", "attributes" : ["async"],
+         "ret_type" : {"kind" : "async", "inner" : {"kind" : "scalar", "name" : "i32"}}},
+        {"kind" : "function", "name" : "m::make", "protect" : "pub",
+         "ret_type" : {"kind" : "yield", "inner" : {"kind" : "scalar", "name" : "i32"}}}
+    ]};
+    let page = dumpJson(cfg);
+
+    assert(contains(page, "pub yield numbers()-> i32</code>"), "a generator should be written with yield");
+    assert(contains(page, "pub async later()-> i32</code>"), "an async function should be written with async");
+    assert(contains(page, "pub fn make()-> yield-> i32</code>"), "a function returning a generator should keep its type");
+}
+
+__test extern_declarations_carry_their_linkage {
+    // An extern function or global is written with its linkage, a C variadic function with '...', and
+    // the unit value gyc gives an extern global is left out
+    let cfg = json #{
+        "kind" : "module", "name" : "m", "format" : 2, "childs" : [
+        {"kind" : "function", "name" : "m::printf", "protect" : "pub", "extern" : true, "linkage" : "C",
+         "c_variadic" : true,
+         "params" : [{"name" : "c", "type" : {"kind" : "pointer", "inner" : {"kind" : "scalar", "name" : "c8"}}}],
+         "ret_type" : {"kind" : "scalar", "name" : "void"}},
+        {"kind" : "function", "name" : "m::size", "protect" : "pub", "extern" : true, "linkage" : "YMIR",
+         "ret_type" : {"kind" : "scalar", "name" : "usize"}},
+        {"kind" : "global", "name" : "m::ERRNO", "protect" : "pub", "extern" : true, "linkage" : "C", "static" : true,
+         "mutability" : "mut", "type" : {"kind" : "scalar", "name" : "i32", "mutability" : "mut"}, "value" : "<unit-value>"}
+    ]};
+    let page = dumpJson(cfg);
+
+    assert(contains(page, "pub extern (C) fn printf(c: *(c8), ...)-> void</code>"), "unexpected extern C variadic function");
+    assert(contains(page, "pub extern fn size()-> usize</code>"), "a Ymir linkage should be written as a bare extern");
+    assert(contains(page, "pub extern (C) static mut ERRNO: i32</code>"), "unexpected extern global");
+}
+
+__test union_lists_its_members {
+    // A union is written with one member per line, each documented in a group of its own
+    let cfg = json #{
+        "kind" : "module", "name" : "m", "format" : 2, "childs" : [
+        {"kind" : "union", "name" : "m::Shape", "protect" : "pub", "record" : true, "members" : [
+            {"doc" : "a round one", "type" : {"kind" : "record", "name" : "m::Circle", "mutability" : "mut"}},
+            {"doc" : "", "type" : {"kind" : "record", "name" : "m::Rect", "mutability" : "mut"}}
+        ]},
+        {"kind" : "union", "name" : "m::Pet", "protect" : "pub", "ancestor" : {"kind" : "class", "name" : "m::Base"},
+         "members" : [{"doc" : "", "type" : {"kind" : "class", "name" : "m::Cat"}}]},
+        {"kind" : "function", "name" : "m::adopt", "protect" : "pub",
+         "params" : [{"name" : "p", "type" : {"kind" : "union", "name" : "m::Pet", "record" : false}}]}
+    ]};
+    let page = dumpJson(cfg);
+
+    assert(contains(page, "data-kind=\"union\">union</span>"), "a union should be written with its own kind");
+    assert(contains(page, "pub union Shape\n| <a class=\"symbol-link\" href=\"#Circle\" title=\"m::Circle\">Circle</a>\n| "),
+           "the members of a union should be written one per line");
+    assert(!contains(page, "mut <a"), "the members of a union should be written without their mutability");
+    assert(contains(page, "<summary>Members</summary>"), "the members should get a group of their own");
+    assert(contains(page, "a round one"), "the comment of a member should be written");
+    assert(contains(page, "pub union Pet over "), "the base of a union should be written");
+    assert(contains(page, "(p: &amp;("), "a union of classes should be referenced as a class");
+}
+
+__test tags_are_written_and_linked {
+    // A tag declaration is documented with its parameters and what it declares, and the tags written
+    // on top of a declaration are listed above it, linked to the declaration of the tag
+    let cfg = json #{
+        "kind" : "module", "name" : "m", "format" : 2, "childs" : [
+        {"kind" : "tag", "name" : "m::route", "protect" : "pub",
+         "params" : [{"name" : "path", "type" : {"kind" : "slice", "inner" : {"kind" : "scalar", "name" : "c8"}}}],
+         "content" : [{"kind" : "ctor", "name" : "self", "protect" : "pub"},
+                      {"kind" : "global", "name" : "COUNT", "protect" : "pub", "value" : "0"}]},
+        {"kind" : "function", "name" : "m::foo", "protect" : "pub",
+         "tags" : [{"name" : "route", "args" : ["\"/foo\""], "templates" : []},
+                   {"name" : "other::thing", "args" : [], "templates" : ["i32"]}]}
+    ]};
+    let page = dumpJson(cfg);
+
+    assert(contains(page, "data-kind=\"tag\">tag</span>"), "a tag should be written with its own kind");
+    assert(contains(page, "pub tag route (path: [c8])</code>"), "unexpected signature of a tag");
+    assert(contains(page, "<summary>Constructors</summary>"), "the constructors of a tag should be listed");
+    assert(contains(page, "<summary>Declarations</summary>"), "the declarations of a tag should be listed");
+    assert(contains(page, "#[<a class=\"symbol-link\" href=\"#route\">route</a> (&quot;/foo&quot;), other::thing!{i32}]\npub fn foo"),
+           "the tags of a declaration should be written above it, the ones the site declares linked");
+}
+
+__test impl_methods_and_trait_defaults {
+    // The methods of an impl are listed in a group of the trait, a default of the trait saying so, and
+    // the methods of a trait are split between the ones to write and the ones with a default
+    let cfg = json #{
+        "kind" : "module", "name" : "m", "format" : 2, "childs" : [
+        {"kind" : "trait", "name" : "m::Shape", "protect" : "pub", "methods" : [
+            {"kind" : "method", "name" : "m::Shape::area", "protect" : "pub", "attributes" : ["abstract"]},
+            {"kind" : "method", "name" : "m::Shape::name", "protect" : "pub", "attributes" : []}
+        ]},
+        {"kind" : "class", "name" : "m::Square", "protect" : "pub", "implements" : [
+            {"kind" : "impl", "trait" : {"kind" : "trait", "name" : "m::Shape"}, "methods" : [
+                {"kind" : "method", "name" : "m::Square::area", "protect" : "pub", "attributes" : ["virtual"]},
+                {"kind" : "method", "name" : "m::Square::name", "protect" : "pub", "attributes" : ["virtual"], "default" : true}
+            ]}
+        ]}
+    ]};
+    let page = dumpJson(cfg);
+
+    assert(contains(page, "<summary>Required Methods</summary>"), "the abstract methods of a trait should be grouped");
+    assert(contains(page, "<summary>Provided Methods</summary>"), "the default methods of a trait should be grouped");
+    assert(contains(page, "<summary>impl Shape</summary>"), "the methods of an impl should be grouped under the trait");
+    assert(contains(page, "impl <a class=\"symbol-link\" href=\"#Shape\" title=\"m::Shape\">Shape</a>;"),
+           "a trait type should be linked without a class reference");
+    let (_, at) = findFirst(page, "Default implementation of");
+    let (_, name) = findFirst(page, "symbol-link\">name</span>");
+    assert(at != 0us && name < at, "the default taken from the trait should say so");
+}
+
+__test type_def_takes_the_kind_of_its_type {
+    // A def naming a type is listed with the types, under the kind of the type it names
+    let cfg = json #{
+        "kind" : "module", "name" : "m", "format" : 2, "childs" : [
+        {"kind" : "def", "name" : "m::Alias", "protect" : "pub", "type" : {"kind" : "record", "name" : "other::Point"}},
+        {"kind" : "def", "name" : "m::Color", "protect" : "pub", "type" : {"kind" : "enum", "name" : "other::Color"}},
+        {"kind" : "def", "name" : "m::MAX", "protect" : "pub", "value" : "42"}
+    ]};
+    let page = dumpJson(cfg);
+
+    assert(contains(page, "data-kind=\"record\">record</span>\n    <span class=\"y_symbol_name symbol-link\">Alias</span>"),
+           "a def naming a record should be written as a record");
+    assert(contains(page, "data-kind=\"enum\">enum</span>\n    <span class=\"y_symbol_name symbol-link\">Color</span>"),
+           "a def naming an enum should be written as an enum");
+    assert(contains(page, "data-kind=\"def\">def</span>\n    <span class=\"y_symbol_name symbol-link\">MAX</span>"),
+           "a def naming a value should stay a def");
 }

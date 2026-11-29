@@ -17,6 +17,8 @@ pub mod ::global;
 pub mod ::def_;
 pub mod ::macro_;
 pub mod ::assertion;
+pub mod ::union_;
+pub mod ::tag;
 
 pub lazy INTERNAL_LOCATION = Location("", 0, 0);
 
@@ -52,6 +54,26 @@ pub record Location {
 }
 
 /**
+ * A tag written on top of a declaration ('#[route ("/foo")]'), each part as written in the source
+ * */
+pub record TagUse {
+    // The path naming the tag ('route', 'web::get')
+    pub let name: [c8];
+
+    // The arguments the tag is constructed with
+    pub let args: [[c8]];
+
+    // The template arguments given explicitly ('web::get!{i32}')
+    pub let templates: [[c8]];
+
+    pub self (name: [c8], args: [[c8]], templates: [[c8]])
+        with name = name
+        , args = args
+        , templates = templates
+    {}
+}
+
+/**
  * Base class of all symbols that can be found in a doc dumping file
  * */
 @abstract
@@ -60,6 +82,9 @@ pub class Symbol {
     pub let loc: Location;
     pub let doc: [c8];
     pub let protect: Protection;
+
+    // The tags written on top of the declaration, in the order they are written
+    pub let mut tags: [TagUse] = [];
 
     pub self (name: [c8], doc: [c8], loc: Location, protection: Protection)
         with name = name

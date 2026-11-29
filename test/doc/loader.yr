@@ -391,3 +391,153 @@ __test load_type_every_kind {
         assert(fn10.retType of AnyType, "expected an AnyType fallback");
     } else assert(false, "expected a Function symbol");
 }
+
+/**
+ * @returns: a module of a doc json holding a function whose parameter defaults to 'value' and
+ *    whose comment is 'doc', its root stamped with the version 'format' (none when 0)
+ * */
+fn moduleOfFormat(format: i64, value: [c8], doc: [c8])-> &Config {
+    let dmut param = copy Dict();
+    param["name"] = copy Str("x");
+    param["value"] = copy Str(value);
+
+    let dmut params = copy Array();
+    params:.push(param);
+
+    let dmut func = copy Dict();
+    func["kind"] = copy Str("function");
+    func["name"] = copy Str("m::foo");
+    func["doc"] = copy Str(doc);
+    func["params"] = params;
+
+    let dmut childs = copy Array();
+    childs:.push(func);
+
+    let dmut root = copy Dict();
+    root["kind"] = copy Str("module");
+    root["name"] = copy Str("m");
+    if (format != 0i64) root["format"] = copy Int(format);
+    root["childs"] = childs;
+    root
+}
+
+/**
+ * @returns: the default value of the first parameter and the comment of the first function of a
+ *    module built by 'moduleOfFormat'
+ * */
+fn loadedOfFormat(format: i64, value: [c8], doc: [c8])-> ([c8], [c8])
+    throws AssertError
+{
+    if let m: &Module = (SymbolLoader()).load(moduleOfFormat(format, value, doc)) {
+        if let f: &Function = m.childs[0] {
+            return (f.parameters[0].defaultValue, f.doc);
+        }
+    }
+
+    assert(false, "expected a module holding a function");
+}
+
+__test format_1_strings_are_unescaped {
+    // A doc json whose root declares no format (gyc up to 1.14.3) escapes its code strings and its
+    // comments once more on top of the json escaping
+    let (value, doc) = loadedOfFormat(0i64, "\\\"a\\\\nb\\\"", "one\\ntwo");
+    assert(value == "\"a\\nb\"", "a format 1 default value should be unescaped once");
+    assert(doc == "one\ntwo", "a format 1 comment should be unescaped once");
+}
+
+__test format_2_strings_are_kept {
+    // From the format 2 on, the strings are written as they are in the source
+    let (value, doc) = loadedOfFormat(2i64, "\"a\\nb\"", "a \\ b\\n");
+    assert(value == "\"a\\nb\"", "a format 2 default value should be kept as it is");
+    assert(doc == "a \\ b\\n", "a format 2 comment should be kept as it is");
+}
+
+__test load_new_kinds_of_gyc_1_14_4 {
+    // The union and tag kinds, the generator, trait and union types, and the linkage of the doc json
+    // of gyc 1.14.4
+    let l = SymbolLoader();
+    let cfg = json #{
+        "kind" : "module", "name" : "m", "format" : 2, "childs" : [
+            {"kind" : "union", "name" : "m::Shape", "record" : true, "members" : [
+                {"doc" : "round", "type" : {"kind" : "record", "name" : "m::Circle"}}]},
+            {"kind" : "tag", "name" : "m::route", "templates" : [{"kind" : "any", "content" : "T"}], "test" : "true",
+             "params" : [{"name" : "path"}], "content" : [{"kind" : "ctor", "name" : "self"}]},
+            {"kind" : "function", "name" : "m::printf", "attributes" : ["yield", "async"], "extern" : true,
+             "linkage" : "C", "c_variadic" : true,
+             "ret_type" : {"kind" : "yield", "inner" : {"kind" : "scalar", "name" : "i32"}},
+             "params" : [{"name" : "t", "type" : {"kind" : "trait", "name" : "m::Shape"}},
+                         {"name" : "u", "type" : {"kind" : "union", "name" : "m::Pet", "record" : false}},
+                         {"name" : "f", "type" : {"kind" : "future", "inner" : {"kind" : "scalar", "name" : "i32"}}}]},
+            {"kind" : "global", "name" : "m::ERRNO", "extern" : true, "linkage" : "C"}
+        ]
+    };
+
+    if let m: &Module = l.load(cfg) {
+        assert(m.childs.len == 4us, "every declaration should be loaded");
+
+        if let u: &UnionSymbol = m.childs[0] {
+            assert(u.isRecord && u.members.len == 1us && u.members[0].1 == "round", "unexpected union");
+        } else assert(false, "expected a union");
+
+        if let t: &TagSymbol = m.childs[1] {
+            assert(t.templates.len == 1us && t.test == "true", "unexpected template of a tag");
+            assert(t.parameters.len == 1us && t.content.len == 1us && t.content[0] of Ctor, "unexpected tag");
+        } else assert(false, "expected a tag");
+
+        if let f: &Function = m.childs[2] {
+            assert(f.isYield && f.isAsync && f.isExtern && f.linkage == "C" && f.isCVariadic, "unexpected function attributes");
+            if let g: &GeneratorType = f.retType {
+                assert(g.kind == "yield" && g.child of ScalarType, "unexpected generator type");
+            } else assert(false, "expected a generator type");
+
+            if let tt: &ClassType = f.parameters[0].type {
+                assert(tt.isTrait && !tt.isClass, "a trait type should not be a class");
+            } else assert(false, "expected a trait type");
+
+            if let ut: &ClassType = f.parameters[1].type {
+                assert(ut.isUnion && ut.isClass, "a union of classes should be referenced as a class");
+            } else assert(false, "expected a union type");
+
+            if let ft: &GeneratorType = f.parameters[2].type {
+                assert(ft.kind == "future", "unexpected future type");
+            } else assert(false, "expected a future type");
+        } else assert(false, "expected a function");
+
+        if let g: &Global = m.childs[3] {
+            assert(g.isExtern && g.linkage == "C", "unexpected linkage of a global");
+        } else assert(false, "expected a global");
+    } else assert(false, "expected a module");
+}
+
+__test load_tags_impls_and_assertions {
+    // The tags of a declaration (a template giving its own to what it declares), the methods of an
+    // impl, and the assertions an unvalidated class writes under 'assertions'
+    let l = SymbolLoader();
+    let cfg = json #{
+        "kind" : "module", "name" : "m", "format" : 2, "childs" : [
+            {"kind" : "template", "name" : "foo", "tags" : [{"name" : "outer", "args" : [], "templates" : []}],
+             "content" : [{"kind" : "function", "name" : "foo",
+                           "tags" : [{"name" : "route", "args" : ["\"/a\""], "templates" : ["i32"]}]}]},
+            {"kind" : "class", "name" : "m::Square", "assertions" : [{"test" : "true", "msg" : "ok"}],
+             "fields" : [{"name" : "x", "tags" : [{"name" : "marked", "args" : [], "templates" : []}]}],
+             "implements" : [{"kind" : "impl", "trait" : {"kind" : "trait", "name" : "m::Shape"},
+                              "methods" : [{"kind" : "method", "name" : "m::Square::area", "default" : true}]}]}
+        ]
+    };
+
+    if let m: &Module = l.load(cfg) {
+        if let t: &Template = m.childs[0] {
+            let f = t.inners[0];
+            assert(f.tags.len == 2us && f.tags[0].name == "outer" && f.tags[1].name == "route",
+                   "a declaration of a template should carry the tags of the template, then its own");
+            assert(f.tags[1].args == ["\"/a\""] && f.tags[1].templates == ["i32"], "unexpected arguments of a tag");
+        } else assert(false, "expected a template");
+
+        if let c: &ClassSymbol = m.childs[1] {
+            assert(c.asserts.len == 1us, "the assertions of an unvalidated class should be loaded");
+            assert(c.fields[0].tags.len == 1us, "the tags of a field should be loaded");
+            assert(c.implements.len == 1us && (c.implements[0].2).len == 1us, "the methods of an impl should be loaded");
+            assert((c.implements[0].2)[0].isDefault, "a default of the trait should say so");
+        } else assert(false, "expected a class");
+    } else assert(false, "expected a module");
+}
