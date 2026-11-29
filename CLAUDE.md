@@ -63,7 +63,8 @@ already-installed, previously *released* `gyllir` compiles the current tree. Req
 and `gyllir` on `PATH`; `gyllir.toml` is the whole build description.
 
 - Build: `gyllir build --release` → `./gyllir` (drop `--release` for a `-g` debug build). Output
-  caches live in `.target/{debug,release,unit_debug,unit_release}`.
+  caches live in `.target/<target>/{debug,release,unit_debug,unit_coverage,unit_release}` (plus
+  `test_{debug,coverage,release}` for the test sources).
 - `package-root = "main"` in `gyllir.toml` is load-bearing: without it `src/gyllir.yr` (matching
   the package name) is picked as the package root, `src/main.yr` is left unattached, and the
   executable fails to link with `undefined reference to 'main'`.
@@ -166,14 +167,18 @@ calls `run()`; every sub-command is dispatched and implemented from there.
   - `init.yr` — `RepoInitializer`: interactively prompts for project metadata and writes
     `gyllir.toml`, `src/`, `test/`, `.gitignore`, then `git init`+commit.
   - `builder.yr` — `RepoBuilder`: the largest file in the repo: resolves dependencies, invokes
-    `gyc`, and manages the `.target/{debug,release,unit_debug,unit_release}` build cache
+    `gyc`, and manages the `.target/{debug,release,unit_debug,unit_coverage,unit_release}` build cache
     (including the YIL-based incremental-recompilation tracking mentioned in recent commits). Each
     cache directory holds a `toolchain.stamp` (the compiler's `--version` line, its `ymir1` path
     and mtime, and the commit of the resolved `[std]`, computed by `manager.yr`'s `toolchainOf`,
     plus the `version` identifiers of the target when it declares some, see `cacheStamp`): a cache
     stamped with anything else, or with nothing, is dropped before it is read. A target's `version`
     entries are passed as `-fversion=<ident>` to the compilation of its sources and to its doc
-    build, not to the link nor the YIL assembly. The `finalize*` functions write the artifacts
+    build, not to the link nor the YIL assembly. A unittest build is compiled `-fno-coverage`
+    unless it is a debug run asking a report the coverage instrumentation feeds (`-cov`, `-m`,
+    `-ct`: `withCoverage`, `args::instrumentationRequested`), which gets the `unit_coverage` and
+    `test_coverage` caches of its own, so switching between the two rebuilds nothing; `gyllir test
+    --release` refuses those options. The `finalize*` functions write the artifacts
     into the target's `output-dir` (created when missing, `artifactFile`), and `finalizeLibrary`
     returns that path, which is what dependents link. `finalizeShared` links `lib<output>.so`
     (`-shared -nomidgardlib -Wl,-Bsymbolic`, the bundled std is not even PIC) without the archives of

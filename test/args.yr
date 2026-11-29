@@ -285,6 +285,43 @@ __test test_without_runner_option_forwards_nothing {
            "no argument should be forwarded");
 }
 
+/**
+ * @returns: a configuration setting each of 'flags'
+ * */
+fn flagsConfig(flags: [[c8]])-> &Config {
+    let dmut d = copy Dict();
+    for f in flags {
+        d[f] = copy Bool(true);
+    }
+
+    d
+}
+
+__test instrumentation_follows_the_reports {
+    // The unittest executable is instrumented only for a run reporting the coverage or the call tree
+    assert(!instrumentationRequested(sub(parse(copy ["gyllir", "test", "-sf", "-j", "2"]), "test")),
+           "a plain run should not be instrumented");
+    assert(!instrumentationRequested(sub(parse(copy ["gyllir", "test", "--dry"]), "test")),
+           "a dry build should not be instrumented");
+    for opt in ["-cov", "-m", "-ct"] {
+        assert(instrumentationRequested(sub(parse(copy ["gyllir", "test", opt]), "test")),
+               "a run given " ~ opt ~ " should be instrumented");
+    }
+}
+
+__test release_coverage_is_refused {
+    // The tests of a '--release' run are compiled without the coverage instrumentation: asking its
+    // coverage report('-cov', or '-m' which implies it) or its call tree('-ct') is refused, a debug
+    // run takes them
+    assert(releaseCoverageRequested(flagsConfig(copy ["release", "coverage"])), "--release -cov should be refused");
+    assert(releaseCoverageRequested(flagsConfig(copy ["release", "missing"])), "--release -m should be refused");
+    assert(releaseCoverageRequested(flagsConfig(copy ["release", "call-tree"])), "--release -ct should be refused");
+    assert(!releaseCoverageRequested(flagsConfig(copy ["coverage", "missing"])), "a debug run should take -cov");
+    assert(!releaseCoverageRequested(flagsConfig(copy ["release", "stop-first"])), "a release run without -cov is fine");
+    assert(!releaseCoverageRequested(sub(parse(copy ["gyllir", "test", "--release", "-sf"]), "test")),
+           "a parsed release run without -cov should be accepted");
+}
+
 __test test_raw_arguments_follow_double_dash {
     // Everything after '--' is forwarded as is, after the modelled options, and is never a target
     let test = sub(parse(copy ["gyllir", "test", "cli", "-sf", "--", "--future-flag", "x"]), "test");

@@ -297,8 +297,31 @@ __test unittest_build_produces_test_executable {
     assert(hasFile(dir, "myapp.test"), "the unittest executable should be produced at the root of the project");
     assert(hasCacheFile(dir, "myapp", defaults::__CACHE_UNIT_DEBUG_DIR__, "myapp.a"),
            "the sources should be compiled in the unittest cache");
-    assert(hasCacheFile(dir, "myapp", defaults::__CACHE_TEST_DIR__, "yils/__test__.yil"),
+    assert(hasCacheFile(dir, "myapp", defaults::__CACHE_TEST_DEBUG_DIR__, "yils/__test__.yil"),
            "the test modules should be compiled in the test cache");
+    assert(!fs::isDir(defaults::targetCacheDir(dir, "myapp", defaults::__CACHE_UNIT_COVERAGE_DIR__)),
+           "a run without coverage report should not populate the coverage cache");
+}
+
+__test coverage_unittest_build_has_caches_of_its_own {
+    // A run reporting the coverage is instrumented, a plain one is not: each has its own caches,
+    // for the sources and for the test sources, so that switching between them rebuilds nothing
+    let dir = mkExecutableProject("myapp");
+    addUnitTests(dir);
+
+    let dmut mgr = copy GyllirManager(copy ["gyllir", "test"]);
+    let cfg      = mkConfig("myapp", "executable");
+    RepoBuilder(dir, mkBuildArgs(flags-> copy ["coverage"]), cfg, soleTarget(cfg), forUnitTest-> true).run(alias mgr);
+
+    assert(hasFile(dir, "myapp.test"), "the unittest executable should be produced");
+    assert(hasCacheFile(dir, "myapp", defaults::__CACHE_UNIT_COVERAGE_DIR__, "myapp.a"),
+           "an instrumented build should compile the sources in a cache of its own");
+    assert(hasCacheFile(dir, "myapp", defaults::__CACHE_TEST_COVERAGE_DIR__, "yils/__test__.yil"),
+           "an instrumented build should compile the test modules in a cache of its own");
+    assert(!fs::isDir(defaults::targetCacheDir(dir, "myapp", defaults::__CACHE_UNIT_DEBUG_DIR__)),
+           "an instrumented build should not populate the cache of the plain one");
+    assert(!fs::isDir(defaults::targetCacheDir(dir, "myapp", defaults::__CACHE_TEST_DEBUG_DIR__)),
+           "an instrumented build should not populate the test cache of the plain one");
 }
 
 __test doc_build_produces_json_documentation_file {
@@ -413,6 +436,10 @@ __test package_root_and_test_root_name_explicit_files {
            "a release unittest build should have a cache of its own");
     assert(!fs::isDir(defaults::targetCacheDir(dir, "myapp", defaults::__CACHE_UNIT_DEBUG_DIR__)),
            "a release build should not populate the debug cache");
+    assert(hasCacheFile(dir, "myapp", defaults::__CACHE_TEST_RELEASE_DIR__, "yils/__test__.yil"),
+           "a release unittest build should compile the test modules in a cache of its own");
+    assert(!fs::isDir(defaults::targetCacheDir(dir, "myapp", defaults::__CACHE_TEST_DEBUG_DIR__)),
+           "a release build should not populate the debug test cache");
 }
 
 /*!
@@ -633,6 +660,40 @@ __test release_and_unittest_build_flags {
     assert(indexOf(options, "-O3") < options.len, "a release build should be optimized");
     assert(indexOf(options, "-g") == options.len, "a release build should not be a debug one");
     assert(indexOf(options, "-funittest") < options.len, "a unittest build should compile the tests in");
+    assert(indexOf(options, "-fno-coverage") < options.len, "a release unittest build should not be instrumented");
+}
+
+__test only_reporting_unittest_builds_are_instrumented {
+    // gyc instruments a unittest build for coverage by default: only a debug run reporting the
+    // coverage or the call tree keeps it, and a build without the tests has nothing to opt out of
+    let cfg = mkConfig("myapp", "executable");
+    let src = Path("/project/src/main.yr");
+
+    let plain   = RepoBuilder(Path("/project"), mkBuildArgs(), cfg, soleTarget(cfg), forUnitTest-> true);
+    let options = plain.createCompileOptions(src, Path("/project/.target/myapp/unit_debug"), []);
+    assert(indexOf(options, "-funittest") < options.len, "a unittest build should compile the tests in");
+    assert(indexOf(options, "-fno-coverage") < options.len, "a run without coverage report should not be instrumented");
+    assert(!plain.withCoverage(), "a run without coverage report should not be instrumented");
+
+    for flag in ["coverage", "missing", "call-tree"] {
+        let reporting = RepoBuilder(Path("/project"), mkBuildArgs(flags-> copy [flag]), cfg, soleTarget(cfg),
+                                    forUnitTest-> true);
+        let covOptions = reporting.createCompileOptions(src, Path("/project/.target/myapp/unit_coverage"), []);
+        assert(indexOf(covOptions, "-funittest") < covOptions.len, "a unittest build should compile the tests in");
+        assert(indexOf(covOptions, "-fno-coverage") == covOptions.len, "a --" ~ flag ~ " run should be instrumented");
+        assert(reporting.withCoverage(), "a --" ~ flag ~ " run should be instrumented");
+    }
+
+    let release = RepoBuilder(Path("/project"), mkBuildArgs(flags-> copy ["release"]), cfg, soleTarget(cfg),
+                              forUnitTest-> false);
+    let relOptions = release.createCompileOptions(src, Path("/project/.target/myapp/release"), []);
+    assert(indexOf(relOptions, "-fno-coverage") == relOptions.len, "a release build has no tests to opt out of");
+    assert(indexOf(relOptions, "-funittest") == relOptions.len, "a release build is not a unittest one");
+    assert(release.unittestOptions().len == 0us, "a build without the tests takes no unittest option");
+
+    let notTest = RepoBuilder(Path("/project"), mkBuildArgs(flags-> copy ["coverage"]), cfg, soleTarget(cfg),
+                              forUnitTest-> false);
+    assert(!notTest.withCoverage(), "a build without the tests is never instrumented");
 }
 
 __test target_selecting_no_dependency_links_nothing {
