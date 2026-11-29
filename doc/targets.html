@@ -78,7 +78,7 @@ output = "myapp"</code></pre>
     <tr id="output-dir"><td><code>output-dir</code></td><td>string</td><td>the package <a href="manifest.html#output-dir"><code>output-dir</code></a>, else <code>"."</code></td><td>Directory the artifacts of the target are written to, relative to the package directory unless absolute, created when missing. Takes precedence over the top level one; <a href="cli.html#output-dir"><code>--output-dir</code></a> overrides both. A target linking this one, or a package depending on it, links the archive from there.</td></tr>
     <tr id="flags"><td><code>flags</code></td><td>array of strings</td><td><code>[]</code></td><td>Raw compiler options, appended last so they override the ones Gyllir picked.</td></tr>
     <tr id="libraries"><td><code>libraries</code></td><td>array of strings</td><td><code>[]</code></td><td>C libraries to link, each passed as <code>-l&lt;name&gt;</code>.</td></tr>
-    <tr id="version"><td><code>version</code></td><td>array of strings</td><td><code>[]</code></td><td>Version identifiers the target is compiled with, each passed as <code>-fversion=&lt;ident&gt;</code>. See <a href="#versions">below</a>.</td></tr>
+    <tr id="version"><td><code>version</code></td><td>array of strings, or table</td><td><code>[]</code></td><td>Versions the target is compiled with, each passed as <code>-fversion=&lt;ident&gt;</code>, or <code>-fversion=&lt;ident&gt;=&lt;value&gt;</code> for one the table gives a value. See <a href="#versions">below</a>.</td></tr>
     <tr id="dependencies"><td><code>dependencies</code></td><td>array of strings</td><td><code>[]</code></td><td>Which of the package's <code>[dependencies.*]</code> this target links. See <a href="#selecting">below</a>.</td></tr>
     <tr id="targets"><td><code>targets</code></td><td>array of strings</td><td><code>[]</code></td><td>Targets of the same package this one links. See <a href="#linking">below</a>.</td></tr>
     <tr id="c-sources"><td><code>c-sources</code></td><td>array of strings</td><td><code>[]</code></td><td>C source files compiled into the target. See <a href="#c-sources-section">C sources</a>.</td></tr>
@@ -161,7 +161,7 @@ list to write, so it keeps linking everything the package declares.</p>
 the manifest level, but it does get everything that target already put on the link line, so the
 artifacts still resolve.</p>
 
-<h2 id="versions">Version identifiers</h2>
+<h2 id="versions">Versions</h2>
 
 <p><code>version</code> turns on the <code>cte if __pragma!has_version(&lt;ident&gt;)</code> (and
 <code>#if &lt;ident&gt;</code>) blocks of the
@@ -181,11 +181,48 @@ version = ["WITH_CLI", "NO_COLOR"]</code></pre>
 }</code></pre>
 
 <p>Each entry has to be an identifier — letters, digits and <code>_</code>, not starting with a
-digit — since nothing else can be named by a <code>__pragma!has_version</code> block. The identifiers go on
-the compilation of the sources and on the documentation build, ahead of the target's
-<a href="#flags"><code>flags</code></a>; the link does not need them. Changing them drops the build
-cache of the target, as a module whose sources did not change would otherwise keep the blocks it
-was first compiled with.</p>
+digit — since nothing else can be named by a <code>__pragma!has_version</code> block.</p>
+
+<h3 id="version-values">Versions with a value</h3>
+
+<p>Written as a table, <code>version</code> gives each version a value, which
+<code>__pragma!version_value(&lt;ident&gt;)</code> reads as a compile-time string:</p>
+
+<pre><code>[targets.editor.version]
+API      = "1.89.0"   # -fversion=API=1.89.0
+LEVEL    = 2          # -fversion=LEVEL=2
+WITH_CLI = true       # -fversion=WITH_CLI, set without a value
+NO_COLOR = false      # not passed at all</code></pre>
+
+<pre><code>use std::conv;
+
+fn main() {
+    cte if to!{i32}(__pragma!version_value(LEVEL)) >= 2 {
+        verboseEditor();
+    } else {
+        quietEditor();
+    }
+}</code></pre>
+
+<p>A value is a string, passed as it is written, or an integer, passed as its decimal text (a float
+is refused: write it as a string, <code>"1.5"</code>, so that it reaches the compiler as you wrote
+it). <code>true</code> sets a version without a value, exactly like an entry of the array form:
+<code>__pragma!has_version</code> sees it, <code>__pragma!version_value</code> refuses to compile.
+<code>false</code> does not pass the version at all; it is there so that a
+<a href="manifest.html#override"><code>gyllir.toml.override</code></a>, which merges a table key by
+key, can turn off one version of the tracked manifest, or change one value, without restating the
+others. The same inline table form works too:
+<code>version = { API = "1.89.0", WITH_CLI = true }</code>.</p>
+
+<p>The compiler does not tell apart the case of a version (<code>level</code> and
+<code>LEVEL</code> are the same one), so a table naming one version twice in two cases is refused,
+rather than leaving its value to whichever comes last. The versions of a table are passed in the
+order of their names.</p>
+
+<p>The versions go on the compilation of the sources and on the documentation build, ahead of the
+target's <a href="#flags"><code>flags</code></a>; the link does not need them. Changing them, or
+one of their values, drops the build cache of the target, as a module whose sources did not change
+would otherwise keep the blocks it was first compiled with.</p>
 
 <p><code>version</code> exists only in a <code>[targets.&lt;name&gt;]</code> table: at the top level
 of the manifest, <code>version</code> is the version of the package.</p>

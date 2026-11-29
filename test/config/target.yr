@@ -268,15 +268,153 @@ __test version_not_an_identifier_rejected {
 }
 
 __test non_array_version_rejected {
-    // "version" is a list even when the target declares a single identifier
+    // "version" is a list(or a table) even when the target declares a single identifier
+    for v in [copy Str("WITH_CLI"), copy Array(copy [copy Int(1i64)])] {
+        let mut msg = "";
+        {
+            copy TargetList(json #{"cli" : {"version" : v}});
+        } catch {
+            a: &AssertError => { msg = a.msg; }
+        }
+
+        assert(msg == "'[targets.cli]', 'version' must be an array of version identifiers, or a table giving them "
+               ~ "values, for example: version = [\"WITH_CLI\"] or version = { WITH_CLI = true, LEVEL = 2, API = \"1.89.0\" }",
+               "unexpected error: " ~ msg);
+    }
+}
+
+__test valued_version_in_array_points_at_table_form {
+    // "NAME=VALUE" is how the compiler takes a value, not how a target declares one
     let mut msg = "";
     {
-        copy TargetList(json #{"cli" : {"version" : "WITH_CLI"}});
+        copy TargetList(json #{"cli" : {"version" : ["LEVEL=2"]}});
     } catch {
         a: &AssertError => { msg = a.msg; }
     }
 
-    assert(msg == "'[targets.cli]', 'version' must be an array of strings", "unexpected error: " ~ msg);
+    assert(msg == "'[targets.cli]', 'version', 'LEVEL=2' is not an identifier, a version is made of letters, digits "
+           ~ "and '_', and does not start with a digit, a value is given in the table form, for example: "
+           ~ "version = { LEVEL = 2 }",
+           "unexpected error: " ~ msg);
+}
+
+__test version_table_gives_values {
+    // A table gives each version its value: a string as it is, an integer as its decimal text,
+    // true sets it without a value, false leaves it unset. The versions come sorted by name
+    let lst = copy TargetList(json #{
+        "editor" : {"version" : {"level" : 0, "API" : "1.89.0", "WITH_CLI" : true, "NO_COLOR" : false, "Name" : "a b"}}
+    });
+
+    if let Ok(t) = lst[]["editor"] {
+        assert(t.version == copy ["API=1.89.0", "Name=a b", "WITH_CLI", "level=0"],
+               "unexpected compiler versions: ");
+        assert(t.versionTable, "the version entry was declared as a table");
+
+        let decls = t.versionDecls;
+        assert(decls.len == 5us, "every declared version should be kept, the unset one included");
+        assert(decls[1us].name == "NO_COLOR" && !decls[1us].isSet() && !decls[1us].hasValue(),
+               "a version declared false should be kept, unset");
+        assert(decls[3us].name == "WITH_CLI" && decls[3us].isSet() && !decls[3us].hasValue(),
+               "a version declared true should be set without a value");
+        assert(decls[4us].kind == VersionKind::INTEGER && decls[4us].value == "0",
+               "an integer value should be kept as its decimal text");
+    } else assert(false, "expected an \"editor\" target");
+}
+
+__test version_table_negative_integer {
+    let lst = copy TargetList(json #{"editor" : {"version" : {"LEVEL" : -12}}});
+    if let Ok(t) = lst[]["editor"] {
+        assert(t.version == copy ["LEVEL=-12"], "unexpected compiler versions: ");
+    } else assert(false, "expected an \"editor\" target");
+}
+
+__test version_table_name_not_an_identifier_rejected {
+    let mut msg = "";
+    {
+        copy TargetList(json #{"cli" : {"version" : {"WITH-CLI" : true}}});
+    } catch {
+        a: &AssertError => { msg = a.msg; }
+    }
+
+    assert(msg == "'[targets.cli]', 'version', 'WITH-CLI' is not an identifier, a version is made of letters, "
+           ~ "digits and '_', and does not start with a digit",
+           "unexpected error: " ~ msg);
+}
+
+__test version_table_same_name_in_other_case_rejected {
+    // The compiler upper cases the name of a version: "Level" and "LEVEL" are one version, the
+    // value it would get depending on which is given last
+    let mut msg = "";
+    {
+        copy TargetList(json #{"cli" : {"version" : {"Level" : 1, "LEVEL" : 2}}});
+    } catch {
+        a: &AssertError => { msg = a.msg; }
+    }
+
+    assert(msg == "'[targets.cli]', 'version', 'LEVEL' and 'Level' are the same version, the compiler does not "
+           ~ "tell apart the case of a version",
+           "unexpected error: " ~ msg);
+}
+
+__test version_table_unsupported_value_rejected {
+    // A float would not be passed as it is written, an array or a table has no text at all
+    for v in [copy Float(1.5), copy Array(copy [copy Str("a")]), copy Dict()] {
+        let mut msg = "";
+        {
+            copy TargetList(json #{"cli" : {"version" : {"LEVEL" : v}}});
+        } catch {
+            a: &AssertError => { msg = a.msg; }
+        }
+
+        assert(msg == "'[targets.cli]', 'version', 'LEVEL' must be a string, an integer, or a boolean(true sets the "
+               ~ "version without a value, false leaves it unset), for example: LEVEL = \"1.89.0\"",
+               "unexpected error: " ~ msg);
+    }
+}
+
+__test version_table_survives_round_trip {
+    // A table is written back as a table, each value of the type it was declared with, the unset
+    // versions included, so that a "gyllir bump" leaves it as it is
+    let lst = copy TargetList(json #{
+        "editor" : {"version" : {"LEVEL" : 2, "API" : "1.89.0", "WITH_CLI" : true, "NO_COLOR" : false}}
+    });
+
+    let serialized = lst.serialize();
+    if let Ok(editor) = serialized["editor"]? {
+        if let Ok(v: &Dict) = editor["version"]? {
+            assert(v[].len == 4us, "every declared version should be written back");
+            if let Ok(Int(value-> i)) = v["LEVEL"]? {
+                assert(i == 2i64, "unexpected serialized integer");
+            } else assert(false, "an integer version should be written back as an integer");
+
+            if let Ok(Str(value-> api)) = v["API"]? {
+                assert(api == "1.89.0", "unexpected serialized string");
+            } else assert(false, "a string version should be written back as a string");
+
+            if let Ok(Bool(value-> b)) = v["WITH_CLI"]? {
+                assert(b, "a version without a value should be written back true");
+            } else assert(false, "a version without a value should be written back as a boolean");
+
+            if let Ok(Bool(value-> b)) = v["NO_COLOR"]? {
+                assert(!b, "an unset version should be written back false");
+            } else assert(false, "an unset version should be written back as a boolean");
+        } else assert(false, "a version table should be written back as a table");
+    } else assert(false, "expected a serialized \"editor\" target");
+
+    let back = copy TargetList(serialized);
+    if let Ok(t) = back[]["editor"] {
+        assert(t.version == copy ["API=1.89.0", "LEVEL=2", "WITH_CLI"], "unexpected versions after the round trip");
+    } else assert(false, "expected an \"editor\" target after the round trip");
+}
+
+__test empty_version_table_survives_round_trip {
+    // An empty table is still the declared shape of the entry
+    let lst = copy TargetList(json #{"editor" : {"version" : {}}});
+    if let Ok(editor) = lst.serialize()["editor"]? {
+        if let Ok(v: &Dict) = editor["version"]? {
+            assert(v[].len == 0us, "an empty version table should be written back empty");
+        } else assert(false, "an empty version table should be written back as a table");
+    } else assert(false, "expected a serialized \"editor\" target");
 }
 
 __test non_dict_target_list_rejected {

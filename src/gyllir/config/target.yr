@@ -3,6 +3,7 @@ in target;
 use gyllir::config::type;
 
 use std::{char, config, fs, stream};
+use std::algorithm::sorting;
 
 /**
  * The source directory of a target that does not declare one
@@ -19,6 +20,103 @@ pub def __DEFAULT_TEST_DIR__ = "test";
  * declares one: the package directory itself
  * */
 pub def __DEFAULT_OUTPUT_DIR__ = ".";
+
+/**
+ * How an entry of the 'version' of a target is declared
+ * */
+pub enum VersionKind
+| FLAG    = 0u8 // set without a value: an entry of the array form, or 'NAME = true'
+| STRING  = 1u8 // set to a string, 'NAME = "1.89.0"'
+| INTEGER = 2u8 // set to an integer, 'NAME = 2', passed to the compiler as its decimal text
+| OFF     = 3u8;// 'NAME = false', declared but not set, so an override can turn a version off
+
+/**
+ * A version a target is compiled with, an entry of its 'version' array or table.
+ *
+ * A version is passed to the compiler as '-fversion=NAME', which '__pragma!has_version(NAME)' tells
+ * is set, or '-fversion=NAME=VALUE', whose value '__pragma!version_value(NAME)' also reads.
+ * */
+pub record VersionDecl {
+
+    // The identifier of the version, as written
+    let _name: [c8];
+
+    // How the version is declared
+    let _kind: VersionKind;
+
+    // The value of the version, the decimal text of '_integer' for an INTEGER one ("" when it has
+    // none)
+    let _value: [c8];
+
+    // The value of an INTEGER version
+    let _integer: i64;
+
+    /**
+     * @params:
+     *    - name: the identifier of the version
+     *    - kind: how it is declared
+     *    - value: its value, for a STRING one
+     *    - integer: its value, for an INTEGER one
+     * */
+    pub self (name: [c8], kind: VersionKind = VersionKind::FLAG, value: [c8] = "", integer: i64 = 0i64)
+        with _name = name
+        , _kind = kind
+        , _value = versionText(kind, value, integer)
+        , _integer = integer
+    {}
+
+    @field
+    pub fn name(self)-> [c8] {
+        self._name
+    }
+
+    @field
+    pub fn kind(self)-> VersionKind {
+        self._kind
+    }
+
+    @field
+    pub fn value(self)-> [c8] {
+        self._value
+    }
+
+    /**
+     * @returns: true iif the version is passed to the compiler, it is not declared 'false'
+     * */
+    pub fn isSet(self)-> bool {
+        self._kind != VersionKind::OFF
+    }
+
+    /**
+     * @returns: true iif the version is given a value
+     * */
+    pub fn hasValue(self)-> bool {
+        self._kind == VersionKind::STRING || self._kind == VersionKind::INTEGER
+    }
+
+    /**
+     * @returns: what '-fversion=' is given for the version, 'NAME' or 'NAME=VALUE'
+     * */
+    pub fn option(self)-> [c8] {
+        if (self.hasValue()) { return self._name ~ "=" ~ self._value; }
+
+        self._name
+    }
+
+    /**
+     * @returns: the version as it is written in the table form of 'version'
+     * */
+    pub fn serialize(self)-> &Config {
+        match self._kind {
+            VersionKind::STRING  => { copy Str(self._value) }
+            VersionKind::INTEGER => { copy Int(self._integer) }
+            VersionKind::OFF     => { copy Bool(false) }
+            _                    => { copy Bool(true) }
+        }
+    }
+
+    impl Streamable;
+}
 
 /**
  * A build target, declared by a '[targets.<name>]' table of a gyllir.toml.
@@ -69,9 +167,14 @@ pub record Target {
     // The C libraries linked into the target
     let _libraries: [[c8]];
 
-    // The version identifiers the target is compiled with, each passed as '-fversion=<ident>' so
-    // the 'cte if __pragma!has_version(<ident>)' blocks of its sources can be gated per target
-    let _version: [[c8]];
+    // The versions the target is compiled with, each set one passed as '-fversion=<ident>' or
+    // '-fversion=<ident>=<value>' so the 'cte if __pragma!has_version(<ident>)' blocks of its
+    // sources can be gated per target, and '__pragma!version_value(<ident>)' read per target
+    let _version: [VersionDecl];
+
+    // True iif 'version' is declared as a table, giving the versions values, rather than an array
+    // of identifiers
+    let _versionTable: bool;
 
     // The names of the package dependencies linked by the target
     // ([] selects every dependency declared by the package)
@@ -118,7 +221,8 @@ pub record Target {
      *    - outputDir: the directory the artifacts are written to
      *    - flags: the raw options passed to the compiler
      *    - libraries: the C libraries to link
-     *    - version: the version identifiers the target is compiled with
+     *    - version: the versions the target is compiled with
+     *    - versionTable: true iif 'version' is declared as a table
      *    - dependencies: the names of the package dependencies to link
      *    - targets: the names of the targets of the same package to link
      *    - cSources: the C source files to archive
@@ -139,7 +243,8 @@ pub record Target {
               outputDir: [c8] = "",
               flags: [[c8]] = [],
               libraries: [[c8]] = [],
-              version: [[c8]] = [],
+              version: [VersionDecl] = [],
+              versionTable: bool = false,
               dependencies: [[c8]] = [],
               targets: [[c8]] = [],
               cSources: [[c8]] = [],
@@ -160,6 +265,7 @@ pub record Target {
         , _flags = flags
         , _libraries = libraries
         , _version = version
+        , _versionTable = versionTable
         , _dependencies = dependencies
         , _targets = targets
         , _cSources = cSources
@@ -241,9 +347,27 @@ pub record Target {
         self._libraries
     }
 
+    /**
+     * @returns: what '-fversion=' is given for each version the target is compiled with, 'NAME' or
+     *    'NAME=VALUE', the ones declared 'false' left out
+     * */
     @field
     pub fn version(self)-> [[c8]] {
+        copy [v.option() for v in self._version if v.isSet()]
+    }
+
+    /**
+     * @returns: the versions the target declares, as they are declared(the ones declared 'false'
+     *    included)
+     * */
+    @field
+    pub fn versionDecls(self)-> [VersionDecl] {
         self._version
+    }
+
+    @field
+    pub fn versionTable(self)-> bool {
+        self._versionTable
     }
 
     @field
@@ -378,6 +502,7 @@ pub record Target {
                flags-> self._flags,
                libraries-> self._libraries,
                version-> self._version,
+               versionTable-> self._versionTable,
                dependencies-> self._dependencies,
                targets-> self._targets,
                cSources-> self._cSources,
@@ -526,8 +651,15 @@ pub class TargetList {
                     trg["libraries"] = copy Array(copy [copy Str(i) for i in t.libraries]);
                 }
 
-                if (t.version.len != 0us) {
-                    trg["version"] = copy Array(copy [copy Str(i) for i in t.version]);
+                if (t.versionTable) {
+                    let dmut versions = copy Dict();
+                    for v in t.versionDecls {
+                        versions[v.name] = v.serialize();
+                    }
+
+                    trg["version"] = versions;
+                } else if (t.versionDecls.len != 0us) {
+                    trg["version"] = copy Array(copy [copy Str(v.name) for v in t.versionDecls]);
                 }
 
                 if (t.dependencies.len != 0us) {
@@ -638,6 +770,7 @@ pub class TargetList {
 
         let hostProvided = readHostProvided(cfg, ctx, type);
         let exports      = readExports(cfg, ctx, type);
+        let versionTable = if let Ok(_: &Dict) = cfg["version"]? { true } else { false };
 
         Target(name, type,
                description-> self.readString(cfg, "description", ctx),
@@ -651,6 +784,7 @@ pub class TargetList {
                flags-> self.readStringArray(cfg, "flags", ctx),
                libraries-> self.readStringArray(cfg, "libraries", ctx),
                version-> self.readVersions(cfg, ctx),
+               versionTable-> versionTable,
                dependencies-> self.readStringArray(cfg, "dependencies", ctx),
                targets-> self.readStringArray(cfg, "targets", ctx),
                cSources-> self.readStringArray(cfg, "c-sources", ctx),
@@ -700,24 +834,59 @@ pub class TargetList {
     }
 
     /**
-     * Read the 'version' entry of a target table, the version identifiers it is compiled with
+     * Read the 'version' entry of a target table, the versions it is compiled with: either an array
+     * of identifiers, each set without a value, or a table giving each identifier its value(a
+     * string, an integer, true to set it without a value, false to leave it unset)
      * @params:
      *    - cfg: the content of the target table
      *    - ctx: the prefix naming the target, for error reporting
+     * @returns: the declared versions, in the order of the array, or sorted by name for a table
      * @throws:
-     *    - AssertError: an entry is not an identifier. The compiler would take it, but no
-     *      '__pragma!has_version' block can ever name it, so it would be ignored in silence
+     *    - AssertError: an entry is not an identifier(the compiler would take it, but no
+     *      '__pragma!has_version' block can ever name it, so it would be ignored in silence), two
+     *      entries of the table name the same version(the compiler upper cases the names, the last
+     *      one given would win), or a value of the table is neither a string, an integer nor a
+     *      boolean
      * */
-    prv fn readVersions(self, cfg: &Config, ctx: [c8])-> [[c8]]
+    prv fn readVersions(self, cfg: &Config, ctx: [c8])-> [VersionDecl]
         throws AssertError
     {
-        let res = self.readStringArray(cfg, "version", ctx);
-        for v in res if !isIdentifier(v) {
-            throw copy AssertError(ctx ~ "'version', '" ~ v ~ "' is not an identifier, a version is made of letters, "
-                                   ~ "digits and '_', and does not start with a digit");
+        if let Ok(d: &Dict) = cfg["version"]? {
+            let mut res: [VersionDecl] = [];
+            let dmut seen: [[c8] => [c8]] = copy [];
+            for name in sortedStrings(copy [k for k, _ in d[]]) {
+                checkVersionName(name, ctx);
+
+                let upper = copy [std::char::toUpper(c) for c in name];
+                if let Ok(other) = seen[upper] {
+                    throw copy AssertError(ctx ~ "'version', '" ~ other ~ "' and '" ~ name ~ "' are the same version, "
+                                           ~ "the compiler does not tell apart the case of a version");
+                }
+
+                seen[upper] = copy name;
+                if let Ok(value) = d[][name] {
+                    res ~= [readVersionValue(name, value, ctx)];
+                }
+            }
+
+            return res;
+        } else if let Ok(a: &Array) = cfg["version"]? {
+            let mut res: [VersionDecl] = [];
+            for i in a[] {
+                if let Str(value-> v) = i {
+                    checkVersionName(v, ctx);
+                    res ~= [VersionDecl(v)];
+                } else {
+                    throw copy AssertError(ctx ~ __VERSION_SHAPE__);
+                }
+            }
+
+            return res;
+        } else if let Ok(_) = cfg["version"]? {
+            throw copy AssertError(ctx ~ __VERSION_SHAPE__);
         }
 
-        res
+        []
     }
 
     /**
@@ -747,6 +916,100 @@ pub class TargetList {
 
         []
     }
+}
+
+/**
+ * The error of a 'version' entry that is neither an array of strings nor a table, after the
+ * prefix naming the target
+ * */
+prv def __VERSION_SHAPE__ = "'version' must be an array of version identifiers, or a table giving them values, "
+    ~ "for example: version = [\"WITH_CLI\"] or version = { WITH_CLI = true, LEVEL = 2, API = \"1.89.0\" }";
+
+/**
+ * @params:
+ *    - name: an entry of the 'version' of a target
+ *    - ctx: the prefix naming the target, for error reporting
+ * @throws:
+ *    - AssertError: the entry is not an identifier, no '__pragma!has_version' block could name it
+ * */
+prv fn checkVersionName(name: [c8], ctx: [c8])
+    throws AssertError
+{
+    if (isIdentifier(name)) { return; }
+
+    let mut eq = false;
+    for c in name if c == '=' {
+        eq = true;
+    }
+
+    let hint = if (eq) {
+        ", a value is given in the table form, for example: version = { LEVEL = 2 }"
+    } else { "" };
+
+    throw copy AssertError(ctx ~ "'version', '" ~ name ~ "' is not an identifier, a version is made of letters, "
+                           ~ "digits and '_', and does not start with a digit" ~ hint);
+}
+
+/**
+ * @params:
+ *    - name: the identifier of an entry of the 'version' table of a target
+ *    - value: its value
+ *    - ctx: the prefix naming the target, for error reporting
+ * @returns: the version that entry declares
+ * @throws:
+ *    - AssertError: the value is neither a string, an integer nor a boolean. A float in particular
+ *      would not be passed as it is written
+ * */
+prv fn readVersionValue(name: [c8], value: &Config, ctx: [c8])-> VersionDecl
+    throws AssertError
+{
+    match value {
+        Str(value-> v)  => { return VersionDecl(name, kind-> VersionKind::STRING, value-> v); }
+        Int(value-> i)  => { return VersionDecl(name, kind-> VersionKind::INTEGER, integer-> i); }
+        Bool(value-> b) => {
+            return VersionDecl(name, kind-> if (b) { VersionKind::FLAG } else { VersionKind::OFF });
+        }
+    }
+
+    throw copy AssertError(ctx ~ "'version', '" ~ name ~ "' must be a string, an integer, or a boolean(true sets "
+                           ~ "the version without a value, false leaves it unset), for example: " ~ name
+                           ~ " = \"1.89.0\"");
+}
+
+/**
+ * @returns: 'strs', in alphabetical order
+ * */
+prv fn sortedStrings(strs: [[c8]])-> [[c8]] {
+    let mut res: [mut [c8]] = copy strs;
+    sorting::sort(alias res, |x, y| {
+        let mut i     = 0us;
+        let mut lower = x.len < y.len;
+        while i < x.len && i < y.len {
+            if (x[i] != y[i]) {
+                lower = x[i] < y[i];
+                break;
+            }
+
+            i += 1us;
+        }
+
+        lower
+    });
+
+    res
+}
+
+/**
+ * @returns: the value of a version, 'value' for a STRING one, the decimal text of 'integer' for an
+ *    INTEGER one, "" for a version without a value
+ * */
+prv fn versionText(kind: VersionKind, value: [c8], integer: i64)-> [c8] {
+    if (kind == VersionKind::STRING) { return value; }
+    if (kind != VersionKind::INTEGER) { return ""; }
+
+    let dmut s = copy StringStream();
+    s:.write(integer);
+    s[]
 }
 
 /**
