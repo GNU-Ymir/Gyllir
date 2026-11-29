@@ -116,7 +116,8 @@ calls `run()`; every sub-command is dispatched and implemented from there.
   - `url.yr` — `Url`/`UrlType`: `local:<path>` or `git:<remote>`, used for both dependency
     sources and the `registry`.
   - `version.yr` / `version/filter.yr` — `Version` (major.minor.patch or named) and
-    `VersionFilter` (`>`, `>=`, `<`, `<=`, `=` comparators used to pick a dependency's version).
+    `VersionFilter` (`>`, `>=`, `<`, `<=`, `=`, `!=` comparators, ANDed, used to pick a dependency's
+    version; `=`/`!=` also apply to a named version, the orderings only to a numbered one).
   - `command.yr` — `Command`/`CustomCommandList`: user-declared pre/post build commands. A
     command's `cmd` is one command line or an array of them (`cmds`, run in order, the build
     stopping at the first that fails); `isList` keeps a single line written back as a string.

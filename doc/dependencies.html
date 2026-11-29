@@ -65,8 +65,9 @@ url = "local:/home/jane/ymir/midgard"</code></pre>
 <table>
     <tr><th>Filter</th><th>Selects</th></tr>
     <tr><td><code>"*"</code></td><td>Any version — the highest one available.</td></tr>
-    <tr><td><code>"1.2.0"</code></td><td>Exactly that version.</td></tr>
+    <tr><td><code>"1.2.0"</code></td><td>Exactly that version. <code>"=1.2.0"</code> is the same filter.</td></tr>
     <tr><td><code>"&gt;=1.2.0"</code></td><td>The highest version at least <code>1.2.0</code>. <code>&gt;</code>, <code>&lt;</code> and <code>&lt;=</code> work the same way.</td></tr>
+    <tr><td><code>"!=1.2.3"</code></td><td>Any version but <code>1.2.3</code> — the highest one available.</td></tr>
     <tr><td><code>["&gt;=1.2.0", "&lt;2.0.0"]</code></td><td>An array is a conjunction: every filter must pass.</td></tr>
     <tr><td><code>"master"</code></td><td>A name — a branch or a non-numbered tag — matched literally.</td></tr>
 </table>
@@ -74,8 +75,17 @@ url = "local:/home/jane/ymir/midgard"</code></pre>
 
 <p>Versions come from the git tags of the dependency, and a tag may be written either
 <code>1.2.0</code> or <code>v1.2.0</code>. Among the tags that pass the filter, the highest one
-wins. Comparators only make sense against a numbered version: <code>"&gt;=master"</code> is
-rejected when the manifest is read.</p>
+wins. An ordering only makes sense against a numbered version: <code>"&gt;=master"</code> is
+rejected when the manifest is read, while <code>"=master"</code> and <code>"!=master"</code> are
+not. A space may follow the comparator, <code>"&gt;= 1.2.0"</code> reads as <code>"&gt;=1.2.0"</code>.</p>
+
+<p>A <code>!=</code> leaves a hole in a range, for a known-bad release whose fix is a backport
+rather than the next minor. With <code>1.2.3</code> vulnerable, <code>1.2.4</code> its fix and
+<code>1.3.0</code> not wanted yet:</p>
+
+<pre><code>[dependencies.somelib]
+version = ["&gt;= 1.2.0", "!= 1.2.3", "&lt; 1.3.0"]
+url = "git:https://github.com/example/somelib"</code></pre>
 
 <p>When no version matches, the error lists the versions the dependency actually offers, so you can
 see whether the filter or the remote is at fault.</p>
