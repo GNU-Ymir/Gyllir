@@ -241,6 +241,37 @@ pub fn testRunnerArguments(cfg: &Config)-> [[c8]] {
 }
 
 /**
+ * @params:
+ *    - cfg: the configuration of the 'test' sub command
+ * @returns: true iif the test runner is asked a report the coverage instrumentation of gyc feeds:
+ *    the coverage('--coverage', or '--missing' which implies it) or the call tree('--call-tree').
+ *    The unittest executable is instrumented only then(see 'RepoBuilder::withCoverage')
+ * */
+pub fn instrumentationRequested(cfg: &Config)-> bool {
+    for name in ["coverage", "missing", "call-tree"] {
+        if let Ok(Bool(value-> _ = true)) = cfg[name]? {
+            return true;
+        }
+    }
+
+    false
+}
+
+/**
+ * @params:
+ *    - cfg: the configuration of the 'test' sub command
+ * @returns: true iif the command line asks a '--release' run a report of the coverage
+ *    instrumentation(see 'instrumentationRequested'), which a release build is compiled without
+ * */
+pub fn releaseCoverageRequested(cfg: &Config)-> bool {
+    if let Ok(Bool(value-> _ = true)) = cfg["release"]? {
+        return instrumentationRequested(cfg);
+    }
+
+    false
+}
+
+/**
  * The option name of the directory the artifacts are written to, see 'splitRunOutputDir'
  * */
 pub def __OUTPUT_DIR_OPTION__ = "--output-dir";
@@ -709,6 +740,13 @@ pub class GyllirArgumentParser {
                     utils::log::error("Error", "'--dry' does not run the tests, it takes none of the options passed to them");
                     etc::c::process::_yrt_exit(-1);
                 }
+            }
+
+            if (releaseCoverageRequested(res)) {
+                std::io::eprintln(parser.getUsage(usage-> "gyllir test [target] [-- runner arguments]"));
+                utils::log::error("Error", "'--release' compiles the tests without the coverage instrumentation, "
+                                  ~ "'--coverage', '--missing' and '--call-tree' need a debug build");
+                etc::c::process::_yrt_exit(-1);
             }
 
             res

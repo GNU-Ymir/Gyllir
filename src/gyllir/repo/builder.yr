@@ -222,11 +222,11 @@ pub record RepoBuilder {
     prv fn buildUnitTest(self, dmut context: &GyllirManager, srcPath: Path, includes: [Path], changedSources: [Path])
         throws AssertError
     {
-        self.invalidateStaleCache(self.targetCacheDir(defaults::__CACHE_TEST_DIR__));
+        self.invalidateStaleCache(self.testCacheDir());
         let (unitSources, unitChanged) = self.listUnittestChangedFiles(changedSources);
 
         // create the output directory if not exist
-        let cacheDir = self.targetCacheDir(defaults::__CACHE_TEST_DIR__);
+        let cacheDir = self.testCacheDir();
         self.createCacheDirs(cacheDir);
 
         let objFile = cacheDir.push(self._target.outputName()).addExtension(defaults::__LIBRARY_EXTENSION__);
@@ -534,9 +534,7 @@ pub record RepoBuilder {
      * */
     pub fn createCompileOptions(self, srcPath: Path, cacheDir: Path, depPaths: [Path])-> [[c8]] {
         let mut options: [[c8]] = copy [srcPath.toStr(), "-fPIC", "-c", "-fdump-deps", cacheDir.toStr()];
-        if (self._forUnitTest) {
-            options ~= ["-funittest"];
-        }
+        options ~= self.unittestOptions();
 
         if (self._verbose) {
             options ~= ["-fv"];
@@ -580,6 +578,28 @@ pub record RepoBuilder {
         options ~= self.versionOptions();
 
         options ~ self._target.flags
+    }
+
+    /**
+     * @returns: the options compiling the tests in, for a unittest build: '-funittest', and
+     *    '-fno-coverage' unless the run reports the coverage(gyc instruments the code of a unittest
+     *    build for coverage by default, see 'withCoverage')
+     * */
+    pub fn unittestOptions(self)-> [[c8]] {
+        if (!self._forUnitTest) { return []; }
+        if (self.withCoverage()) { return copy ["-funittest"]; }
+        copy ["-funittest", "-fno-coverage"]
+    }
+
+    /**
+     * @returns: true iif the build is a unittest one whose code is instrumented for coverage: a
+     *    debug one whose run reports it('-cov', '-m' or '-ct', see 'args::instrumentationRequested').
+     *    A release run refuses those options, its tests are compiled to run fast
+     * */
+    pub fn withCoverage(self)-> bool {
+        if (!self._forUnitTest) { return false; }
+        if let Ok(Bool(value-> _ = true)) = self._args["release"]? { return false; }
+        gyllir::args::instrumentationRequested(self._args)
     }
 
     /**
@@ -768,9 +788,7 @@ pub record RepoBuilder {
         let mut options = copy [yilDir.push(f).toStr() for f in yilFiles];
 
         options ~= ["-fPIC", "-c", "-o", dstFile.toStr()];
-        if (self._forUnitTest) {
-            options ~= ["-funittest"];
-        }
+        options ~= self.unittestOptions();
 
         if (self._verbose) {
             options ~= ["-fv"];
@@ -888,14 +906,17 @@ pub record RepoBuilder {
      *    the stamp of the caches written before the identifiers were recorded)
      * */
     pub fn cacheStamp(self)-> [c8] {
-        if (self._target.version.len == 0us) { return self._toolchain; }
+        let mut res = self._toolchain;
+        if (self._target.version.len != 0us) {
+            res = res ~ "version =";
+            for v in self._target.version {
+                res = res ~ " " ~ v;
+            }
 
-        let mut res = self._toolchain ~ "version =";
-        for v in self._target.version {
-            res = res ~ " " ~ v;
+            res = res ~ "\n";
         }
 
-        res ~ "\n"
+        res
     }
 
     /*!
@@ -917,7 +938,7 @@ pub record RepoBuilder {
         let output     = self._target.outputName();
         let createdTmp = (cacheDir.push(output).addExtension(defaults::__LIBRARY_EXTENSION__)).toStr();
         let createdUnittests = (self
-            .targetCacheDir(defaults::__CACHE_TEST_DIR__)
+            .testCacheDir()
             .push(output)
             .addExtension(defaults::__LIBRARY_EXTENSION__)).toStr();
 
@@ -1092,7 +1113,7 @@ pub record RepoBuilder {
      * */
     prv fn listUnittestChangedFiles(self, changedSources: [Path])-> ([Path], [Path]) {
         let rootDir  = self._cwd.push(self._target.testDir);
-        let cacheDir = self.targetCacheDir(defaults::__CACHE_TEST_DIR__);
+        let cacheDir = self.testCacheDir();
         let sources  = self.listFilesInDir(rootDir, rootDir, extension-> defaults::__YMIR_EXTENSION__);
         let results  = self.lookupDependencies(rootDir, cacheDir, sources, true, changedSources);
 
@@ -1395,7 +1416,8 @@ pub record RepoBuilder {
     }
 
     /**
-     * Define the output directory of the build
+     * Define the output directory of the build: a unittest build instrumented for coverage has a
+     * cache of its own, so that running the tests with and without '-cov' rebuilds nothing
      * */
     prv fn defineOutputDirectory(self)-> Path {
         if let Ok(Bool(value-> _ = true)) = self._args["release"]? {
@@ -1405,11 +1427,27 @@ pub record RepoBuilder {
                 self.targetCacheDir(defaults::__CACHE_RELEASE_DIR__)
             }
         } else {
-            if self._forUnitTest {
+            if self.withCoverage() {
+                self.targetCacheDir(defaults::__CACHE_UNIT_COVERAGE_DIR__)
+            } else if self._forUnitTest {
                 self.targetCacheDir(defaults::__CACHE_UNIT_DEBUG_DIR__)
             } else {
                 self.targetCacheDir(defaults::__CACHE_DEBUG_DIR__)
             }
+        }
+    }
+
+    /**
+     * @returns: the build cache of the test sources of the target, one per kind of unittest build
+     *    like the cache of its sources(see 'defineOutputDirectory')
+     * */
+    pub fn testCacheDir(self)-> Path {
+        if let Ok(Bool(value-> _ = true)) = self._args["release"]? {
+            self.targetCacheDir(defaults::__CACHE_TEST_RELEASE_DIR__)
+        } else if self.withCoverage() {
+            self.targetCacheDir(defaults::__CACHE_TEST_COVERAGE_DIR__)
+        } else {
+            self.targetCacheDir(defaults::__CACHE_TEST_DEBUG_DIR__)
         }
     }
 
