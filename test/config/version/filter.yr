@@ -29,7 +29,7 @@ __test explicit_equality_on_a_name {
 
 __test serialized_filter_reads_back_as_itself {
     // Every filter reads back from its serialization as the filter it was serialized from
-    for f in copy ["1.2.3", "master", ">1.0.0", ">=1.0.0", "<1.0.0", "<=1.0.0", "*"] {
+    for f in copy ["1.2.3", "master", ">1.0.0", ">=1.0.0", "<1.0.0", "<=1.0.0", "!=1.0.0", "!=master", "*"] {
         let vf = VersionFilter(copy [f]);
         let back = VersionFilter(copy [to!{[c8]} (vf.serialize())]);
 
@@ -42,6 +42,61 @@ __test serialized_filter_reads_back_as_itself {
 
     let back = VersionFilter(copy [to!{[c8]} (VersionFilter(copy ["master"]).serialize())]);
     assert(back.pass(Version("master")), "a serialized name should still select that name");
+}
+
+__test not_equal_filters {
+    // A '!=' excludes a single version, with or without a space after the comparator
+    for f in copy ["!=1.2.3", "!= 1.2.3"] {
+        let vf = VersionFilter(copy [f]);
+        assert(!vf.pass(Version(1u32, 2u32, 3u32)), "1.2.3 should not pass the filter " ~ f);
+        assert(vf.pass(Version(1u32, 2u32, 4u32)), "1.2.4 should pass the filter " ~ f);
+        assert(vf.pass(Version(1u32, 2u32, 2u32)), "1.2.2 should pass the filter " ~ f);
+        assert(vf.pass(Version("master")), "a name should pass the filter " ~ f);
+    }
+}
+
+__test not_equal_combines_with_bounds {
+    // Combined with bounds, a '!=' leaves a hole in the range: the known-bad 1.2.3 is skipped,
+    // while its backported fix 1.2.4 is still accepted
+    let vf = VersionFilter(copy [">= 1.2.0", "!= 1.2.3", "< 1.3.0"]);
+    assert(vf.pass(Version(1u32, 2u32, 0u32)), "1.2.0 should pass");
+    assert(!vf.pass(Version(1u32, 2u32, 3u32)), "1.2.3 is excluded");
+    assert(vf.pass(Version(1u32, 2u32, 4u32)), "1.2.4 should pass");
+    assert(!vf.pass(Version(1u32, 3u32, 0u32)), "1.3.0 fails the upper bound");
+    assert(!vf.pass(Version(1u32, 1u32, 9u32)), "1.1.9 fails the lower bound");
+}
+
+__test not_equal_on_a_name {
+    // Like an equality, an inequality applies to a name
+    let vf = VersionFilter(copy ["!=master"]);
+    assert(!vf.pass(Version("master")), "master should not pass an inequality filter on master");
+    assert(vf.pass(Version("dev")), "dev should pass an inequality filter on master");
+    assert(vf.pass(Version(1u32, 0u32, 0u32)), "a numbered version should pass an inequality filter on master");
+}
+
+__test not_equal_any_version_rejected {
+    // A "!=*" would exclude every version, it is rejected rather than read as accepting them all
+    let mut msg = "";
+    {
+        VersionFilter(copy ["!=*"]);
+    } catch {
+        a: &AssertError => { msg = a.msg; }
+    }
+
+    assert(msg == "'version' is invalid: \"!=*\" excludes \"*\", which stands for every version, leaving none to "
+                  ~ "choose from",
+           "unexpected error: " ~ msg);
+}
+
+__test not_equal_deserialized_from_array {
+    // The '!=' of the manifest's array form, as in version = [">= 1.2.0", "!= 1.2.3"]
+    let dmut arr = copy Array();
+    arr:.push(copy Str(">= 1.2.0"));
+    arr:.push(copy Str("!= 1.2.3"));
+
+    let vf = VersionFilter(arr);
+    assert(!vf.pass(Version(1u32, 2u32, 3u32)), "expected the deserialized filters to reject 1.2.3");
+    assert(vf.pass(Version(1u32, 2u32, 4u32)), "expected the deserialized filters to accept 1.2.4");
 }
 
 __test comparator_filters_and_combining_several {
@@ -94,7 +149,7 @@ __test filter_not_comparator_plus_version_rejected {
 
     assert(msg
            == "'version' is invalid: \"><1.0.0\" is not a version filter, expecting a version like \"1.0.0\", "
-              ~ "a name like \"master\", or \"*\" for any of them, optionally prefixed by '>', '>=', '<', '<=' or '='",
+              ~ "a name like \"master\", or \"*\" for any of them, optionally prefixed by '>', '>=', '<', '<=', '=' or '!='",
            "unexpected error: " ~ msg);
 }
 
@@ -189,6 +244,38 @@ __test select_order_of_candidates_does_not_matter {
     assert(selected == Version(3u32, 0u32, 0u32), "unexpected selected version");
 }
 
+__test select_skips_the_excluded_version {
+    // select() never picks an excluded version, even the highest one: the next highest passing one wins
+    let vf = VersionFilter(copy [">= 1.2.0", "!= 1.2.3"]);
+    let candidates = copy [(Version(1u32, 1u32, 0u32), "too-old"),
+                           (Version(1u32, 2u32, 2u32), "good"),
+                           (Version(1u32, 2u32, 3u32), "vulnerable")];
+
+    let (selected, name) = vf.select(candidates);
+    assert(name == "good", "expected the excluded version to be skipped, got " ~ name);
+    assert(selected == Version(1u32, 2u32, 2u32), "unexpected selected version");
+
+    let withFix = copy [(Version(1u32, 2u32, 3u32), "vulnerable"), (Version(1u32, 2u32, 4u32), "fix")];
+    let (_, fixName) = vf.select(withFix);
+    assert(fixName == "fix", "expected the version after the excluded one to be selected, got " ~ fixName);
+}
+
+__test select_rejects_when_only_the_excluded_version_is_offered {
+    // A dependency offering only the excluded version has nothing to select, and says what it offered
+    let vf = VersionFilter(copy [">= 1.2.0", "!= 1.2.3"]);
+    let candidates = copy [(Version(1u32, 2u32, 3u32), "vulnerable")];
+
+    let mut msg = "";
+    {
+        vf.select(candidates, name-> "foo");
+    } catch {
+        a: &AssertError => { msg = a.msg; }
+    }
+
+    assert(msg == "dependency 'foo' has no version matching [>=1.2.0, !=1.2.3], available versions are [1.2.3]",
+           "unexpected error: " ~ msg);
+}
+
 __test select_rejects_when_no_candidate_passes {
     // select() rejects when no candidate passes every filter, and lists what was offered: the
     // filter alone leaves the user guessing which versions the dependency actually publishes
@@ -270,7 +357,8 @@ __test serialize_keeps_comparator_in_front {
                    (">=1.0.0", ">=1.0.0"),
                    ("<1.0.0", "<1.0.0"),
                    ("<=1.0.0", "<=1.0.0"),
-                   ("1.0.0", "=1.0.0")] {
+                   ("1.0.0", "=1.0.0"),
+                   ("!=1.0.0", "!=1.0.0")] {
         let serialized = to!{[c8]} (VersionFilter(copy [c.0]).serialize());
         assert(serialized == c.1, "unexpected serialization of the filter " ~ c.0 ~ " : " ~ serialized);
     }
@@ -295,7 +383,7 @@ __test several_filters_serialize_as_array {
 __test every_comparator_has_its_own_rendering {
     // Every comparator has a rendering of its own, and several filters are rendered as a list
     let dmut stream = copy StringStream();
-    stream:.write(VersionFilter(copy [">1.0.0", ">=1.1.0", "<2.0.0", "<=2.1.0", "3.0.0", "*"]));
+    stream:.write(VersionFilter(copy [">1.0.0", ">=1.1.0", "<2.0.0", "<=2.1.0", "3.0.0", "!=1.5.0", "*"]));
 
-    assert(stream[] == "[>1.0.0, >=1.1.0, <2.0.0, <=2.1.0, =3.0.0, *]", "unexpected rendering: " ~ stream[]);
+    assert(stream[] == "[>1.0.0, >=1.1.0, <2.0.0, <=2.1.0, =3.0.0, !=1.5.0, *]", "unexpected rendering: " ~ stream[]);
 }
