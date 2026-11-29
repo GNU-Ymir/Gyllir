@@ -9,16 +9,29 @@ use std::config;
 
 pub record SymbolLoader {
 
+    // The version of the format of the doc json, written under 'format' at its root: 1 when it is
+    // absent (gyc up to 1.14.3), whose code strings and comments are escaped once more on top of
+    // the json escaping, 2 from gyc 1.14.4 on, whose strings are written as they are in the source
+    let _format: i64;
+
     /**
      * Create an empty symbol loader
+     * @params:
+     *    - format: the version of the format of the doc json, until its root says otherwise
      * */
-    pub self () {}
+    pub self (format: i64 = 1)
+        with _format = format
+    {}
 
     /**
      * Load a configuration and return the symbol found in it
      * */
     pub fn load(self, config: &Config)-> &Symbol {
         if let d: &Dict = config && "kind" in d {
+            if let Ok(Int(value-> f)) = d["format"]? && f != self._format {
+                return SymbolLoader(format-> f).load(config);
+            }
+
             if let Ok(x) = d["kind"]? match x {
                 Str(value-> "module")   => { return self.loadModule(d); }
                 Str(value-> "function") => { return self.loadFunction(d); }
@@ -160,7 +173,7 @@ pub record SymbolLoader {
                 if let Ok(type: &Dict) = a["type"]? { var.type = self.loadType(type); }
                 if self.isTrue(a, "ref") { var.isRef = true; }
                 if self.isTrue(a, "lazy") { var.isLazy = true; }
-                if let Ok(Str(value-> default)) = a["value"]? { var.defaultValue = unescape(default); }
+                if let Ok(Str(value-> default)) = a["value"]? { var.defaultValue = self.text(default); }
 
                 if let Ok(Str(value-> m)) = a["mutability"]? {
                     var.isMut = (if (m == "mut") { true } else { false });
@@ -215,7 +228,7 @@ pub record SymbolLoader {
             for a in arr[] if let fi: &Dict = a {
                 let field = self.loadField(fi);
                 if let Ok(Str(value-> cond)) = a["condition"]? && cond != "" {
-                    result.condFields ~= [(field, unescape(cond))];
+                    result.condFields ~= [(field, self.text(cond))];
                 } else {
                     result.fields ~= [field];
                 }
@@ -226,7 +239,7 @@ pub record SymbolLoader {
             for c in arr[] if let d: &Dict = c {
                 let ctor = self.loadCtor(d);
                 if let Ok(Str(value-> cond)) = d["condition"]? && cond != "" {
-                    result.condCtors ~= [(ctor, unescape(cond))];
+                    result.condCtors ~= [(ctor, self.text(cond))];
                 } else {
                     result.ctors ~= [ctor];
                 }
@@ -237,7 +250,7 @@ pub record SymbolLoader {
             for c in arr[] if let d: &Dict = c {
                 let m = self.loadMethod(d);
                 if let Ok(Str(value-> cond)) = d["condition"]? && cond != "" {
-                    result.condMethods ~= [(m, unescape(cond))];
+                    result.condMethods ~= [(m, self.text(cond))];
                 } else {
                     result.methods ~= [m];
                 }
@@ -281,7 +294,7 @@ pub record SymbolLoader {
         if let Ok(type: &Dict) = fi["type"]? { var.type = self.loadType(type); }
         if self.isTrue(fi, "ref") { var.isRef = true; }
         if self.isTrue(fi, "lazy") { var.isLazy = true; }
-        if let Ok(Str(value-> default)) = fi["value"]? { var.defaultValue = unescape(default); }
+        if let Ok(Str(value-> default)) = fi["value"]? { var.defaultValue = self.text(default); }
 
         if let Ok(Str(value-> m)) = fi["mutability"]? {
             var.isMut = (if (m == "mut") { true } else { false });
@@ -297,19 +310,19 @@ pub record SymbolLoader {
     fn loadAssertion(self, a: &Dict)-> Assertion {
         let mut res = Assertion();
         if let Ok(Str(value-> test)) = a["test"]? {
-            res.test = unescape(test);
+            res.test = self.text(test);
         }
 
         if let Ok(Str(value-> msg)) = a["msg"]? {
-            res.msg = unescape(msg);
+            res.msg = self.text(msg);
         }
 
         if let Ok(Str(value-> doc)) = a["doc"]? {
-            res.doc = doc;
+            res.doc = self.text(doc);
         }
 
         if let Ok(Str(value-> condition)) = a["condition"]? {
-            res.condition = unescape(condition);
+            res.condition = self.text(condition);
         }
 
         res
@@ -324,7 +337,7 @@ pub record SymbolLoader {
         } else { EMPTY_ANY };
 
         let condition = if let Ok(Str(value-> cond)) = i["condition"]? {
-            unescape(cond)
+            self.text(cond)
         } else { "" };
 
         (type, condition)
@@ -349,7 +362,7 @@ pub record SymbolLoader {
             for a in arr[] if let d: &Dict = a {
                 let m = self.loadMethod(d);
                 if let Ok(Str(value-> cond)) = d["condition"]? && cond != "" {
-                    result.condMethods ~= [(m, unescape(cond))];
+                    result.condMethods ~= [(m, self.text(cond))];
                 } else {
                     result.methods ~= [m];
                 }
@@ -391,11 +404,11 @@ pub record SymbolLoader {
                 } else { "" };
 
                 let value = if let Ok(Str(value-> value)) = d["value"]? {
-                    unescape(value)
+                    self.text(value)
                 } else { "" };
 
                 let fdoc = if let Ok(Str(value-> fdoc)) = d["doc"]? {
-                    fdoc
+                    self.text(fdoc)
                 } else { "" };
 
                 result.fields ~= [(fname, value, fdoc)];
@@ -437,7 +450,7 @@ pub record SymbolLoader {
         }
 
         if let Ok(Str(value-> value)) = glb["value"]? {
-            result.value = unescape(value);
+            result.value = self.text(value);
         }
 
         result
@@ -460,7 +473,7 @@ pub record SymbolLoader {
 
         if let Ok(Str(value-> value)) = def_["value"]? {
             result.isValue = true;
-            result.value = unescape(value);
+            result.value = self.text(value);
         } else if let Ok(ty: &Dict) = def_["type"]? {
             result.isValue = false;
             result.type = self.loadType(ty);
@@ -513,12 +526,12 @@ pub record SymbolLoader {
         }
 
         if let Ok(Str(value-> rule)) = m["rule"]? {
-            result.rule = unescape(rule);
+            result.rule = self.text(rule);
         }
 
         if let Ok(arr: &Array) = m["skips"]? {
             for a in arr[] if let Str(value-> v) = a {
-                result.skips ~= [unescape(v)];
+                result.skips ~= [self.text(v)];
             }
         }
 
@@ -542,7 +555,7 @@ pub record SymbolLoader {
         result.params = self.loadTemplateParams(tmpl);
 
         if let Ok(Str(value-> test)) = tmpl["test"]? {
-            result.test = unescape(test);
+            result.test = self.text(test);
         }
 
         if let Ok(a: &Array) = tmpl["content"]? {
@@ -613,7 +626,7 @@ pub record SymbolLoader {
         } else { "" };
 
         let content = if let Ok(Str(value-> content)) = param["content"]? {
-            unescape(content)
+            self.text(content)
         } else { "" };
 
         copy TemplateOfVarParam(var, kind, content)
@@ -652,7 +665,7 @@ pub record SymbolLoader {
      * */
     fn loadTemplateAnyParam(self, param: &Dict)-> &TemplateAnyParam {
         let content = if let Ok(Str(value-> content)) = param["content"]? {
-            unescape(content)
+            self.text(content)
         } else { "" };
 
         copy TemplateAnyParam(content)
@@ -870,8 +883,15 @@ pub record SymbolLoader {
      */
 
     /**
-     * Load the standard information of a symbol
+     * @returns: a code string or a comment of the doc json as written in the source: unescaped
+     *    once more for a doc json of format 1, as it is for a later one
      * */
+    fn text(self, content: [c8])-> [c8] {
+        if (self._format >= 2) return content;
+
+        utf::unescape(content)
+    }
+
     /**
      * @returns: true iif the entry 'key' of 'cfg' is true (see 'isTrueValue')
      * */
@@ -889,6 +909,9 @@ pub record SymbolLoader {
         false
     }
 
+    /**
+     * Load the standard information of a symbol
+     * */
     fn loadStandard(self, cfg: &Config, defaultProtection: Protection = Protection::PRV)-> ([c8],
                                                                                             [c8],
                                                                                             Location,
@@ -911,7 +934,7 @@ pub record SymbolLoader {
             } else { 0 };
 
             let comm = if let Ok(Str(value-> c)) = doc["doc"]? {
-                c
+                self.text(c)
             } else { "" };
 
             let protect = if let Ok(Str(value-> prt)) = doc["protect"]? {

@@ -1,6 +1,6 @@
 in parser;
 
-use gyllir::doc::comment::{node, node::_, tokens, utf};
+use gyllir::doc::comment::{node, node::_, tokens};
 
 use std::stream;
 use std::syntax;
@@ -24,8 +24,13 @@ pub class CommentParser {
      * ====================================================================================================
      */
 
+    /**
+     * @params:
+     *    - content: the comment as written in the source (the loader already undid the extra
+     *      escaping of a doc json of format 1, see 'loader::SymbolLoader')
+     * */
     pub self (content: [c8])
-        with _lex = copy Lexer!{c8} (content-> unescape(content),
+        with _lex = copy Lexer!{c8} (content-> content,
                                      tokens-> copy CommentTokens::__members__,
                                      comments-> [],
                                      skips-> [])

@@ -391,3 +391,63 @@ __test load_type_every_kind {
         assert(fn10.retType of AnyType, "expected an AnyType fallback");
     } else assert(false, "expected a Function symbol");
 }
+
+/**
+ * @returns: a module of a doc json holding a function whose parameter defaults to 'value' and
+ *    whose comment is 'doc', its root stamped with the version 'format' (none when 0)
+ * */
+fn moduleOfFormat(format: i64, value: [c8], doc: [c8])-> &Config {
+    let dmut param = copy Dict();
+    param["name"] = copy Str("x");
+    param["value"] = copy Str(value);
+
+    let dmut params = copy Array();
+    params:.push(param);
+
+    let dmut func = copy Dict();
+    func["kind"] = copy Str("function");
+    func["name"] = copy Str("m::foo");
+    func["doc"] = copy Str(doc);
+    func["params"] = params;
+
+    let dmut childs = copy Array();
+    childs:.push(func);
+
+    let dmut root = copy Dict();
+    root["kind"] = copy Str("module");
+    root["name"] = copy Str("m");
+    if (format != 0i64) root["format"] = copy Int(format);
+    root["childs"] = childs;
+    root
+}
+
+/**
+ * @returns: the default value of the first parameter and the comment of the first function of a
+ *    module built by 'moduleOfFormat'
+ * */
+fn loadedOfFormat(format: i64, value: [c8], doc: [c8])-> ([c8], [c8])
+    throws AssertError
+{
+    if let m: &Module = (SymbolLoader()).load(moduleOfFormat(format, value, doc)) {
+        if let f: &Function = m.childs[0] {
+            return (f.parameters[0].defaultValue, f.doc);
+        }
+    }
+
+    assert(false, "expected a module holding a function");
+}
+
+__test format_1_strings_are_unescaped {
+    // A doc json whose root declares no format (gyc up to 1.14.3) escapes its code strings and its
+    // comments once more on top of the json escaping
+    let (value, doc) = loadedOfFormat(0i64, "\\\"a\\\\nb\\\"", "one\\ntwo");
+    assert(value == "\"a\\nb\"", "a format 1 default value should be unescaped once");
+    assert(doc == "one\ntwo", "a format 1 comment should be unescaped once");
+}
+
+__test format_2_strings_are_kept {
+    // From the format 2 on, the strings are written as they are in the source
+    let (value, doc) = loadedOfFormat(2i64, "\"a\\nb\"", "a \\ b\\n");
+    assert(value == "\"a\\nb\"", "a format 2 default value should be kept as it is");
+    assert(doc == "a \\ b\\n", "a format 2 comment should be kept as it is");
+}
