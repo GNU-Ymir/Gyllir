@@ -137,6 +137,54 @@ __test invalidate_stale_cache_drops_a_cache_built_with_other_versions {
     assert(readStamp(cacheDir) == "compiler = a\n", "dropping the identifiers should drop the cache again");
 }
 
+__test cache_stamp_records_version_values {
+    // A value changes what '__pragma!version_value' reads as much as a version changes what
+    // '__pragma!has_version' tells: it is recorded, quoted, and an unset version is not
+    let cfg = mkTargetsConfig("myapp", json #{
+        "app" : {"version" : {"WITH_CLI" : true, "API" : "a \"b\" c", "LEVEL" : 2, "NO_COLOR" : false}}
+    });
+
+    let builder = RepoBuilder(Path("/project"), copy Dict(), cfg, namedTarget(cfg, "app"), false,
+                              toolchain-> "compiler = a\n");
+    assert(builder.cacheStamp() == "compiler = a\nversion = API=\"a \\\"b\\\" c\" LEVEL=\"2\" WITH_CLI\n",
+           "unexpected stamp: " ~ builder.cacheStamp());
+}
+
+__test cache_stamp_of_unset_versions_only_is_the_toolchain {
+    // A target whose versions are all declared false is compiled with none
+    let cfg = mkTargetsConfig("myapp", json #{"app" : {"version" : {"NO_COLOR" : false}}});
+
+    let builder = RepoBuilder(Path("/project"), copy Dict(), cfg, namedTarget(cfg, "app"), false,
+                              toolchain-> "compiler = a\n");
+    assert(builder.cacheStamp() == "compiler = a\n", "unexpected stamp: " ~ builder.cacheStamp());
+}
+
+__test invalidate_stale_cache_drops_a_cache_built_with_other_version_values {
+    let (dir, cacheDir) = mkCacheDir(copy ["main"]);
+    let one = mkTargetsConfig("myapp", json #{"app" : {"version" : {"LEVEL" : 1}}});
+    let two = mkTargetsConfig("myapp", json #{"app" : {"version" : {"LEVEL" : 2}}});
+
+    RepoBuilder(dir, copy Dict(), one, namedTarget(one, "app"), false, toolchain-> "compiler = a\n")
+        .invalidateStaleCache(cacheDir);
+    fs::createDir(cacheDir.push(defaults::__YIL_DIR__), recursive-> true);
+    {
+        let dmut y = File::create(
+            cacheDir.push(defaults::__YIL_DIR__).push("main").addExtension(defaults::__YIL_EXTENSION__),
+            write-> true
+        );
+        y:.write("yil");
+        y:.close();
+    }
+
+    RepoBuilder(dir, copy Dict(), one, namedTarget(one, "app"), false, toolchain-> "compiler = a\n")
+        .invalidateStaleCache(cacheDir);
+    assert(hasYIL(cacheDir, "main"), "a cache built with the same values should be kept");
+
+    RepoBuilder(dir, copy Dict(), two, namedTarget(two, "app"), false, toolchain-> "compiler = a\n")
+        .invalidateStaleCache(cacheDir);
+    assert(!hasYIL(cacheDir, "main"), "a cache built with another value should be dropped");
+}
+
 __test prune_removed_modules_drops_stale_cache {
     // pruneRemovedModules() drops the YIL and deps files of a module whose source is gone, and keeps the others
     let (dir, cacheDir) = mkCacheDir(copy ["main", "gone"]);
@@ -629,6 +677,50 @@ __test target_without_versions_passes_none {
     for o in options {
         assert(o.len < 10us || o[0us .. 10us] != "-fversion=", "a target declaring no version should pass none: " ~ o);
     }
+}
+
+__test target_version_values_reach_the_compile_steps {
+    // A version given a value is passed as "-fversion=<ident>=<value>", the value as it is, a
+    // space included(the compiler is not run through a shell), the unset ones not at all
+    let cfg = mkTargetsConfig("myapp", json #{
+        "app" : {"version" : {"API" : "1.89.0", "LEVEL" : 2, "WITH_CLI" : true, "NO_COLOR" : false, "NAME" : "a b"}}
+    });
+    let builder = RepoBuilder(Path("/project"), mkBuildArgs(), cfg, namedTarget(cfg, "app"), forUnitTest-> false);
+
+    let options = builder.createCompileOptions(Path("/project/src/app.yr"), Path("/project/.target/app/debug"), []);
+    for o in ["-fversion=API=1.89.0", "-fversion=LEVEL=2", "-fversion=WITH_CLI", "-fversion=NAME=a b"] {
+        assert(indexOf(options, o) < options.len, "expected " ~ o ~ " in the compile options");
+    }
+
+    for o in options {
+        assert(o != "-fversion=NO_COLOR" && o != "-fversion=NO_COLOR=false", "an unset version should not be passed");
+    }
+}
+
+__test version_values_compiled_in {
+    // The values of a target reach '__pragma!version_value', a cte assert failing to compile
+    // otherwise
+    let dir = mkExecutableProject("myapp");
+    writeSource(dir.push(defaults::__SRC_DIR__).push(defaults::__MAIN_FILE__),
+                "use std::conv;\n\nfn main() {\n"
+                ~ "    cte assert(__pragma!version_value(API) == \"1.89.0\");\n"
+                ~ "    cte assert(to!{i32}(__pragma!version_value(LEVEL)) == 2);\n"
+                ~ "    cte assert(__pragma!version_value(NAME) == \"a b\");\n"
+                ~ "    cte assert(__pragma!has_version(WITH_CLI));\n"
+                ~ "    cte assert(!__pragma!has_version(NO_COLOR));\n"
+                ~ "}\n");
+
+    let cfg = mkTargetsConfig("myapp", json #{
+        "app" : {
+            "package-root" : "main",
+            "version" : {"API" : "1.89.0", "LEVEL" : 2, "NAME" : "a b", "WITH_CLI" : true, "NO_COLOR" : false}
+        }
+    });
+    let dmut mgr = copy GyllirManager(copy ["gyllir", "build"]);
+
+    RepoBuilder(dir, mkBuildArgs(), cfg, namedTarget(cfg, "app"), forUnitTest-> false).run(alias mgr);
+
+    assert(hasFile(dir, "app"), "the executable should be built with the values of its versions");
 }
 
 __test version_block_compiled_in {

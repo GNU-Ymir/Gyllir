@@ -603,9 +603,9 @@ pub record RepoBuilder {
     }
 
     /**
-     * @returns: one '-fversion=<ident>' option per version identifier of the target. They only
-     *    matter to the compilation of the sources, by the time of the YIL assembly and the link
-     *    the '__pragma!has_version' blocks are long resolved
+     * @returns: one '-fversion=<ident>'(or '-fversion=<ident>=<value>') option per version the
+     *    target sets. They only matter to the compilation of the sources, by the time of the YIL
+     *    assembly and the link the '__pragma!has_version' blocks are long resolved
      * */
     pub fn versionOptions(self)-> [[c8]] {
         copy ["-fversion=" ~ v for v in self._target.version]
@@ -902,15 +902,19 @@ pub record RepoBuilder {
 
     /**
      * @returns: what the build cache of the target records it was built with: the toolchain, and
-     *    the version identifiers of the target when it declares some(a target declaring none keeps
-     *    the stamp of the caches written before the identifiers were recorded)
+     *    the versions of the target when it sets some(a target setting none keeps the stamp of the
+     *    caches written before the versions were recorded). A version given a value is recorded as
+     *    'NAME="VALUE"', quoted since a value can hold anything, a space included
      * */
     pub fn cacheStamp(self)-> [c8] {
         let mut res = self._toolchain;
         if (self._target.version.len != 0us) {
             res = res ~ "version =";
-            for v in self._target.version {
-                res = res ~ " " ~ v;
+            for v in self._target.versionDecls if v.isSet() {
+                res = res ~ " " ~ v.name;
+                if (v.hasValue()) {
+                    res = res ~ "=" ~ quotedStamp(v.value);
+                }
             }
 
             res = res ~ "\n";
@@ -1573,4 +1577,21 @@ pub fn relativeDir(from: Path, to: Path)-> [c8] {
     }
 
     res
+}
+
+/**
+ * @returns: 's' between double quotes, its quotes and backslashes escaped, so that a value recorded
+ *    in a build stamp cannot be mistaken for the next entry of its line
+ * */
+prv fn quotedStamp(s: [c8])-> [c8] {
+    let mut res = "\"";
+    for c in s {
+        if (c == '"' || c == '\\') {
+            res = res ~ "\\";
+        }
+
+        res = res ~ [c];
+    }
+
+    res ~ "\""
 }
