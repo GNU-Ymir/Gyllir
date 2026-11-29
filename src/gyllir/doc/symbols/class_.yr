@@ -20,7 +20,10 @@ pub class ClassSymbol over Symbol {
     pub let mut fields: [&Variable]             = [];
 
     pub let mut asserts: [Assertion]           = [];
-    pub let mut implements: [(&Type, [c8])]    = [];
+    // The traits implemented, each with the condition of its impl ("" when there is none) and the
+    // methods of the trait the class has, written in the impl or taken from the defaults of the
+    // trait ('Method::isDefault')
+    pub let mut implements: [(&Type, [c8], [&Method])] = [];
     pub let mut methods: [&Method]             = [];
     pub let mut ctors: [&Ctor]                 = [];
     pub let mut condMethods: [(&Method, [c8])] = [];
@@ -46,7 +49,7 @@ pub class ClassSymbol over Symbol {
             }
             stream:.entabing();
             for i in self.implements {
-                stream:.write("impl ", i, "\n");
+                stream:.write("impl ", i.0, "\n");
             }
 
             if (self.implements.len != 0) stream:.write("\n");

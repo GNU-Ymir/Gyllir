@@ -221,7 +221,13 @@ pub class SymbolIndex {
                 for m in c.methods { self:.loadDeclaration(m, name, module, url); }
                 for m in c.condMethods { self:.loadDeclaration(m.0, name, module, url); }
                 for m in c.templateMethods { self:.loadDeclaration(m, name, module, url); }
+                for im in c.implements {
+                    for m in im.2 { self:.loadDeclaration(m, name, module, url); }
+                }
             }
+
+            u: &UnionSymbol => { self:.push(prefix, nameOf(u.name, rename), "union", module, url); }
+            t: &TagSymbol   => { self:.push(prefix, nameOf(t.name, rename), "tag", module, url); }
 
             t: &TraitSymbol => {
                 let name = self:.push(prefix, nameOf(t.name, rename), "trait", module, url);

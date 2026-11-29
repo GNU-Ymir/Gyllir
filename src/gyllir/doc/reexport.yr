@@ -1,6 +1,6 @@
 in reexport;
 
-use gyllir::doc::symbols::{_, def_, module, none_, template_};
+use gyllir::doc::symbols::{_, def_, module, none_, tag, template_};
 use gyllir::doc::types::{_, any, class_, enum_};
 
 use std::{char, stream};
@@ -183,6 +183,42 @@ pub class ReexportTable {
         if let Ok(i) = self._located[name] {
             let r = self._reexports[i];
             return ((r.module, Path(r.name, sep-> "::").file()))?;
+        }
+
+        none
+    }
+
+    /**
+     * @returns: where the tag a declaration of the module 'module' names 'name' (as written on top
+     *    of it, 'route', 'web::get') is documented: the qualified name of the module whose page
+     *    documents it and its anchor in that page. The name is looked up in 'module', then in each
+     *    of its parents. none when the site declares no such tag, or has no page for it
+     * */
+    pub fn tagLocation(self, name: [c8], module: [c8])-> (([c8], [c8]))? {
+        let mut scopes: [[c8]] = [];
+        scopes ~= [module];
+        let mut i = module.len;
+        while i > 1us {
+            i -= 1us;
+            if (module[i - 1us] == ':'c8 && module[i] == ':'c8) {
+                scopes ~= [module[0us .. i - 1us]];
+                i -= 1us;
+            }
+        }
+        if (module.len != 0us) scopes ~= [""];
+
+        for scope in scopes {
+            let key = if (scope.len == 0us) { name } else { scope ~ "::" ~ name };
+            for j in self.lookup(key) {
+                let d = self._decls[j];
+                if (d.sym !of TagSymbol) continue;
+                if (!self.isShown(d.sym)) return none;
+
+                if let Ok(loc) = self.location(d.key) { return loc?; }
+                if (!self.isDocumented(d.module)) return none;
+
+                return ((d.module, Path(d.key, sep-> "::").file()))?;
+            }
         }
 
         none

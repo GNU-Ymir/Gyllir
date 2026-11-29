@@ -19,6 +19,12 @@ pub class ClassType over Type {
     // True iif this is a record
     pub let isRecord: bool;
 
+    // True iif this is a trait (the trait an impl implements)
+    pub let isTrait: bool;
+
+    // True iif this is a union, of records when 'isRecord' is set too
+    pub let isUnion: bool;
+
     // The path to the module declaration
     pub let mut module: Path;
 
@@ -27,13 +33,16 @@ pub class ClassType over Type {
      *   - name: the name of the class
      *   - isMut: bool is the class is mutable
      */
-    pub self (name: [c8], mutability: [c8], innerMut: bool, isEntity: bool = false, isRecord: bool = false)
+    pub self (name: [c8], mutability: [c8], innerMut: bool, isEntity: bool = false, isRecord: bool = false,
+              isTrait: bool = false, isUnion: bool = false)
         with super(mutability-> mutability)
         , fullName = name
         , name = Path(name, sep-> "::"s8).file()
         , module = Path(name, sep-> "::"s8).parent()
         , isEntity = isEntity
         , isRecord = isRecord
+        , isTrait = isTrait
+        , isUnion = isUnion
         , innerMut = innerMut
     {
         if let Ok(f) = std::algorithm::searching::find(self.fullName, '!') {
@@ -47,14 +56,22 @@ pub class ClassType over Type {
         }
     }
 
+    /**
+     * @returns: true iif this is a class or a union of classes, a reference to it being written
+     *    '&(Foo)'
+     * */
     @field
     pub fn isClass(self)-> bool {
-        !self.isEntity && !self.isRecord
+        !self.isEntity && !self.isRecord && !self.isTrait
     }
 
     impl Streamable {
         pub over toStream(self, dmut stream: &StringStream) {
-            if self.isEntity {
+            if self.isTrait {
+                stream:.write("Trait");
+            } else if self.isUnion {
+                stream:.write("Union");
+            } else if self.isEntity {
                 stream:.write("Entity");
             } else if self.isRecord {
                 stream:.write("Record");

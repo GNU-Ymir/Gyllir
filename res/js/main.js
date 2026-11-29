@@ -404,7 +404,8 @@
 
     var KINDS = {
         "class": ["cls", "type"], "record": ["rec", "type"], "entity": ["ent", "type"],
-        "enum": ["enum", "type"], "trait": ["trt", "trait"],
+        "enum": ["enum", "type"], "trait": ["trt", "trait"], "union": ["uni", "type"],
+        "member": ["mem", "type"], "tag": ["tag", "other"],
         "fn": ["fn", "call"], "ctor": ["new", "call"], "self": ["new", "call"], "macro": ["mac", "call"],
         "let": ["let", "val"], "def": ["def", "val"],
         "assert": ["asr", "other"], "module": ["mod", "other"]
