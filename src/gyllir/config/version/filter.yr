@@ -8,7 +8,8 @@ enum FilterKind: u8
 | SUP_EQ = 2
 | INF    = 3
 | INF_EQ = 4
-| EQ     = 5;
+| EQ     = 5
+| NOT_EQ = 6;
 
 /**
  * A filter the check compatible version
@@ -146,6 +147,9 @@ pub record VersionFilter {
             FilterKind::SUP_EQ => {
                 return v >= filter.1;
             }
+            FilterKind::NOT_EQ => {
+                return filter._1 != v;
+            }
             _ => {
                 return filter._1 == v;
             }
@@ -172,6 +176,7 @@ pub record VersionFilter {
                 FilterKind::INF    => { stream:.write('<'); }
                 FilterKind::INF_EQ => { stream:.write("<="); }
                 FilterKind::EQ     => { stream:.write("="); }
+                FilterKind::NOT_EQ => { stream:.write("!="); }
             }
         }
 
@@ -192,6 +197,7 @@ pub record VersionFilter {
                         FilterKind::INF    => { stream:.write('<'); }
                         FilterKind::INF_EQ => { stream:.write("<="); }
                         FilterKind::EQ     => { stream:.write("="); }
+                        FilterKind::NOT_EQ => { stream:.write("!="); }
                     }
                 }
                 stream:.write(f._1);
@@ -232,6 +238,8 @@ pub record VersionFilter {
         tzer:.insert(">");
         tzer:.insert(">=");
         tzer:.insert("<=");
+        tzer:.insert("=");
+        tzer:.insert("!=");
         tzer:.insert(" ", isSkip-> true);
 
         tzer
@@ -285,21 +293,31 @@ pub record VersionFilter {
         };
 
         if (components.len == 2) {
-            if !ver.isNumbered() {
-                throw copy AssertError(entry ~ " is invalid: \"" ~ version ~ "\" compares against \"" ~ ver[]
-                                       ~ "\", which is not a numbered version, only a version like \"1.0.0\" can be "
-                                       ~ "compared");
-            }
-
             let kind = match components[0] {
                 ">"  => { FilterKind::SUP }
                 "<"  => { FilterKind::INF }
                 "<=" => { FilterKind::INF_EQ }
                 ">=" => { FilterKind::SUP_EQ }
+                "="  => { FilterKind::EQ }
+                "!=" => { FilterKind::NOT_EQ }
                 _ => {
                     throw copy AssertError(self.malformed(entry, version));
                 }
             };
+
+            // A name only supports (in)equality, the ordering of versions is defined on numbers only
+            if kind != FilterKind::EQ && kind != FilterKind::NOT_EQ && !ver.isNumbered() {
+                throw copy AssertError(entry ~ " is invalid: \"" ~ version ~ "\" compares against \"" ~ ver[]
+                                       ~ "\", which is not a numbered version, only a version like \"1.0.0\" can be "
+                                       ~ "compared");
+            }
+
+            // A "*" is skipped by every comparison (see passFilter), which would make a "!=*" accept
+            // the very versions it was written to exclude
+            if kind == FilterKind::NOT_EQ && ver.isIgnore() {
+                throw copy AssertError(entry ~ " is invalid: \"" ~ version ~ "\" excludes \"*\", which stands for "
+                                       ~ "every version, leaving none to choose from");
+            }
 
             self._filters ~= [(kind, ver)];
         } else {
@@ -312,6 +330,6 @@ pub record VersionFilter {
      * */
     prv fn malformed(self, entry: [c8], version: [c8])-> [c8] {
         entry ~ " is invalid: \"" ~ version ~ "\" is not a version filter, expecting a version like \"1.0.0\", "
-        ~ "a name like \"master\", or \"*\" for any of them, optionally prefixed by '>', '>=', '<' or '<='"
+        ~ "a name like \"master\", or \"*\" for any of them, optionally prefixed by '>', '>=', '<', '<=', '=' or '!='"
     }
 }

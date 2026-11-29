@@ -168,7 +168,7 @@ dependencies with it. It needs the system `gcc`/`g++` of the major the release i
 `curl` and `dpkg-deb`.
 
 Dependencies are resolved into `.deps/<name>` (git-cloned or symlinked for `local:` urls),
-version-filtered per the declared `VersionFilter` (`>`, `>=`, `<`, `<=`, `=`), and built
+version-filtered per the declared `VersionFilter` (`>`, `>=`, `<`, `<=`, `=`, `!=`), and built
 recursively before the current package.
 
 ### Machine-local settings (`gyllir.toml.override`)
