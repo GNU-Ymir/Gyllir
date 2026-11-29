@@ -232,6 +232,7 @@ pub record VersionFilter {
         tzer:.insert(">");
         tzer:.insert(">=");
         tzer:.insert("<=");
+        tzer:.insert("=");
         tzer:.insert(" ", isSkip-> true);
 
         tzer
@@ -285,21 +286,23 @@ pub record VersionFilter {
         };
 
         if (components.len == 2) {
-            if !ver.isNumbered() {
-                throw copy AssertError(entry ~ " is invalid: \"" ~ version ~ "\" compares against \"" ~ ver[]
-                                       ~ "\", which is not a numbered version, only a version like \"1.0.0\" can be "
-                                       ~ "compared");
-            }
-
             let kind = match components[0] {
                 ">"  => { FilterKind::SUP }
                 "<"  => { FilterKind::INF }
                 "<=" => { FilterKind::INF_EQ }
                 ">=" => { FilterKind::SUP_EQ }
+                "="  => { FilterKind::EQ }
                 _ => {
                     throw copy AssertError(self.malformed(entry, version));
                 }
             };
+
+            // An equality is the only comparison a name supports, it is what a plain one already is
+            if kind != FilterKind::EQ && !ver.isNumbered() {
+                throw copy AssertError(entry ~ " is invalid: \"" ~ version ~ "\" compares against \"" ~ ver[]
+                                       ~ "\", which is not a numbered version, only a version like \"1.0.0\" can be "
+                                       ~ "compared");
+            }
 
             self._filters ~= [(kind, ver)];
         } else {
@@ -312,6 +315,6 @@ pub record VersionFilter {
      * */
     prv fn malformed(self, entry: [c8], version: [c8])-> [c8] {
         entry ~ " is invalid: \"" ~ version ~ "\" is not a version filter, expecting a version like \"1.0.0\", "
-        ~ "a name like \"master\", or \"*\" for any of them, optionally prefixed by '>', '>=', '<' or '<='"
+        ~ "a name like \"master\", or \"*\" for any of them, optionally prefixed by '>', '>=', '<', '<=' or '='"
     }
 }

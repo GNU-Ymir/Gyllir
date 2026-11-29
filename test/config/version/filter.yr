@@ -10,6 +10,40 @@ __test plain_versions_are_equality_filters {
     assert(!vf.pass(Version(1u32, 2u32, 4u32)), "1.2.4 should not pass an equality filter on 1.2.3");
 }
 
+__test explicit_equality_filters {
+    // An '=' in front of a version is the same equality filter a plain version is, which is what one
+    // is serialized as: a filter written back by gyllir bump has to read as the one it was written from
+    for f in copy ["=1.2.3", "= 1.2.3"] {
+        let vf = VersionFilter(copy [f]);
+        assert(vf.pass(Version(1u32, 2u32, 3u32)), "1.2.3 should pass the equality filter " ~ f);
+        assert(!vf.pass(Version(1u32, 2u32, 4u32)), "1.2.4 should not pass the equality filter " ~ f);
+    }
+}
+
+__test explicit_equality_on_a_name {
+    // Unlike an ordering, an equality applies to a name as well
+    let vf = VersionFilter(copy ["=master"]);
+    assert(vf.pass(Version("master")), "master should pass an equality filter on master");
+    assert(!vf.pass(Version("dev")), "dev should not pass an equality filter on master");
+}
+
+__test serialized_filter_reads_back_as_itself {
+    // Every filter reads back from its serialization as the filter it was serialized from
+    for f in copy ["1.2.3", "master", ">1.0.0", ">=1.0.0", "<1.0.0", "<=1.0.0", "*"] {
+        let vf = VersionFilter(copy [f]);
+        let back = VersionFilter(copy [to!{[c8]} (vf.serialize())]);
+
+        let dmut a = copy StringStream();
+        let dmut b = copy StringStream();
+        a:.write(vf);
+        b:.write(back);
+        assert(a[] == b[], "the filter " ~ f ~ " reads back as " ~ b[] ~ " instead of " ~ a[]);
+    }
+
+    let back = VersionFilter(copy [to!{[c8]} (VersionFilter(copy ["master"]).serialize())]);
+    assert(back.pass(Version("master")), "a serialized name should still select that name");
+}
+
 __test comparator_filters_and_combining_several {
     // Comparator filters, and combining several of them (all must pass)
     let vf = VersionFilter(copy [">1.0.0", "<2.0.0"]);
@@ -60,7 +94,7 @@ __test filter_not_comparator_plus_version_rejected {
 
     assert(msg
            == "'version' is invalid: \"><1.0.0\" is not a version filter, expecting a version like \"1.0.0\", "
-              ~ "a name like \"master\", or \"*\" for any of them, optionally prefixed by '>', '>=', '<' or '<='",
+              ~ "a name like \"master\", or \"*\" for any of them, optionally prefixed by '>', '>=', '<', '<=' or '='",
            "unexpected error: " ~ msg);
 }
 
