@@ -159,6 +159,49 @@ __test cache_stamp_of_unset_versions_only_is_the_toolchain {
     assert(builder.cacheStamp() == "compiler = a\n", "unexpected stamp: " ~ builder.cacheStamp());
 }
 
+__test cache_stamp_records_flags_in_order {
+    // A later flag overrides an earlier one: the flags are recorded in their order, quoted
+    let cfg = mkTargetsConfig("myapp", json #{
+        "app" : {"version" : ["WITH_CLI"], "flags" : ["-O0", "-DNAME=\"a b\""]}
+    });
+
+    let builder = RepoBuilder(Path("/project"), copy Dict(), cfg, namedTarget(cfg, "app"), false,
+                              toolchain-> "compiler = a\n");
+    assert(builder.cacheStamp() == "compiler = a\nversion = WITH_CLI\nflags = \"-O0\" \"-DNAME=\\\"a b\\\"\"\n",
+           "unexpected stamp: " ~ builder.cacheStamp());
+}
+
+__test invalidate_stale_cache_drops_a_cache_built_with_other_flags {
+    // A module whose sources did not change is reused as it is, with the code generated from the flags it
+    // was first compiled with: a cache compiled with other flags has to be dropped
+    let (dir, cacheDir) = mkCacheDir(copy ["main"]);
+    let plain = mkTargetsConfig("myapp", json #{"app" : {}});
+    let zero = mkTargetsConfig("myapp", json #{"app" : {"flags" : ["-ftrivial-auto-var-init=zero"]}});
+
+    RepoBuilder(dir, copy Dict(), plain, namedTarget(plain, "app"), false, toolchain-> "compiler = a\n")
+        .invalidateStaleCache(cacheDir);
+    fs::createDir(cacheDir.push(defaults::__YIL_DIR__), recursive-> true);
+    {
+        let dmut y = File::create(
+            cacheDir.push(defaults::__YIL_DIR__).push("main").addExtension(defaults::__YIL_EXTENSION__),
+            write-> true
+        );
+        y:.write("yil");
+        y:.close();
+    }
+
+    RepoBuilder(dir, copy Dict(), plain, namedTarget(plain, "app"), false, toolchain-> "compiler = a\n")
+        .invalidateStaleCache(cacheDir);
+    assert(hasYIL(cacheDir, "main"), "a cache built without flags should be kept by a target without flags");
+    assert(readStamp(cacheDir) == "compiler = a\n", "a target without flags should keep the stamp of the toolchain");
+
+    RepoBuilder(dir, copy Dict(), zero, namedTarget(zero, "app"), false, toolchain-> "compiler = a\n")
+        .invalidateStaleCache(cacheDir);
+    assert(!hasYIL(cacheDir, "main"), "a cache built with other flags should be dropped");
+    assert(readStamp(cacheDir) == "compiler = a\nflags = \"-ftrivial-auto-var-init=zero\"\n",
+           "the cache should record the flags it is now built with: " ~ readStamp(cacheDir));
+}
+
 __test invalidate_stale_cache_drops_a_cache_built_with_other_version_values {
     let (dir, cacheDir) = mkCacheDir(copy ["main"]);
     let one = mkTargetsConfig("myapp", json #{"app" : {"version" : {"LEVEL" : 1}}});
