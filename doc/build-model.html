@@ -107,6 +107,11 @@ rebuild of the other one.</p>
 result, or when something it depends on has been recompiled. The surviving YIL files are then
 assembled into the target's object, and only that step is repeated when nothing else changed.</p>
 
+<p>A change that the dates of the sources do not show drops the cache of the target instead, so
+that everything is recompiled: another compiler or std lib, other
+<a href="targets.html#version"><code>version</code></a> identifiers, or other
+<a href="targets.html#flags"><code>flags</code></a>.</p>
+
 <p>Deleting a source file is handled too: modules that no longer exist are pruned from the cache
 (<code>Removing obsolete module …</code>) and the target is relinked without them.</p>
 
@@ -130,6 +135,11 @@ it only removes generated files.</p>
     <li>Last, the target's <a href="targets.html#flags"><code>flags</code></a> — so they win over
         everything Gyllir picked.</li>
 </ol>
+
+<p>The assembly of the YIL files into the target's object, where the code is generated, gets the
+same <code>-O3</code> or <code>-g</code> followed by the target's <code>flags</code>, so a code
+generation option (<code>-march=…</code>, <code>-fno-omit-frame-pointer</code>, an
+<code>-O</code> of its own) takes effect.</p>
 
 <p>At link time, the archives of dependencies and linked targets are added, then
 <code>-l&lt;name&gt;</code> for each entry of <a href="targets.html#libraries"><code>libraries</code></a>,

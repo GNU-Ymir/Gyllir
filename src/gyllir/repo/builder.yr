@@ -558,6 +558,37 @@ pub record RepoBuilder {
     }
 
     /**
+     * Build the command line compiling the YILs of a target into its object file, the step where
+     * the code is generated: the flags of the target reach it as they reach the compilation of
+     * the sources, or a code generation flag(-march=..., -fno-omit-frame-pointer, ...) would have
+     * no effect
+     * @params:
+     *    - yilFiles: the YIL files of the target
+     *    - dstFile: the object file to write
+     * */
+    pub fn createObjectOptions(self, yilFiles: [Path], dstFile: Path)-> [[c8]] {
+        let mut options = copy [f.toStr() for f in yilFiles];
+
+        options ~= ["-fPIC", "-c", "-o", dstFile.toStr()];
+        options ~= self.unittestOptions();
+
+        if (self._verbose) {
+            options ~= ["-fv"];
+        }
+
+        if let Ok(Bool(value-> _ = true)) = self._args["release"]? {
+            options ~= ["-O3"];
+        } else {
+            options ~= ["-g"];
+        }
+
+        options ~= self._extraFlags;
+
+        // last, so that a target can override the options gyllir picked for it(-g, -O3, ...)
+        options ~ self._target.flags
+    }
+
+    /**
      * Build the compile command line option to build documentation file
      * */
     pub fn createDocCompileOptions(self, srcPath: Path, depPaths: [Path])-> [[c8]] {
@@ -784,23 +815,8 @@ pub record RepoBuilder {
      * */
     fn buildObject(self, dmut context: &GyllirManager, dstFile: Path, yilDir: Path) {
         utils::log::info("Compiling", "object file ", dstFile.file(), " from YIL bytecodes");
-        let yilFiles    = self.listFilesInDir(yilDir, yilDir, defaults::__YIL_EXTENSION__);
-        let mut options = copy [yilDir.push(f).toStr() for f in yilFiles];
-
-        options ~= ["-fPIC", "-c", "-o", dstFile.toStr()];
-        options ~= self.unittestOptions();
-
-        if (self._verbose) {
-            options ~= ["-fv"];
-        }
-
-        if let Ok(Bool(value-> _ = true)) = self._args["release"]? {
-            options ~= ["-O3"];
-        } else {
-            options ~= ["-g"];
-        }
-
-        options ~= self._extraFlags;
+        let yilFiles = self.listFilesInDir(yilDir, yilDir, defaults::__YIL_EXTENSION__);
+        let options  = self.createObjectOptions(copy [yilDir.push(f) for f in yilFiles], dstFile);
 
         if (!context.runProcess(self._cfg.compiler, options, cwd-> self._cwd, verbose-> self._verbose)) {
             self.reportCompilerFailure("failed to assemble the object file of target");
@@ -856,6 +872,8 @@ pub record RepoBuilder {
      * A cache recording nothing(written by an older gyllir) is dropped as well, nothing tells what
      * built it. So is one compiled with other version identifiers: a module whose sources did not
      * change would otherwise keep the '__pragma!has_version' blocks it was first compiled with.
+     * And so is one compiled with other flags, a module whose sources did not change would keep the
+     * code generated with the previous ones.
      * @params:
      *    - cacheDir: the build cache directory, holding the YILs, the dependency files and the
      *      objects of one kind of build of the target
@@ -883,7 +901,7 @@ pub record RepoBuilder {
                              (if (previous == "") {
                                  ", nothing records what it was built with"
                              } else {
-                                 ", it was built with another compiler, std lib or version identifiers"
+                                 ", it was built with another compiler, std lib, version identifiers or flags"
                              }));
             fs::removeDir(cacheDir, recursive-> true);
         }
@@ -901,10 +919,11 @@ pub record RepoBuilder {
     }
 
     /**
-     * @returns: what the build cache of the target records it was built with: the toolchain, and
-     *    the versions of the target when it sets some(a target setting none keeps the stamp of the
-     *    caches written before the versions were recorded). A version given a value is recorded as
-     *    'NAME="VALUE"', quoted since a value can hold anything, a space included
+     * @returns: what the build cache of the target records it was built with: the toolchain, the
+     *    versions of the target when it sets some, and its flags when it has some, in their order
+     *    since a later flag overrides an earlier one(a target setting neither keeps the stamp of
+     *    the caches written before they were recorded). A version given a value is recorded as
+     *    'NAME="VALUE"', and a flag as '"FLAG"', quoted since they can hold anything, a space included
      * */
     pub fn cacheStamp(self)-> [c8] {
         let mut res = self._toolchain;
@@ -915,6 +934,15 @@ pub record RepoBuilder {
                 if (v.hasValue()) {
                     res = res ~ "=" ~ quotedStamp(v.value);
                 }
+            }
+
+            res = res ~ "\n";
+        }
+
+        if (self._target.flags.len != 0us) {
+            res = res ~ "flags =";
+            for f in self._target.flags {
+                res = res ~ " " ~ quotedStamp(f);
             }
 
             res = res ~ "\n";

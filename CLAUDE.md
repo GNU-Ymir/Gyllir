@@ -172,7 +172,8 @@ calls `run()`; every sub-command is dispatched and implemented from there.
     (including the YIL-based incremental-recompilation tracking mentioned in recent commits). Each
     cache directory holds a `toolchain.stamp` (the compiler's `--version` line, its `ymir1` path
     and mtime, and the commit of the resolved `[std]`, computed by `manager.yr`'s `toolchainOf`,
-    plus the versions the target sets when it sets some, a value quoted, see `cacheStamp`): a cache
+    plus the versions the target sets when it sets some, a value quoted, and its `flags` when it has
+    some, in their order, see `cacheStamp`): a cache
     stamped with anything else, or with nothing, is dropped before it is read. A target's `version`
     (`target.yr`'s `VersionDecl`s: an array of identifiers, or a table giving each a string or
     integer value, `true` for none, `false` to leave it unset, so an override can turn one off) is
