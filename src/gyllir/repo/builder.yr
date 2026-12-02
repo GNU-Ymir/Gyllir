@@ -558,6 +558,37 @@ pub record RepoBuilder {
     }
 
     /**
+     * Build the command line compiling the YILs of a target into its object file, the step where
+     * the code is generated: the flags of the target reach it as they reach the compilation of
+     * the sources, or a code generation flag(-march=..., -fno-omit-frame-pointer, ...) would have
+     * no effect
+     * @params:
+     *    - yilFiles: the YIL files of the target
+     *    - dstFile: the object file to write
+     * */
+    pub fn createObjectOptions(self, yilFiles: [Path], dstFile: Path)-> [[c8]] {
+        let mut options = copy [f.toStr() for f in yilFiles];
+
+        options ~= ["-fPIC", "-c", "-o", dstFile.toStr()];
+        options ~= self.unittestOptions();
+
+        if (self._verbose) {
+            options ~= ["-fv"];
+        }
+
+        if let Ok(Bool(value-> _ = true)) = self._args["release"]? {
+            options ~= ["-O3"];
+        } else {
+            options ~= ["-g"];
+        }
+
+        options ~= self._extraFlags;
+
+        // last, so that a target can override the options gyllir picked for it(-g, -O3, ...)
+        options ~ self._target.flags
+    }
+
+    /**
      * Build the compile command line option to build documentation file
      * */
     pub fn createDocCompileOptions(self, srcPath: Path, depPaths: [Path])-> [[c8]] {
@@ -784,23 +815,8 @@ pub record RepoBuilder {
      * */
     fn buildObject(self, dmut context: &GyllirManager, dstFile: Path, yilDir: Path) {
         utils::log::info("Compiling", "object file ", dstFile.file(), " from YIL bytecodes");
-        let yilFiles    = self.listFilesInDir(yilDir, yilDir, defaults::__YIL_EXTENSION__);
-        let mut options = copy [yilDir.push(f).toStr() for f in yilFiles];
-
-        options ~= ["-fPIC", "-c", "-o", dstFile.toStr()];
-        options ~= self.unittestOptions();
-
-        if (self._verbose) {
-            options ~= ["-fv"];
-        }
-
-        if let Ok(Bool(value-> _ = true)) = self._args["release"]? {
-            options ~= ["-O3"];
-        } else {
-            options ~= ["-g"];
-        }
-
-        options ~= self._extraFlags;
+        let yilFiles = self.listFilesInDir(yilDir, yilDir, defaults::__YIL_EXTENSION__);
+        let options  = self.createObjectOptions(copy [yilDir.push(f) for f in yilFiles], dstFile);
 
         if (!context.runProcess(self._cfg.compiler, options, cwd-> self._cwd, verbose-> self._verbose)) {
             self.reportCompilerFailure("failed to assemble the object file of target");

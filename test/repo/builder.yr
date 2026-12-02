@@ -632,6 +632,23 @@ __test target_flags_reach_the_unittest_link_step {
     assert(indexOf(options, "-O3") < options.len - 1us, "a release build should be optimized");
 }
 
+__test target_flags_reach_the_object_step {
+    // The YILs are compiled into the object file by a compiler invocation of its own, where the code
+    // is generated: a code generation flag of the target only matters there
+    let cfg     = mkTargetsConfig("myapp", json #{"app" : {"flags" : ["-ftrivial-auto-var-init=zero", "-O1"]}});
+    let builder = RepoBuilder(Path("/project"), mkBuildArgs(flags-> copy ["release"]), cfg, namedTarget(cfg, "app"),
+                              forUnitTest-> false);
+
+    let options = builder.createObjectOptions(copy [Path("/project/.target/app/release/yil/main.yil")],
+                                              Path("/project/.target/app/release/app.a"));
+
+    assert(options.len > 2us && options[$ - 2us] == "-ftrivial-auto-var-init=zero" && options[$ - 1us] == "-O1",
+           "the flags of the target should come last");
+    assert(indexOf(options, "-O3") < options.len - 2us, "the optimization gyllir picked should come before the flags");
+    assert(indexOf(options, "/project/.target/app/release/yil/main.yil") < options.len, "the YILs should be compiled");
+    assert(indexOf(options, "/project/.target/app/release/app.a") < options.len, "the object file should be written");
+}
+
 __test doc_build_command_line_of_its_own {
     // The same holds for a documentation build, which has a command line of its own
     let cfg = mkTargetsConfig("myapp", json #{"app" : {"flags" : ["-O0"]}});
