@@ -225,7 +225,7 @@ pub fn gitInit(dir: Path)
     for key in copy ["commit.gpgsign", "tag.gpgsign"] {
         let dmut proc = copy SubProcess("git", copy ["config", key, "false"], cwd-> dir);
         proc:.start();
-        proc:.wait();
+        proc:.waitBlocking();
     }
 
     git.add(dir.push("."));
@@ -821,7 +821,7 @@ pub fn mkFakeGycRelease(version: [c8], major: [c8] = "15")-> (Path, Path)
                                     copy ["--build", "--root-owner-group", pkg.toStr(),
                                           releases.push(version).push(defaults::gycAsset(major, version)).toStr()]);
     proc:.start();
-    if (proc:.wait() != 0) {
+    if (proc:.waitBlocking() != 0) {
         throw copy AssertError("could not build the .deb of the fake gyc " ~ version);
     }
 

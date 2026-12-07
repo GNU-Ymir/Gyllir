@@ -26,7 +26,7 @@ fn mkScratchRepo()-> Path
     // repo from that so these tests don't depend on the host's global git config
     let dmut proc = copy SubProcess("git", copy ["config", "tag.gpgsign", "false"], cwd-> dir);
     proc:.start();
-    proc:.wait();
+    proc:.waitBlocking();
 
     dir
 }
@@ -37,7 +37,7 @@ fn mkBareRepo()-> Path
     let dir       = fs::tempDirectory(prefix-> "gyllir_git_bare_test_");
     let dmut proc = copy SubProcess("git", copy ["init", "--bare"], cwd-> dir);
     proc:.start();
-    proc:.wait();
+    proc:.waitBlocking();
     dir
 }
 
