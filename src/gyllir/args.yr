@@ -37,11 +37,11 @@ pub fn compilerVersion(compiler: [c8] = "gyc")-> [c8] {
     let dmut proc = copy SubProcess(compiler, copy ["--version"s8]);
     proc:.start();
 
-    if (proc:.wait() != 0) return "";
+    if (proc:.waitBlocking() != 0) return "";
 
     let dmut pipe      = alias proc.stdout;
     let mut res: [c8] = [];
-    while let Ok(c) = pipe:.read!c8()? {
+    while let Ok(c) = pipe:.readBlocking!c8()? {
         if (c == '\n') break;
         res ~= [c];
     }
@@ -66,11 +66,11 @@ pub fn compilerFingerprint(compiler: [c8] = "gyc")-> [c8] {
 
     let dmut proc = copy SubProcess(compiler, copy ["-print-prog-name=ymir1"s8]);
     proc:.start();
-    if (proc:.wait() != 0) { return version; }
+    if (proc:.waitBlocking() != 0) { return version; }
 
     let dmut pipe      = alias proc.stdout;
     let mut res: [c8] = [];
-    while let Ok(c) = pipe:.read!c8()? {
+    while let Ok(c) = pipe:.readBlocking!c8()? {
         if (c == '\n') break;
         res ~= [c];
     }
@@ -101,11 +101,11 @@ pub fn compilerStdVersion(compiler: [c8] = "gyc")-> [c8] {
     let dmut proc = copy SubProcess(compiler, copy ["--version"s8]);
     proc:.start();
 
-    if (proc:.wait() != 0) return "";
+    if (proc:.waitBlocking() != 0) return "";
 
     let dmut pipe       = alias proc.stdout;
     let mut line: [c8] = [];
-    while let Ok(c) = pipe:.read!c8()? {
+    while let Ok(c) = pipe:.readBlocking!c8()? {
         if (c == '\n') {
             let v = midgardVersionOfLine(line);
             if (v != "") return v;
@@ -138,11 +138,11 @@ pub fn compilerCoreVersionDir(compiler: [c8] = "gyc")-> [Path] {
     let dmut proc = copy SubProcess(compiler, copy ["-print-prog-name=ymir1"s8]);
     proc:.start();
 
-    if (proc:.wait() != 0) return [];
+    if (proc:.waitBlocking() != 0) return [];
 
     let dmut pipe      = alias proc.stdout;
     let mut res: [c8] = [];
-    while let Ok(c) = pipe:.read!c8()? {
+    while let Ok(c) = pipe:.readBlocking!c8()? {
         if (c == '\n') break;
         res ~= [c];
     }

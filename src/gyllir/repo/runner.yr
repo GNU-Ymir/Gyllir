@@ -45,7 +45,7 @@ pub record RepoRunner {
     /**
      * Run the build executable
      * @returns: the exit code of the executed artifact, '128 + <signal>' when a signal killed it (as
-     *    'SubProcess::wait' reports it)
+     *    'SubProcess::waitBlocking' reports it)
      * @info: the caller is the one exiting, so that 'gyllir test' can run the tests of every target
      *   before failing on the first one that did not pass
      * */
@@ -62,7 +62,7 @@ pub record RepoRunner {
             let dmut subProc   = copy SubProcess(cmd, options, cwd-> self._cwd);
             subProc:.start(redirect-> false);
 
-            subProc:.wait()
+            subProc:.waitBlocking()
         } else {
             if !self._target.type.isExecutable() {
                 let kind = if (self._target.type.isShared()) { "a shared library" } else { "a library" };
@@ -83,7 +83,7 @@ pub record RepoRunner {
             let dmut subProc = copy SubProcess(self.artifact(output), options, cwd-> self._cwd);
             subProc:.start(redirect-> false);
 
-            subProc:.wait()
+            subProc:.waitBlocking()
         }
     }
 

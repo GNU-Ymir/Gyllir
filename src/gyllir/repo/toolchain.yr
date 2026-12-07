@@ -195,7 +195,7 @@ pub record CompilerInstaller {
         let code = {
             let dmut proc = copy SubProcess("curl", copy ["-fsL", "-o", file.toStr(), url]);
             proc:.start(redirect-> false);
-            proc:.wait()
+            proc:.waitBlocking()
         } catch {
             _ => { -1 }
         };
@@ -412,14 +412,14 @@ fn run(cmd: [c8], args: [[c8]])-> (i32, [c8]) {
     let dmut proc = copy SubProcess(cmd, args);
     proc:.start();
 
-    let code = proc:.wait();
+    let code = proc:.waitBlocking();
     let mut out: [c8] = [];
     if (code == 0) {
         let dmut pipe = alias proc.stdout;
-        while let Ok(c) = pipe:.read!c8()? { out ~= [c]; }
+        while let Ok(c) = pipe:.readBlocking!c8()? { out ~= [c]; }
     } else {
         let dmut pipe = alias proc.stderr;
-        while let Ok(c) = pipe:.read!c8()? { out ~= [c]; }
+        while let Ok(c) = pipe:.readBlocking!c8()? { out ~= [c]; }
     }
 
     (code, out)

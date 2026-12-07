@@ -180,7 +180,7 @@ __test dependency_resolved_through_fetched_tags {
     let remote    = fs::tempDirectory(prefix-> "gyllir_dep_remote_");
     let dmut init = copy SubProcess("git", copy ["init", "--bare"], cwd-> remote);
     init:.start();
-    init:.wait();
+    init:.waitBlocking();
 
     let source = mkLibraryProject();
     writeToml(source, mkConfig("mylib", "library"));
@@ -189,7 +189,7 @@ __test dependency_resolved_through_fetched_tags {
     let sourceGit = GitManager(cwd-> source);
     let dmut sign = copy SubProcess("git", copy ["config", "tag.gpgsign", "false"], cwd-> source);
     sign:.start();
-    sign:.wait();
+    sign:.waitBlocking();
 
     sourceGit.createTag("v1.0.0");
     sourceGit.setRemote(remote.toStr());
@@ -1646,10 +1646,10 @@ __test shared_target_leaves_host_provided_out {
 
     let dmut nm = copy SubProcess("nm", copy ["--defined-only", "-D", dir.push("libgame.so").toStr()]);
     nm:.start();
-    assert(nm:.wait() == 0, "the shared library should be readable by nm");
+    assert(nm:.waitBlocking() == 0, "the shared library should be readable by nm");
     let dmut out = alias nm.stdout;
     let mut text: [c8] = [];
-    while let Ok(c) = out:.read!c8()? { text ~= [c]; }
+    while let Ok(c) = out:.readBlocking!c8()? { text ~= [c]; }
     assert(text.len > 0us, "the shared library should define symbols");
     for i in 0us .. text.len {
         if (i + 11us <= text.len && text[i .. i + 11us] == "engineValue") {
@@ -1660,5 +1660,5 @@ __test shared_target_leaves_host_provided_out {
     mgr:.buildTargets(dir, mkBuildArgs(), cfg, copy ["host" => ()]);
     let dmut proc = copy SubProcess(dir.push("host").toStr(), [], cwd-> dir);
     proc:.start();
-    assert(proc:.wait() == 0, "the executable should define what the shared library left to it");
+    assert(proc:.waitBlocking() == 0, "the executable should define what the shared library left to it");
 }

@@ -22,7 +22,7 @@ fn mkArtifact(dir: Path, name: [c8], code: [c8])
 
     let dmut proc = copy SubProcess("chmod", copy ["+x", dir.push(name).toStr()], cwd-> dir);
     proc:.start();
-    proc:.wait();
+    proc:.waitBlocking();
 }
 
 /**
@@ -42,7 +42,7 @@ fn mkArgRecordingArtifact(dir: Path, name: [c8], witness: [c8])
 
     let dmut proc = copy SubProcess("chmod", copy ["+x", dir.push(name).toStr()], cwd-> dir);
     proc:.start();
-    proc:.wait();
+    proc:.waitBlocking();
 }
 
 /**
@@ -61,7 +61,7 @@ fn mkSignalKilledArtifact(dir: Path, name: [c8])
 
     let dmut proc = copy SubProcess("chmod", copy ["+x", dir.push(name).toStr()], cwd-> dir);
     proc:.start();
-    proc:.wait();
+    proc:.waitBlocking();
 }
 
 __test reject_library_target_run {
@@ -184,7 +184,7 @@ __test unittest_run_sets_environment {
 
     let dmut proc = copy SubProcess("chmod", copy ["+x", dir.push("myapp.test").toStr()], cwd-> dir);
     proc:.start();
-    proc:.wait();
+    proc:.waitBlocking();
 
     let dmut args = copy Dict();
     args["resume"] = copy Bool(true);
@@ -223,7 +223,7 @@ __test run_executes_artifact_of_output_dir_from_package_directory {
 
     let dmut proc = copy SubProcess("chmod", copy ["+x", dir.push("bin").push("app").toStr()], cwd-> dir);
     proc:.start();
-    proc:.wait();
+    proc:.waitBlocking();
 
     assert(RepoRunner(dir, copy Dict(), cfg, namedTarget(cfg, "app"), false).run() == 4,
            "the artifact of the output directory should be the one run");
