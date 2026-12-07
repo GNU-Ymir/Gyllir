@@ -51,7 +51,8 @@ not explain.</p>
     <li><strong>Run the pre-build <a href="manifest.html#commands">commands</a></strong>
         (<code>post = false</code>).</li>
     <li><strong>Compile the changed modules</strong> to YIL bytecode, in parallel, then assemble
-        every YIL file of the target into one object.</li>
+        every YIL file of the target into one object, in parallel as well outside a release
+        build.</li>
     <li><strong>Compile the <a href="targets.html#c-sources-section">C sources</a></strong>, if the
         target declares any.</li>
     <li><strong>Finalize</strong>: link the executable, or write the library archive.</li>
@@ -106,6 +107,16 @@ rebuild of the other one.</p>
 <code>.yil</code> bytecode file. A module is recompiled when its source is newer than its cached
 result, or when something it depends on has been recompiled. The surviving YIL files are then
 assembled into the target's object, and only that step is repeated when nothing else changed.</p>
+
+<p>That assembly is where the code is generated. A release build runs it as one compiler process
+over every YIL file, so that the optimizer inlines a module into another. Any other build first has the
+compiler clean the YIL files: an instance of a template is written in the file of every module
+using it, and a file can hold a definition a newer one replaces, so the compiler keeps the one it
+would keep compiling them together, and leaves each symbol in a single file. The cleaned files are
+then cut into as many blocks of about the same size as there are compilation threads
+(<code>-j</code>), each block compiled into an object of its own, and the objects merged with
+<code>ld -r</code> into the single object of the target. A compiler too old to clean them compiles
+them in one process.</p>
 
 <p>A change that the dates of the sources do not show drops the cache of the target instead, so
 that everything is recompiled: another compiler or std lib, other
