@@ -3,6 +3,16 @@ in builder;
 use gyllir::{config::_, repo::_, utils};
 
 use std::{config, env, fs, io, stream, time};
+use std::algorithm::sorting;
+
+/**
+ * @returns: the size of a file in bytes, 0 when it cannot be read
+ * */
+fn fileSizeOf(file: Path)-> usize {
+    fs::fileSize(file).bytes
+} catch {
+    _ => { 0us }
+}
 
 /**
  * Build a repository
@@ -808,21 +818,143 @@ pub record RepoBuilder {
     }
 
     /**
-     * Remove all old symbols from old object file, and relink it with the new one
+     * Cut the YIL files of a target into blocks of about the same size, the largest file first
      * @params:
-     *    - files: the list of source files that have been recompiled
-     *    - cacheDir: the directory containing the result objects
+     *    - files: the YIL files of the target
+     *    - nbThreads: the number of blocks wanted
+     * @returns: at most nbThreads blocks, none of them empty
+     * */
+    pub fn cutYILList(self, files: [Path], nbThreads: u32)-> [[Path]] {
+        let nb = if (cast!usize(nbThreads) < files.len) { cast!usize(nbThreads) } else { files.len };
+        if (nb <= 1us) { return copy [files]; }
+
+        let sized = sort(copy [(fileSizeOf(f), f) for f in files], |a, b| => a._0 > b._0);
+        let mut blocks: [mut [Path]] = copy [[] for _ in 0us .. nb];
+        let mut weights: [mut usize] = copy [0us for _ in 0us .. nb];
+        for s in sized {
+            let mut lightest = 0us;
+            for i in 1us .. nb {
+                if (weights[i] < weights[lightest]) { lightest = i; }
+            }
+
+            blocks[lightest] ~= [s._1];
+            weights[lightest] += s._0;
+        }
+
+        blocks
+    }
+
+    /**
+     * Compile the YILs of a target into its object file, the step where its code is generated.
+     * A release build compiles them in one compiler process, in which a module inlines the
+     * functions of the others. Any other build has them cleaned first, then compiles one block
+     * of the cleaned files per thread into an object of its own, the blocks being merged into the
+     * object file by a relocatable link; with a compiler that cannot clean them, in one process.
+     * @params:
+     *    - dstFile: the object file to write
+     *    - yilDir: the directory holding the YIL files of the target
      * */
     fn buildObject(self, dmut context: &GyllirManager, dstFile: Path, yilDir: Path) {
         utils::log::info("Compiling", "object file ", dstFile.file(), " from YIL bytecodes");
-        let yilFiles = self.listFilesInDir(yilDir, yilDir, defaults::__YIL_EXTENSION__);
-        let options  = self.createObjectOptions(copy [yilDir.push(f) for f in yilFiles], dstFile);
+        let yilFiles = copy [yilDir.push(f) for f in self.listFilesInDir(yilDir, yilDir, defaults::__YIL_EXTENSION__)];
+        let release  = if let Ok(Bool(value-> _ = true)) = self._args["release"]? { true } else { false };
+        let cleanDir = dstFile.parent().push(defaults::__YIL_CLEAN_DIR__);
 
-        if (!context.runProcess(self._cfg.compiler, options, cwd-> self._cwd, verbose-> self._verbose)) {
+        let cleaned = if (release || self._nbThreads <= 1u32 || yilFiles.len <= 1us) {
+            none
+        } else {
+            self.cleanYILFiles(alias context, yilFiles, cleanDir)
+        };
+
+        let success = if let Ok(files) = cleaned {
+            self.buildObjectInBlocks(alias context, dstFile, self.cutYILList(files, self._nbThreads))
+        } else {
+            context.runProcess(self._cfg.compiler, self.createObjectOptions(yilFiles, dstFile), cwd-> self._cwd, verbose-> self._verbose)
+        };
+
+        self.removeCleanDir(cleanDir);
+        if (!success) {
             self.reportCompilerFailure("failed to assemble the object file of target");
             etc::c::process::_yrt_exit(-1);
             panic;
         }
+    }
+
+    /**
+     * Have the compiler rewrite the YILs of a target without the definitions it would drop
+     * compiling them together: the copy of a template instance written by every module using it,
+     * a definition a newer file replaces. It keeps the one it would keep(a strong definition over
+     * a weak one, the newest between two of a kind), so each symbol is left defined in one file
+     * and the blocks can be compiled apart.
+     * @params:
+     *    - yilFiles: the YIL files of the target
+     *    - cleanDir: the directory to write the cleaned files to
+     * @returns: the cleaned files, in the order of 'yilFiles', none when the compiler wrote them
+     *    not(a gyc without the clean phase writes nothing)
+     * */
+    prv fn cleanYILFiles(self, dmut context: &GyllirManager, yilFiles: [Path], cleanDir: Path)-> ([Path])? {
+        self.removeCleanDir(cleanDir);
+
+        let options = self.createObjectOptions(yilFiles, cleanDir.push("clean").addExtension(defaults::__OBJECT_EXTENSION__))
+            ~ ["-fyil", cleanDir.toStr()];
+        if (!context.runProcess(self._cfg.compiler, options, cwd-> self._cwd, verbose-> self._verbose)) {
+            return none;
+        }
+
+        let cleaned = copy [cleanDir.push(f.file()) for f in yilFiles];
+        for c in cleaned if !fs::isFile(c) {
+            return none;
+        }
+
+        cleaned?
+    }
+
+    /**
+     * Remove the directory the YILs of a target are cleaned into, if any
+     * */
+    prv fn removeCleanDir(self, cleanDir: Path) {
+        if (fs::isDir(cleanDir)) {
+            fs::removeDir(cleanDir, recursive-> true);
+        }
+    } catch {
+        _ => {
+            utils::log::warn("Warning", "failed to remove ", cleanDir.toStr());
+        }
+    }
+
+    /**
+     * Compile each block of YIL files into an object of its own, one thread per block, and merge
+     * them into the object file of the target
+     * @params:
+     *    - dstFile: the object file to write
+     *    - blocks: the YIL files of the target, cut in blocks
+     * @returns: true iif every block compiled and the merge succeeded
+     * */
+    prv fn buildObjectInBlocks(self, dmut context: &GyllirManager, dstFile: Path, blocks: [[Path]])-> bool {
+        let parts = copy [Path(dstFile.toStr() ~ "." ~ std::conv::to!{[c8]}(i) ~ "." ~ defaults::__OBJECT_EXTENSION__) for i, _ in blocks];
+
+        let mut workers: [mut future-> bool] = [];
+        for i, b in blocks {
+            workers ~= copy [spawn context.runProcess(self._cfg.compiler, self.createObjectOptions(b, parts[i]), cwd-> self._cwd, verbose-> self._verbose)];
+        }
+
+        let mut success = true;
+        for i in 0us .. workers.len {
+            if (!workers[i].value) {
+                success = false;
+            }
+        }
+
+        if (success) {
+            let options = copy ["-r", "-o", dstFile.toStr()] ~ copy [p.toStr() for p in parts];
+            success = context.runProcess(defaults::__LD_COMMAND__, options, cwd-> self._cwd, verbose-> self._verbose);
+        }
+
+        for p in parts if fs::isFile(p) {
+            self.removeCacheFile(p);
+        }
+
+        success
     }
 
     /**
