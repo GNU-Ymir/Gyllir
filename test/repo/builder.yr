@@ -675,6 +675,80 @@ __test target_flags_reach_the_unittest_link_step {
     assert(indexOf(options, "-O3") < options.len - 1us, "a release build should be optimized");
 }
 
+/**
+ * Create one file per size, holding that many bytes
+ * @returns: the files, in the order of the sizes
+ * */
+fn mkSizedFiles(sizes: [usize])-> [Path]
+    throws FsError
+{
+    let dir = fs::tempDirectory(prefix-> "gyllir_blocks_test_");
+    let mut res: [Path] = [];
+    for i, s in sizes {
+        let p = dir.push("m" ~ std::conv::to!{[c8]}(i)).addExtension(defaults::__YIL_EXTENSION__);
+        let mut content: [c8] = [];
+        for _ in 0us .. s {
+            content ~= "y";
+        }
+
+        let dmut f = File::create(p, write-> true);
+        f:.write(content);
+        f:.close();
+        res ~= [p];
+    }
+
+    res
+}
+
+/**
+ * @returns: the number of bytes of the files of a block
+ * */
+fn blockSize(block: [Path])-> usize {
+    let mut res = 0us;
+    for f in block {
+        res += fs::fileSize(f).bytes;
+    }
+
+    res
+} catch {
+    _ => { 0us }
+}
+
+__test cut_yil_list_balances_blocks_by_size {
+    // The YILs of a target are compiled into its object one block per thread, cut so that the blocks
+    // weigh about the same: the largest file goes first, each one to the lightest block
+    let files   = mkSizedFiles(copy [10us, 50us, 30us, 20us, 40us]);
+    let builder = mkBuilder(Path("/project"));
+
+    let blocks = builder.cutYILList(files, 2u32);
+    assert(blocks.len == 2us, "there should be one block per thread");
+    assert(blocks[0].len + blocks[1].len == files.len, "every file should be in a block");
+    for f in files {
+        let mut found = 0us;
+        for b in blocks {
+            for g in b if g == f { found += 1us; }
+        }
+
+        assert(found == 1us, "a file should be in exactly one block");
+    }
+
+    let (a, b) = (blockSize(blocks[0]), blockSize(blocks[1]));
+    assert((if (a > b) { a - b } else { b - a }) <= 10us, "the blocks should weigh about the same");
+}
+
+__test cut_yil_list_never_makes_an_empty_block {
+    // A target with fewer YILs than threads gets one block per file, and a single thread a single block
+    let files   = mkSizedFiles(copy [10us, 20us]);
+    let builder = mkBuilder(Path("/project"));
+
+    let blocks = builder.cutYILList(files, 8u32);
+    assert(blocks.len == 2us && blocks[0].len == 1us && blocks[1].len == 1us,
+           "there should be one block per file when there are more threads than files");
+
+    let single = builder.cutYILList(files, 1u32);
+    assert(single.len == 1us && single[0].len == 2us, "a single thread should get every file");
+}
+
 __test target_flags_reach_the_object_step {
     // The YILs are compiled into the object file by a compiler invocation of its own, where the code
     // is generated: a code generation flag of the target only matters there
