@@ -39,7 +39,7 @@ pub record GitManager {
         let dmut proc = copy SubProcess("git", copy ["init"], cwd-> self._cwd);
         proc:.start();
 
-        let code = proc:.wait();
+        let code = proc:.waitBlocking();
         if (code != 0) {
             throw copy GitError(GitErrorCode::ALREADY_INIT, self.readAll(alias proc.stderr));
         }
@@ -59,7 +59,7 @@ pub record GitManager {
         let dmut proc = copy SubProcess("git", copy ["clone", url, self._cwd.file()], cwd-> parent);
         proc:.start();
 
-        let code = proc:.wait();
+        let code = proc:.waitBlocking();
         if (code != 0) {
             throw copy GitError(GitErrorCode::UNKNOWN, self.readAll(alias proc.stderr));
         }
@@ -83,7 +83,7 @@ pub record GitManager {
                                         cwd-> parent);
         proc:.start();
 
-        let code = proc:.wait();
+        let code = proc:.waitBlocking();
         if (code != 0) {
             throw copy GitError(GitErrorCode::UNKNOWN, self.readAll(alias proc.stderr));
         }
@@ -104,7 +104,7 @@ pub record GitManager {
         let dmut proc = copy SubProcess("git", copy ["show", tag ~ ":" ~ path], cwd-> self._cwd);
         proc:.start();
 
-        let code = proc:.wait();
+        let code = proc:.waitBlocking();
         if (code != 0) {
             throw copy GitError(GitErrorCode::UNKNOWN, self.readAll(alias proc.stderr));
         }
@@ -122,11 +122,11 @@ pub record GitManager {
     {
         let dmut proc = copy SubProcess("git", copy ["remote", "add", "origin", url], cwd-> self._cwd);
         proc:.start();
-        let code = proc:.wait();
+        let code = proc:.waitBlocking();
         if (code != 0) {
             let dmut proc2 = copy SubProcess("git", copy ["remote", "set-url", "origin", url], cwd-> self._cwd);
             proc2:.start();
-            let code2 = proc2:.wait();
+            let code2 = proc2:.waitBlocking();
             if (code2 != 0) {
                 throw copy GitError(GitErrorCode::UNKNOWN, self.readAll(alias proc.stderr));
             }
@@ -142,7 +142,7 @@ pub record GitManager {
         let dmut proc = copy SubProcess("git", copy ["push", "origin"] ~ tags, cwd-> self._cwd);
         proc:.start();
 
-        let code = proc:.wait();
+        let code = proc:.waitBlocking();
         if (code != 0) {
             throw copy GitError(GitErrorCode::UNKNOWN, self.readAll(alias proc.stderr));
         }
@@ -157,7 +157,7 @@ pub record GitManager {
         let dmut proc = copy SubProcess("git", copy ["pull", "origin", tag], cwd-> self._cwd);
         proc:.start();
 
-        let code = proc:.wait();
+        let code = proc:.waitBlocking();
         if (code != 0) {
             throw copy GitError(GitErrorCode::UNKNOWN, self.readAll(alias proc.stderr));
         }
@@ -174,7 +174,7 @@ pub record GitManager {
         let parent    = path.parent();
         let dmut proc = copy SubProcess("git", copy ["add", path.file()], cwd-> parent);
         proc:.start();
-        let code = proc:.wait();
+        let code = proc:.waitBlocking();
         if (code != 0) {
             throw copy GitError(GitErrorCode::UNKNOWN, self.readAll(alias proc.stderr));
         }
@@ -190,7 +190,7 @@ pub record GitManager {
     {
         let dmut proc = copy SubProcess("git", copy ["branch", name], cwd-> self._cwd);
         proc:.start();
-        let code = proc:.wait();
+        let code = proc:.waitBlocking();
         if (code != 0) {
             throw copy GitError(GitErrorCode::UNKNOWN, self.readAll(alias proc.stderr));
         }
@@ -206,7 +206,7 @@ pub record GitManager {
     {
         let dmut proc = copy SubProcess("git", copy ["branch", "-D", name], cwd-> self._cwd);
         proc:.start();
-        let code = proc:.wait();
+        let code = proc:.waitBlocking();
         if (code != 0) {
             throw copy GitError(GitErrorCode::UNKNOWN, self.readAll(alias proc.stderr));
         }
@@ -220,7 +220,7 @@ pub record GitManager {
     {
         let dmut proc = copy SubProcess("git", copy ["tag", name], cwd-> self._cwd);
         proc:.start();
-        let code = proc:.wait();
+        let code = proc:.waitBlocking();
         if (code != 0) {
             throw copy GitError(GitErrorCode::UNKNOWN, self.readAll(alias proc.stderr));
         }
@@ -234,7 +234,7 @@ pub record GitManager {
     {
         let dmut proc = copy SubProcess("git", copy ["tag", "-d", name], cwd-> self._cwd);
         proc:.start();
-        let code = proc:.wait();
+        let code = proc:.waitBlocking();
         if (code != 0) {
             throw copy GitError(GitErrorCode::UNKNOWN, self.readAll(alias proc.stderr));
         }
@@ -248,7 +248,7 @@ pub record GitManager {
     {
         let dmut proc = copy SubProcess("git", copy ["fetch", "--tags", "--depth=1"], cwd-> self._cwd);
         proc:.start();
-        let code = proc:.wait();
+        let code = proc:.waitBlocking();
         if (code != 0) {
             throw copy GitError(GitErrorCode::UNKNOWN, self.readAll(alias proc.stderr));
         }
@@ -265,7 +265,7 @@ pub record GitManager {
     {
         let dmut proc = copy SubProcess("git", copy ["fetch", "origin", "--tags"], cwd-> self._cwd);
         proc:.start();
-        let code = proc:.wait();
+        let code = proc:.waitBlocking();
         if (code != 0) {
             throw copy GitError(GitErrorCode::UNKNOWN, self.readAll(alias proc.stderr));
         }
@@ -281,7 +281,7 @@ pub record GitManager {
     {
         let dmut proc = copy SubProcess("git", copy ["checkout", name], cwd-> self._cwd);
         proc:.start();
-        let code = proc:.wait();
+        let code = proc:.waitBlocking();
         if (code != 0) {
             throw copy GitError(GitErrorCode::UNKNOWN, self.readAll(alias proc.stderr));
         }
@@ -295,7 +295,7 @@ pub record GitManager {
     {
         let dmut proc = copy SubProcess("git", copy ["commit", "-m", message], cwd-> self._cwd);
         proc:.start();
-        let code = proc:.wait();
+        let code = proc:.waitBlocking();
         if (code != 0) {
             throw copy GitError(GitErrorCode::UNKNOWN, self.readAll(alias proc.stderr));
         }
@@ -318,7 +318,7 @@ pub record GitManager {
         let current = {
             let dmut proc = copy SubProcess("git", copy ["rev-parse", "--abbrev-ref", "HEAD"], cwd-> self._cwd);
             proc:.start();
-            let code = proc:.wait();
+            let code = proc:.waitBlocking();
             if (code != 0) {
                 throw copy GitError(GitErrorCode::UNKNOWN, self.readAll(alias proc.stderr));
             }
@@ -328,7 +328,7 @@ pub record GitManager {
         let fst = {
             let dmut proc = copy SubProcess("git", copy ["tag"], cwd-> self._cwd);
             proc:.start();
-            let code = proc:.wait();
+            let code = proc:.waitBlocking();
             if (code != 0) {
                 throw copy GitError(GitErrorCode::UNKNOWN, self.readAll(alias proc.stderr));
             }
@@ -338,7 +338,7 @@ pub record GitManager {
         let scd = {
             let dmut proc = copy SubProcess("git", copy ["branch", "--format", "%(refname:short)"], cwd-> self._cwd);
             proc:.start();
-            let code = proc:.wait();
+            let code = proc:.waitBlocking();
             if (code != 0) {
                 throw copy GitError(GitErrorCode::UNKNOWN, self.readAll(alias proc.stderr));
             }
@@ -362,7 +362,7 @@ pub record GitManager {
         let dmut proc = copy SubProcess("git", copy ["ls-remote", "--tags", url], cwd-> self._cwd);
         proc:.start();
 
-        let code = proc:.wait();
+        let code = proc:.waitBlocking();
         if (code != 0) {
             throw copy GitError(GitErrorCode::UNKNOWN, self.readAll(alias proc.stderr));
         }
@@ -379,7 +379,7 @@ pub record GitManager {
         let fst = {
             let dmut proc = copy SubProcess("git", copy ["rev-parse", "--abbrev-ref", "HEAD"], cwd-> self._cwd);
             proc:.start();
-            let code = proc:.wait();
+            let code = proc:.waitBlocking();
             if (code != 0) {
                 throw copy GitError(GitErrorCode::UNKNOWN, self.readAll(alias proc.stderr));
             }
@@ -397,7 +397,7 @@ pub record GitManager {
     {
         let dmut proc = copy SubProcess("git", copy ["rev-parse", "HEAD"], cwd-> self._cwd);
         proc:.start();
-        let code = proc:.wait();
+        let code = proc:.waitBlocking();
         if (code != 0) {
             throw copy GitError(GitErrorCode::UNKNOWN, self.readAll(alias proc.stderr));
         }
@@ -415,7 +415,7 @@ pub record GitManager {
         let dmut proc = copy SubProcess("git", copy ["cat-file", "-e", sha ~ "^{commit}"], cwd-> self._cwd);
         proc:.start();
 
-        proc:.wait() == 0
+        proc:.waitBlocking() == 0
     } catch {
         _ => { false }
     }
@@ -430,7 +430,7 @@ pub record GitManager {
                                         cwd-> self._cwd);
         proc:.start();
 
-        proc:.wait() == 0
+        proc:.waitBlocking() == 0
     } catch {
         _ => { false }
     }
@@ -441,7 +441,7 @@ pub record GitManager {
     pub fn getRemote(self)-> [c8] {
         let dmut proc = copy SubProcess("git", copy ["remote", "get-url", "origin"], cwd-> self._cwd);
         proc:.start();
-        if (proc:.wait() != 0) { return ""; }
+        if (proc:.waitBlocking() != 0) { return ""; }
 
         self.trimEnd(self.readAll(alias proc.stdout))
     } catch {
@@ -458,7 +458,7 @@ pub record GitManager {
         {
             let dmut proc = copy SubProcess("git", copy ["config", "--global", "--get", "user.name"], cwd-> self._cwd);
             proc:.start();
-            let code = proc:.wait();
+            let code = proc:.waitBlocking();
             if (code != 0) {
                 throw copy GitError(GitErrorCode::UNKNOWN, self.readAll(alias proc.stderr));
             }
@@ -469,7 +469,7 @@ pub record GitManager {
         {
             let dmut proc = copy SubProcess("git", copy ["config", "--global", "--get", "user.email"], cwd-> self._cwd);
             proc:.start();
-            let code = proc:.wait();
+            let code = proc:.waitBlocking();
             if (code != 0) {
                 throw copy GitError(GitErrorCode::UNKNOWN, self.readAll(alias proc.stderr));
             }
@@ -538,7 +538,7 @@ pub record GitManager {
      * */
     prv fn readAll(self, dmut pipe: &core::concurrency::IPipe)-> [c8] {
         let mut str: [c8] = [];
-        while let Ok(c) = pipe:.read!c8()? {
+        while let Ok(c) = pipe:.readBlocking!c8()? {
             str ~= [c];
         }
 
