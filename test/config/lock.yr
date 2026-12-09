@@ -319,7 +319,7 @@ __test package_survives_round_trip {
 
 __test empty_lock_file_defaults {
     // A default constructed lock file is at the current lock format, and locks nothing
-    let l = LockFile();
+    let l = copy LockFile();
 
     assert(l.lockVersion == gyllir::config::lock::__LOCK_VERSION__, "default lock version should be the current one");
     assert(l[].len == 0us, "a default lock file should lock no package");
@@ -327,7 +327,7 @@ __test empty_lock_file_defaults {
 
 __test deserialize_full_lock_file {
     // Deserializing a lock file declaring several packages
-    let l = LockFile(json #{
+    let l = copy LockFile(json #{
         "lock-version" : 1,
         "package" : [
             {"name" : "foo", "url" : {"git" : "git@host.com:org/foo.git"}, "version" : "1.0.0", "sha" : "aaa111"},
@@ -350,7 +350,7 @@ __test deserialize_full_lock_file {
 
 __test missing_package_table_defaults_to_empty {
     // A lock file declaring no "package" table locks nothing, rather than being rejected
-    let l = LockFile(json #{"lock-version" : 1});
+    let l = copy LockFile(json #{"lock-version" : 1});
 
     assert(l[].len == 0us, "a lock file with no \"package\" table should lock nothing");
 }
@@ -361,7 +361,7 @@ __test missing_lock_version_rejected {
     {
         let dmut d = copy Dict();
         d["package"] = copy Dict();
-        LockFile(d);
+        copy LockFile(d);
     } catch {
         a: &AssertError => { msg = a.msg; }
     }
@@ -373,7 +373,7 @@ __test non_integer_lock_version_rejected {
     // A non integer "lock-version" is rejected
     let mut msg = "";
     {
-        LockFile(json #{"lock-version" : "1"});
+        copy LockFile(json #{"lock-version" : "1"});
     } catch {
         a: &AssertError => { msg = a.msg; }
     }
@@ -386,7 +386,7 @@ __test newer_lock_version_rejected {
     // rejected rather than best-effort parsed
     let mut msg = "";
     {
-        LockFile(json #{"lock-version" : 2});
+        copy LockFile(json #{"lock-version" : 2});
     } catch {
         a: &AssertError => { msg = a.msg; }
     }
@@ -401,7 +401,7 @@ __test non_table_package_entry_rejected {
     // "package" declaring something other than an array of tables is rejected
     let mut msg = "";
     {
-        LockFile(json #{"lock-version" : 1, "package" : "not-a-table"});
+        copy LockFile(json #{"lock-version" : 1, "package" : "not-a-table"});
     } catch {
         a: &AssertError => { msg = a.msg; }
     }
@@ -414,7 +414,7 @@ __test non_dict_package_element_rejected {
     // A '[[package]]' array element that is not itself a table is rejected
     let mut msg = "";
     {
-        LockFile(json #{"lock-version" : 1, "package" : ["not-a-table"]});
+        copy LockFile(json #{"lock-version" : 1, "package" : ["not-a-table"]});
     } catch {
         a: &AssertError => { msg = a.msg; }
     }
@@ -426,7 +426,7 @@ __test package_missing_name_rejected {
     // A '[[package]]' entry declaring no "name" is rejected: there is nothing to key it under
     let mut msg = "";
     {
-        LockFile(json #{"lock-version" : 1, "package" : [{"version" : "1.0.0"}]});
+        copy LockFile(json #{"lock-version" : 1, "package" : [{"version" : "1.0.0"}]});
     } catch {
         a: &AssertError => { msg = a.msg; }
     }
@@ -439,7 +439,7 @@ __test package_entry_error_named_by_lock_file {
     // An invalid '[[package]]' entry is named by the error the same way as every other table
     let mut msg = "";
     {
-        LockFile(json #{"lock-version" : 1, "package" : [{"name" : "foo", "version" : "1.0.0"}]});
+        copy LockFile(json #{"lock-version" : 1, "package" : [{"name" : "foo", "version" : "1.0.0"}]});
     } catch {
         a: &AssertError => { msg = a.msg; }
     }
@@ -455,7 +455,7 @@ __test unknown_top_level_field_rejected {
     // An entry that is not "lock-version" or "package" is rejected rather than ignored
     let mut msg = "";
     {
-        LockFile(json #{"lock-version" : 1, "checksum-kind" : "sha256"});
+        copy LockFile(json #{"lock-version" : 1, "checksum-kind" : "sha256"});
     } catch {
         a: &AssertError => { msg = a.msg; }
     }
@@ -467,7 +467,7 @@ __test non_table_lock_file_rejected {
     // A lock file built from something else than a table is rejected
     let mut msg = "";
     {
-        LockFile(copy Str("not-a-dict"));
+        copy LockFile(copy Str("not-a-dict"));
     } catch {
         a: &AssertError => { msg = a.msg; }
     }
@@ -553,7 +553,7 @@ __test to_toml_is_read_back_by_the_parser {
                             sha-> "a1b2c3"));
     l:.insert("zeta", LockedPackage(Url("local:../zeta"), Version(0u32, 1u32, 0u32)));
 
-    let back = LockFile(std::config::toml::parse(l.toToml()));
+    let back = copy LockFile(std::config::toml::parse(l.toToml()));
 
     assert(back.lockVersion == l.lockVersion, "the lock version should survive the dump");
     assert(back[].len == 2us, "every package should survive the dump");
@@ -580,13 +580,13 @@ __test to_toml_writes_and_reads_back_the_bundled_std {
                    ~ "\n[[package]]\nname = \"std\"\nurl = \"git:host:std.git\"\nversion = \"4.0.1\"\nbundled = true\n";
     assert(l.toToml() == expected, "unexpected lock file content:\n" ~ l.toToml());
 
-    let back = LockFile(std::config::toml::parse(l.toToml()));
+    let back = copy LockFile(std::config::toml::parse(l.toToml()));
     if let Ok(s) = back[]["std"] {
         assert(s.bundled, "the bundled flag should survive the dump");
         assert(s.version == Version(4u32, 0u32, 1u32), "unexpected version after the dump");
     } else assert(false, "expected a locked \"std\" package after the dump");
 
-    let again = LockFile(back.serialize());
+    let again = copy LockFile(back.serialize());
     if let Ok(s) = again[]["std"] {
         assert(s.bundled, "the bundled flag should survive the serialize round trip");
     } else assert(false, "expected a locked \"std\" package after the round trip");
@@ -594,15 +594,15 @@ __test to_toml_writes_and_reads_back_the_bundled_std {
 
 __test to_toml_of_an_empty_lock_file {
     // An empty lock file is still a valid one
-    let l    = LockFile();
-    let back = LockFile(std::config::toml::parse(l.toToml()));
+    let l    = copy LockFile();
+    let back = copy LockFile(std::config::toml::parse(l.toToml()));
 
     assert(back[].len == 0us, "an empty lock file should lock nothing after a dump");
 }
 
 __test lock_file_survives_round_trip {
     // A fully populated lock file survives a serialize/parse round trip
-    let l = LockFile(json #{
+    let l = copy LockFile(json #{
         "lock-version" : 1,
         "package" : [
             {
@@ -616,7 +616,7 @@ __test lock_file_survives_round_trip {
         ]
     });
 
-    let back = LockFile(l.serialize());
+    let back = copy LockFile(l.serialize());
 
     assert(back.lockVersion == l.lockVersion, "the lock version should survive the round trip");
     assert(back[].len == l[].len, "every package should survive the round trip");
