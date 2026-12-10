@@ -133,8 +133,9 @@ pub fn compilerStdVersion(compiler: [c8] = "gyc")-> [c8] {
  *    - compiler: the name of the compiler binary
  * @returns: '[<the compiler's own include/ymir/<ver> directory>]', or '[]' if it could not be
  *    found(a compiler too old to support '-print-prog-name', or a non-standard install layout)
+ * @info: the directory next to the 'ymir1' the compiler names, the layout of gyc
  * */
-pub fn compilerCoreVersionDir(compiler: [c8] = "gyc")-> [Path] {
+fn progNameCoreVersionDir(compiler: [c8])-> [Path] {
     let dmut proc = copy SubProcess(compiler, copy ["-print-prog-name=ymir1"s8]);
     proc:.start();
 
@@ -169,6 +170,59 @@ pub fn compilerCoreVersionDir(compiler: [c8] = "gyc")-> [Path] {
     empty
 } catch {
     _ => []
+}
+
+/**
+ * @returns: the 'major.minor' of the version `version`("4.4.3" gives "4.4"), `version` when it has no minor
+ * */
+pub fn majorMinor(version: [c8])-> [c8] {
+    let mut dots = 0us;
+    for i, c in version {
+        if (c == '.') {
+            dots += 1us;
+            if (dots == 2us) { return version[0us .. i]; }
+        }
+    }
+
+    version
+}
+
+/**
+ * Locates the std include directory of a compiler that does not drive a 'ymir1' (a compiler other
+ * than gyc, which does not answer '-print-prog-name=ymir1'): the one of the midgard its '--version'
+ * names, in '/usr/include/ymir/<major.minor>/'
+ * @params:
+ *    - compiler: the name of the compiler binary
+ *    - prefix: the prefix of the 'include/ymir' directory
+ * @returns: '[<the include/ymir/<ver> directory>]', or '[]' if the compiler names no midgard, or its directory is missing
+ * */
+pub fn installedCoreVersionDir(compiler: [c8], prefix: [c8] = "/usr")-> [Path] {
+    let mut empty: [Path] = [];
+    let version = compilerStdVersion(compiler-> compiler);
+    if (version == "") return empty;
+
+    let dir = Path(prefix).push("include"s8).push("ymir"s8).push(majorMinor(version));
+    if (isFile(dir.push("core.yr"s8)) && isFile(dir.push("etc.yr"s8)) && isFile(dir.push("std.yr"s8))) {
+        return copy [dir];
+    }
+
+    empty
+}
+
+/**
+ * Locates the compiler's own bundled std include directory('<prefix>/include/ymir/<ver>/'), the
+ * one '-iprefix' redirects when a '[std]' resolves a version other than the one bundled with the
+ * compiler (see 'progNameCoreVersionDir' for why)
+ * @params:
+ *    - compiler: the name of the compiler binary
+ * @returns: '[<the compiler's own include/ymir/<ver> directory>]', next to its 'ymir1' when it names
+ *    one, in '/usr/include/ymir' for the midgard of its '--version' otherwise, '[]' if neither is found
+ * */
+pub fn compilerCoreVersionDir(compiler: [c8] = "gyc")-> [Path] {
+    let found = progNameCoreVersionDir(compiler);
+    if (found.len != 0us) return found;
+
+    installedCoreVersionDir(compiler)
 }
 
 /**
