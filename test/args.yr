@@ -125,6 +125,23 @@ __test runnable_compiler_without_midgard_line_reports_no_std_version {
            "a compiler with no 'Midgard version' line should report an empty std lib version");
 }
 
+__test major_minor_of_version {
+    assert(majorMinor("4.4.3") == "4.4", "the patch number should be dropped");
+    assert(majorMinor("4.4") == "4.4", "a major.minor version should be kept as it is");
+    assert(majorMinor("4") == "4", "a version with no minor should be kept as it is");
+}
+
+__test unknown_compiler_has_no_installed_core_dir {
+    // A compiler that cannot be run names no midgard, so no include directory is found for it
+    assert(installedCoreVersionDir("gyllir-no-such-compiler").len == 0us, "an unknown compiler should have no include directory");
+    assert(installedCoreVersionDir("echo").len == 0us, "a compiler with no 'Midgard version' line should have no include directory");
+}
+
+__test installed_core_dir_of_a_midgard_missing_from_the_prefix {
+    // The directory of the compiler's midgard must exist under the prefix
+    assert(installedCoreVersionDir("gyc", prefix-> "/gyllir-no-such-prefix").len == 0us, "a missing prefix should have no include directory");
+}
+
 __test init_recognized_as_sub_command {
     // 'init' takes no option, but it must be recognized as a sub command
     let cfg = parse(copy ["gyllir", "init"]);
