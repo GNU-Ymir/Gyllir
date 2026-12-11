@@ -1,11 +1,19 @@
 name: Release
 
-# Manual: builds and publishes gyllir_<version>_amd64.deb as a GitHub release asset. The tag
-# is a bare <gyllirVersion> (no leading `v`), read from the `version` key of gyllir.toml - bump it
-# (bump-patch/minor/major.yml) before dispatching this again for a new release. Fails instead of overwriting if the target
-# version has already been released; see release-preview.yml for a replaceable rolling build.
+# Manual. The version comes from the pull requests merged since the last release tag
+# (next-version.sh): a minor for a feature or a breaking change, a patch for fixes only, a major
+# when asked. It is written into gyllir.toml (and by tools/set-version.sh into
+# src/gyllir/args.yr), the `package` stage of the Dockerfile builds, tests and packages
+# gyllir_<version>_amd64.deb from that tree, then the `chore: release <version>` commit and its
+# tag (a bare <version>, no leading `v`) are pushed onto the commit released, and the .deb is
+# published. Fails instead of overwriting if that version is already tagged or released.
 on:
   workflow_dispatch:
+    inputs:
+      major:
+        description: "Release a new major version"
+        type: boolean
+        default: false
 
 permissions:
   contents: write
@@ -14,7 +22,7 @@ jobs:
   release:
     runs-on: [self-hosted, linux, x64]
     steps:
-      # fetch-depth: 0 so the changelog step below has the history and the tags it walks.
+      # fetch-depth: 0 so the version and the changelog have the history and the tags they walk.
       - uses: actions/checkout@v7
         with:
           fetch-depth: 0
@@ -22,11 +30,24 @@ jobs:
       # The self-hosted runners have no gh CLI of their own; the release steps below need one.
       - uses: ./.github/actions/setup-gh
 
-      - name: Compute versions and tag name
+      - name: Compute the version
         id: version
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          MAJOR: ${{ inputs.major }}
         run: |
+          set -euo pipefail
           . ./YMIR_VERSION
-          GYLLIR_VERSION="$(bash .github/scripts/gyllir-version.sh)"
+          GYLLIR_VERSION="$(bash .github/scripts/next-version.sh $([ "$MAJOR" = true ] && echo --major))"
+          if [ -z "$GYLLIR_VERSION" ]; then
+            echo "::error::nothing to release: no [feat], [breaking] or [fix] pull request merged since $(bash .github/scripts/changelog.sh --print-base)"
+            exit 1
+          fi
+          if gh release view "$GYLLIR_VERSION" >/dev/null 2>&1 \
+             || git ls-remote --exit-code --tags origin "refs/tags/$GYLLIR_VERSION" >/dev/null 2>&1; then
+            echo "::error::${GYLLIR_VERSION} is already tagged or released"
+            exit 1
+          fi
           TAG_NAME="${GYLLIR_VERSION}"
           echo "gyllir_version=${GYLLIR_VERSION}" >> "$GITHUB_OUTPUT"
           echo "brokkr_version=${BROKKR_VERSION}" >> "$GITHUB_OUTPUT"
@@ -36,20 +57,6 @@ jobs:
           echo "brokkr_release_tag=${BROKKR_VERSION}" >> "$GITHUB_OUTPUT"
           echo "brokkr_asset=brokkr_${BROKKR_VERSION}_amd64.deb" >> "$GITHUB_OUTPUT"
           echo "tag_name=${TAG_NAME}" >> "$GITHUB_OUTPUT"
-
-      - name: Ensure this version has not already been released
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          TAG: ${{ steps.version.outputs.tag_name }}
-        run: |
-          if gh release view "$TAG" >/dev/null 2>&1; then
-            echo "::error::Release $TAG already exists - bump the version in gyllir.toml before releasing again."
-            exit 1
-          fi
-          if git ls-remote --exit-code --tags origin "refs/tags/$TAG" >/dev/null 2>&1; then
-            echo "::error::Tag $TAG already exists on origin (with no matching release) - bump the version in gyllir.toml before releasing again."
-            exit 1
-          fi
 
       # The release body: the build provenance line, then one entry per pull request merged
       # since the previous release (grouped by the `[kind]` of its title), then a compare link.
@@ -64,22 +71,43 @@ jobs:
           BASE="$(bash .github/scripts/changelog.sh --print-base)"
 
           {
-            echo "Gyllir ${GYLLIR_VERSION}, built with brokkr ${BROKKR_VERSION} @ ${GITHUB_SHA}."
+            echo "Gyllir ${GYLLIR_VERSION}, built with brokkr ${BROKKR_VERSION} from ${GITHUB_SHA}."
             echo
-            if [ -n "$BASE" ]; then
-              echo "## What's changed since ${BASE}"
-            else
-              echo "## What's changed"
-            fi
+            echo "## What's changed since ${BASE}"
             echo
             bash .github/scripts/changelog.sh --since "$BASE"
-            if [ -n "$BASE" ]; then
-              echo
-              echo "**Full changelog**: https://github.com/${GITHUB_REPOSITORY}/compare/${BASE}...${TAG}"
-            fi
+            echo
+            echo "**Full changelog**: https://github.com/${GITHUB_REPOSITORY}/compare/${BASE}...${TAG}"
           } > "${RUNNER_TEMP}/release-notes.md"
 
           cat "${RUNNER_TEMP}/release-notes.md" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Write the version
+        env:
+          VERSION: ${{ steps.version.outputs.gyllir_version }}
+        run: |
+          set -euo pipefail
+          # Only the first top-level `version` key: the one above the first [table] header, not the
+          # one of [compiler] or of a dependency. Same rule as gyllir-version.sh.
+          awk -v new="$VERSION" '
+            !done && /^[[:space:]]*\[/ { done = 1 }
+            !done && /^[[:space:]]*version[[:space:]]*=/ { sub(/"[^"]*"/, "\"" new "\""); done = 1 }
+            { print }
+          ' gyllir.toml > gyllir.toml.tmp
+          mv gyllir.toml.tmp gyllir.toml
+          WRITTEN="$(bash .github/scripts/gyllir-version.sh)"
+          if [ "$WRITTEN" != "$VERSION" ]; then
+            echo "::error::failed to write ${VERSION} into gyllir.toml (still reads ${WRITTEN})"
+            exit 1
+          fi
+          # A pre build command, run again by the build below, but committed here so the sources
+          # of the tag report the version they are released as.
+          sh tools/set-version.sh
+
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git commit -qam "chore: release ${VERSION}"
+          git tag "$VERSION"
 
       - uses: docker/setup-buildx-action@v4
 
@@ -113,13 +141,19 @@ jobs:
           docker cp "${CID}:/gyllir_${GYLLIR_VERSION}_amd64.deb" "./gyllir_${TAG}_amd64.deb"
           docker rm "${CID}"
 
+      # One push for the commit and its tag: refused as a whole when the branch moved since the
+      # commit released, which is then released again from the new head instead.
+      - name: Push the release commit and its tag
+        env:
+          TAG: ${{ steps.version.outputs.tag_name }}
+        run: git push --atomic origin "HEAD:refs/heads/${GITHUB_REF_NAME}" "refs/tags/${TAG}"
+
       - name: Publish release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TAG: ${{ steps.version.outputs.tag_name }}
         run: |
-          gh release create "$TAG" \
-            --target "${{ github.sha }}" \
+          gh release create "$TAG" --verify-tag \
             --title "Release $TAG" \
             --notes-file "${RUNNER_TEMP}/release-notes.md" \
             "gyllir_${TAG}_amd64.deb"

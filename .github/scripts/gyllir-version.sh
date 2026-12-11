@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Prints the package version, read from the top-level `version` key of gyllir.toml - the single
-# source of truth for it (the old root VERSION file is gone). Used by the release workflows and
-# by the bump-version action so they cannot drift on how the value is parsed.
+# source of truth for it (the old root VERSION file is gone). Used by the release workflow to check
+# the version it writes there.
 set -euo pipefail
 
 TOML="${1:-gyllir.toml}"
