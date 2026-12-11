@@ -1,7 +1,7 @@
 use gyllir::args;
 use gyllir::config::version;
 
-use std::config;
+use std::{config, fs};
 
 /**
  * Run the real gyllir command line parser
@@ -78,11 +78,13 @@ __test unknown_compiler_has_no_fingerprint {
            "an unknown compiler should have an empty fingerprint");
 }
 
-__test compiler_without_ymir1_is_fingerprinted_by_its_version {
-    // A compiler whose 'ymir1' cannot be located is told apart by its version line alone
-    // ("echo" stands in for a real compiler, and echoes the bare program name back)
-    assert(compilerFingerprint(compiler-> "echo") == compilerVersion(compiler-> "echo"),
-           "the fingerprint should be the version line when 'ymir1' cannot be located");
+__test compiler_without_ymir1_is_fingerprinted_by_its_version_and_binary {
+    // A compiler whose 'ymir1' cannot be located is told apart by its version line, and the file
+    // found on '$PATH'("echo" stands in for a real compiler, and echoes the bare program name back)
+    let expected = compilerVersion(compiler-> "echo") ~ " " ~ compilerPath("echo") ~ " ";
+    let fingerprint = compilerFingerprint(compiler-> "echo");
+    assert(compilerPath("echo") != "" && fingerprint.len > expected.len && fingerprint[0us .. expected.len] == expected,
+           "unexpected fingerprint: " ~ fingerprint);
 }
 
 __test midgard_version_line_extracted {
@@ -140,6 +142,41 @@ __test unknown_compiler_has_no_installed_core_dir {
 __test installed_core_dir_of_a_midgard_missing_from_the_prefix {
     // The directory of the compiler's midgard must exist under the prefix
     assert(installedCoreVersionDir("gyc", prefix-> "/gyllir-no-such-prefix").len == 0us, "a missing prefix should have no include directory");
+}
+
+__test compiler_named_by_its_path_has_the_core_dir_of_its_prefix {
+    // A compiler that drives no 'ymir1', named by its path(a release of the gyllir cache), reads the
+    // std lib of its own prefix
+    let root = fs::tempDirectory(prefix-> "gyllir_prefix_");
+    let bin  = root.push("usr/bin/fakec");
+    fs::createDir(bin.parent(), recursive-> true);
+    fs::writeFile(bin, "#!/bin/sh\n[ \"$1\" = \"--version\" ] || exit 2\necho 'Ymir version 1.18 fakec'\necho 'Midgard version 4.4.4'\n");
+    fs::setPermissions(bin, 0o755);
+
+    let std = root.push("usr/include/ymir/4.4");
+    fs::createDir(std, recursive-> true);
+    for f in ["core.yr", "etc.yr", "std.yr"] { fs::writeFile(std.push(f), ""); }
+
+    let found = compilerCoreVersionDir(compiler-> bin.toStr());
+    assert(found.len == 1us && found[0] == std, "the std lib of the prefix of the compiler should be found");
+}
+
+__test compiler_without_ymir1_is_fingerprinted_by_its_binary {
+    // A compiler that drives no 'ymir1' is told apart by the file it is, links followed
+    let root = fs::tempDirectory(prefix-> "gyllir_fingerprint_");
+    let bin  = root.push("fakec");
+    fs::writeFile(bin, "#!/bin/sh\n[ \"$1\" = \"--version\" ] || exit 2\necho 'Ymir version 1.18 fakec'\n");
+    fs::setPermissions(bin, 0o755);
+    fs::symlink(bin, root.push("link"));
+
+    let real = fs::canonicalize(bin).toStr();
+    assert(compilerPath(root.push("link").toStr()) == real, "a link should be followed");
+    assert(compilerPath("gyllir-no-such-compiler") == "", "an unknown compiler is no file");
+
+    let fingerprint = compilerFingerprint(compiler-> root.push("link").toStr());
+    assert(fingerprint.len > ("Ymir version 1.18 fakec " ~ real).len
+           && fingerprint[0us .. ("Ymir version 1.18 fakec " ~ real).len] == "Ymir version 1.18 fakec " ~ real,
+           "unexpected fingerprint: " ~ fingerprint);
 }
 
 __test init_recognized_as_sub_command {
