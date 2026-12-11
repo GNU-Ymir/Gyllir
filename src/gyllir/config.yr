@@ -302,7 +302,9 @@ pub record GyllirPackageConfiguration {
      * A package declaring '[targets.<name>]' tables has exactly those, and each of them is
      * self contained: 'checkTargetExclusivity' rejects the package level fields describing an
      * artifact, so there is nothing for a target to inherit. A package declaring no target has a
-     * single one synthesized from those very fields, named after the package itself.
+     * single one synthesized from those very fields, named after the package itself. The path
+     * targets are not among them('pathTargets'), and a package declaring nothing but path targets
+     * has no target at all, nothing being synthesized for it.
      *
      * @info: the synthesized target is deliberately not stored in '_targets', so that it is not
      *   written back as a '[targets.<name>]' table by 'serialize' when 'gyllir bump' rewrites
@@ -311,7 +313,7 @@ pub record GyllirPackageConfiguration {
      * */
     pub fn targets(self)-> [[c8] => Target] {
         let dmut res: [[c8] => Target] = copy [];
-        if (self._targets.len() != 0us) {
+        if (!self._targets.isEmpty()) {
             for k, t in self._targets[] {
                 res[k] = self.withPackageOutputDir(t);
             }
@@ -330,6 +332,16 @@ pub record GyllirPackageConfiguration {
                                                            synthesized-> true));
 
         res
+    }
+
+    /**
+     * The path targets of the package: the '[targets.<name>]' tables holding a 'path', each naming a
+     * sub-package with a gyllir.toml of its own(see 'gyllir::config::target::PathTarget'). They are
+     * never among 'targets', which only ever holds what this package itself compiles
+     * @returns: the path targets of the package, by name
+     * */
+    pub fn pathTargets(self)-> [[c8] => PathTarget] {
+        self._targets.paths()
     }
 
     /**
@@ -586,7 +598,7 @@ pub record GyllirPackageConfiguration {
                 d["output-dir"] = copy Str(self._outputDir);
             }
 
-            if (self._targets.len() != 0us) {
+            if (!self._targets.isEmpty()) {
                 d["targets"] = self._targets.serialize();
             }
             // the fields describing a single artifact are exclusive with the target tables: writing
@@ -665,7 +677,7 @@ pub record GyllirPackageConfiguration {
     prv fn checkTargetExclusivity(self, d: &Dict)
         throws AssertError
     {
-        if (self._targets.len() == 0us) { return; }
+        if (self._targets.isEmpty()) { return; }
 
         for k in ["type", "package-root", "test-root", "tests", "flags", "libraries", "host-provided", "exports"] {
             if let Ok(_) = d[k]? {
