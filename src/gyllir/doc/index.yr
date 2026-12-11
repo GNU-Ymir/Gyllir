@@ -260,6 +260,7 @@ pub class SymbolIndex {
             v: &Variable => { self:.push(prefix, v.name, "let", module, url); }
             g: &Global   => { self:.push(prefix, nameOf(g.name, rename), "let", module, url); }
             d: &Def      => { self:.push(prefix, nameOf(d.name, rename), defKind(d), module, url); }
+            _ => {}
         }
     }
 
@@ -322,6 +323,7 @@ pub fn defKind(d: &Def)-> [c8] {
             else if (c.isRecord) { "record" } else { "class" };
         }
         EnumType() => { return "enum"; }
+        _ => {}
     }
 
     "type"

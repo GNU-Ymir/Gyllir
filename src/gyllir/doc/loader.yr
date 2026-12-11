@@ -60,6 +60,7 @@ pub record SymbolLoader {
                 Str(value-> kind) => {
                     utils::log::warn("Warning", "undefined symbol kind: '", kind, "'");
                 }
+                _ => {}
             }
         }
 
@@ -90,6 +91,7 @@ pub record SymbolLoader {
                     }
                 }
             }
+            _ => {}
         }
 
         result
@@ -118,6 +120,7 @@ pub record SymbolLoader {
                 Str(value-> "inline") => { result.isInline = true; }
                 Str(value-> "yield")  => { result.isYield = true; }
                 Str(value-> "async")  => { result.isAsync = true; }
+                _ => {}
             }
         }
 
@@ -145,6 +148,7 @@ pub record SymbolLoader {
         if let Ok(attrs: &Array) = func["attributes"]? {
             for a in attrs[] match a {
                 Str(value-> "unsafe") => { result.isUnsafe = true; }
+                _ => {}
             }
         }
 
@@ -169,6 +173,7 @@ pub record SymbolLoader {
                 Str(value-> "abstract") => { result.isEmpty = true; }
                 Str(value-> "yield")    => { result.isYield = true; }
                 Str(value-> "async")    => { result.isAsync = true; }
+                _ => {}
             }
         }
 
@@ -724,6 +729,7 @@ pub record SymbolLoader {
                 d: &Dict => {
                     params ~= [self.loadTemplateParam(d)];
                 }
+                _ => {}
             }
         }
 
@@ -739,6 +745,7 @@ pub record SymbolLoader {
             Str(value-> "of" | "over" | "impl") => return self.loadTemplateOfVarParam(param);
             Str(value-> "class" | "record" | "entity" | "tuple" | "alias") => return self.loadTemplateVarParam(param);
             Str(value-> "variadic") => return self.loadTemplateVariadicParam(param);
+            _ => {}
         }
 
         self.loadTemplateAnyParam(param)
@@ -754,6 +761,7 @@ pub record SymbolLoader {
                 d: &Dict => {
                     inners ~= [self.loadTemplateParam(d)];
                 }
+                _ => {}
             }
         }
 
