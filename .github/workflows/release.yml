@@ -27,13 +27,10 @@ jobs:
         run: |
           . ./YMIR_VERSION
           GYLLIR_VERSION="$(bash .github/scripts/gyllir-version.sh)"
-          GCC_MAJOR="${GCC_VERSION%%.*}"
           TAG_NAME="${GYLLIR_VERSION}"
           echo "gyllir_version=${GYLLIR_VERSION}" >> "$GITHUB_OUTPUT"
-          echo "ymir_bootstrap_version=${YMIR_BOOTSTRAP_VERSION}" >> "$GITHUB_OUTPUT"
-          echo "gcc_version=${GCC_VERSION}" >> "$GITHUB_OUTPUT"
           echo "brokkr_version=${BROKKR_VERSION}" >> "$GITHUB_OUTPUT"
-          echo "gyc_asset=gyc-${GCC_MAJOR}_${YMIR_BOOTSTRAP_VERSION}_amd64.deb" >> "$GITHUB_OUTPUT"
+          echo "llvm_version=${LLVM_VERSION}" >> "$GITHUB_OUTPUT"
           echo "gyllir_release_tag=${GYLLIR_BOOTSTRAP_VERSION}" >> "$GITHUB_OUTPUT"
           echo "gyllir_asset=gyllir_${GYLLIR_BOOTSTRAP_VERSION}_amd64.deb" >> "$GITHUB_OUTPUT"
           echo "brokkr_release_tag=${BROKKR_VERSION}" >> "$GITHUB_OUTPUT"
@@ -60,8 +57,6 @@ jobs:
         env:
           TAG: ${{ steps.version.outputs.tag_name }}
           GYLLIR_VERSION: ${{ steps.version.outputs.gyllir_version }}
-          YMIR_BOOTSTRAP_VERSION: ${{ steps.version.outputs.ymir_bootstrap_version }}
-          GCC_VERSION: ${{ steps.version.outputs.gcc_version }}
           BROKKR_VERSION: ${{ steps.version.outputs.brokkr_version }}
         run: |
           set -euo pipefail
@@ -69,7 +64,7 @@ jobs:
           BASE="$(bash .github/scripts/changelog.sh --print-base)"
 
           {
-            echo "Gyllir ${GYLLIR_VERSION}, built with brokkr ${BROKKR_VERSION} (gyc ${YMIR_BOOTSTRAP_VERSION}, gcc ${GCC_VERSION} alongside) @ ${GITHUB_SHA}."
+            echo "Gyllir ${GYLLIR_VERSION}, built with brokkr ${BROKKR_VERSION} @ ${GITHUB_SHA}."
             echo
             if [ -n "$BASE" ]; then
               echo "## What's changed since ${BASE}"
@@ -100,12 +95,11 @@ jobs:
           load: true
           tags: gyllir-release-build:latest
           build-args: |
-            GYC_RELEASE_TAG=${{ steps.version.outputs.ymir_bootstrap_version }}
-            GYC_ASSET=${{ steps.version.outputs.gyc_asset }}
             GYLLIR_RELEASE_TAG=${{ steps.version.outputs.gyllir_release_tag }}
             GYLLIR_ASSET=${{ steps.version.outputs.gyllir_asset }}
             BROKKR_RELEASE_TAG=${{ steps.version.outputs.brokkr_release_tag }}
             BROKKR_ASSET=${{ steps.version.outputs.brokkr_asset }}
+            LLVM_VERSION=${{ steps.version.outputs.llvm_version }}
             GYLLIR_VERSION_NUMBER=${{ steps.version.outputs.gyllir_version }}
           cache-from: type=gha
           cache-to: type=gha,mode=max

@@ -542,12 +542,101 @@ pub record Target {
 }
 
 /**
+ * The character joining the name of a path target to the name of one of the targets of its
+ * sub-package ('core.lib'), which no target name can hold for that reason
+ * */
+pub def __PATH_TARGET_SEPARATOR__ = '.'c8;
+
+/**
+ * A path target, declared by a '[targets.<name>]' table holding a 'path': a sub-folder of the
+ * package with a gyllir.toml of its own, its sub-package.
+ *
+ * It describes no artifact, the gyllir.toml of the sub-package does, but it is named like any target
+ * of the package: a target listing '<name>' in its 'targets' links every static library of the
+ * sub-package, one listing '<name>.<target>' only that target of it, and a command naming '<name>'
+ * (or '<name>.<target>') acts on the sub-package. The sub-package still builds on its own, from its
+ * folder.
+ * */
+pub record PathTarget {
+
+    // The name of the target, the key of its '[targets.<name>]' table
+    let _name: [c8];
+
+    // The directory of the sub-package, as written: relative to the package directory unless
+    // absolute
+    let _path: [c8];
+
+    // The short description of the target ("" when it declares none)
+    let _description: [c8];
+
+    /**
+     * @params:
+     *    - name: the name of the target
+     *    - path: the directory of the sub-package, relative to the package directory unless absolute
+     *    - description: the short description of the target
+     * */
+    pub self (name: [c8], path: [c8], description: [c8] = "")
+        with _name = name
+        , _path = path
+        , _description = description
+    {}
+
+    @field
+    pub fn name(self)-> [c8] {
+        self._name
+    }
+
+    @field
+    pub fn path(self)-> [c8] {
+        self._path
+    }
+
+    @field
+    pub fn description(self)-> [c8] {
+        self._description
+    }
+
+    /**
+     * @params:
+     *    - cwd: the package directory
+     * @returns: the directory of the sub-package, 'path' resolved against the package directory unless
+     *    it is absolute
+     * */
+    pub fn directory(self, cwd: Path)-> Path {
+        let dir = Path(self._path);
+        if (dir.isAbsolute()) { return dir.normalize(); }
+
+        cwd.push(dir).normalize()
+    }
+
+    impl Streamable;
+}
+
+/**
+ * @params:
+ *    - name: an entry of the 'targets' of a target, or a target named by the command line
+ * @returns:
+ *    - .0: the target it names in the package, a path target for a qualified name
+ *    - .1: the target of the sub-package of that path target it names, "" when it names none
+ * */
+pub fn splitTargetRef(name: [c8])-> ([c8], [c8]) {
+    for i, c in name if c == __PATH_TARGET_SEPARATOR__ {
+        return (name[0us .. i], name[i + 1us .. $]);
+    }
+
+    (name, "")
+}
+
+/**
  * A target list is a map of Target, that can be serialized into configuration
  * */
 pub class TargetList {
 
     // The list of targets, by name
     let mut _targets: [[c8] => mut Target] = copy [];
+
+    // The path targets, by name: the targets whose sub-package declares the artifacts
+    let mut _paths: [[c8] => mut PathTarget] = copy [];
 
     /**
      * Create an empty target list
@@ -589,10 +678,24 @@ pub class TargetList {
     }
 
     /**
-     * @returns: the number of declared targets
+     * @returns: the path targets, by name
+     * */
+    pub fn paths(self)-> [[c8] => PathTarget] {
+        self._paths
+    }
+
+    /**
+     * @returns: the number of declared targets, path targets left out
      * */
     pub fn len(self)-> usize {
         self._targets.len
+    }
+
+    /**
+     * @returns: true iif no '[targets.<name>]' table is declared, not even a path target
+     * */
+    pub fn isEmpty(self)-> bool {
+        self._targets.len == 0us && self._paths.len == 0us
     }
 
     /*!
@@ -689,6 +792,16 @@ pub class TargetList {
                 res[k] = trg;
             }
 
+            for k, p in self._paths {
+                let dmut trg = copy Dict();
+                trg["path"] = copy Str(p.path);
+                if (p.description != "") {
+                    trg["description"] = copy Str(p.description);
+                }
+
+                res[k] = trg;
+            }
+
             res
         }
     }
@@ -708,8 +821,55 @@ pub class TargetList {
         throws AssertError
     {
         for k, v in cfg[] {
-            self._targets[k] = self.parseTarget(k, v);
+            let ctx = gyllir::config::errors::inTable("targets", k);
+            for c in k if c == __PATH_TARGET_SEPARATOR__ {
+                throw copy AssertError(ctx ~ "a target name cannot hold a '.', which names a target of the "
+                                       ~ "sub-package of a path target, 'core.lib' for the target 'lib' of the "
+                                       ~ "path target 'core'");
+            }
+
+            if let Ok(_) = v["path"]? {
+                self._paths[k] = self.parsePathTarget(k, v, ctx);
+            } else {
+                self._targets[k] = self.parseTarget(k, v);
+            }
         }
+    }
+
+    /**
+     * Parse a '[targets.<name>]' table holding a 'path'
+     * @params:
+     *    - name: the name of the target, the key of its table
+     *    - cfg: the content of its table
+     *    - ctx: the prefix naming the target, for error reporting
+     * @throws:
+     *    - AssertError: 'path' is not a non empty string, or the table declares anything but
+     *      'path' and 'description': the gyllir.toml of the sub-package describes the rest
+     * */
+    prv fn parsePathTarget(self, name: [c8], cfg: &Config, ctx: [c8])-> PathTarget
+        throws AssertError
+    {
+        let path = if let Ok(Str(value-> p)) = cfg["path"]? {
+            p
+        } else {
+            throw copy AssertError(ctx ~ "'path' must be a string, the directory of a sub-package holding a "
+                                   ~ "gyllir.toml of its own, for example: path = \"core\"");
+        };
+
+        if (path == "") {
+            throw copy AssertError(ctx ~ "'path' must name a directory holding a gyllir.toml, for example: path = "
+                                   ~ "\"core\"");
+        }
+
+        if let d: &Dict = cfg {
+            for k, _ in d[] if k != "path" && k != "description" {
+                throw copy AssertError(ctx ~ "'" ~ k ~ "' cannot be declared next to 'path': the target is the "
+                                       ~ "sub-package in '" ~ path ~ "', whose own gyllir.toml describes what it "
+                                       ~ "builds");
+            }
+        }
+
+        PathTarget(name, path, description-> self.readString(cfg, "description", ctx))
     }
 
     /**

@@ -29,6 +29,42 @@ pub def __SERVE_FLAG__ = " serve: true,";
 pub def __SYMBOLS_KEY__ = "symbols";
 
 /**
+ * A site of a documentation directory: the pages of one target
+ * */
+pub record DocSite {
+
+    // The sub directory of the documentation directory holding the site, "" for the directory itself
+    let _name: [c8];
+
+    // The root directory of the package of the target
+    let _cwd: Path;
+
+    // The documented target
+    let _target: Target;
+
+    pub self (name: [c8], cwd: Path, target: Target)
+        with _name = name
+        , _cwd = cwd
+        , _target = target
+    {}
+
+    @field
+    pub fn name(self)-> [c8] {
+        self._name
+    }
+
+    @field
+    pub fn cwd(self)-> Path {
+        self._cwd
+    }
+
+    @field
+    pub fn target(self)-> Target {
+        self._target
+    }
+}
+
+/**
  * Serves an already generated documentation directory ('gyllir doc') over HTTP.
  * */
 pub class RepoDocServer {
@@ -52,12 +88,26 @@ pub class RepoDocServer {
     // queried by the '/symbol' route of each site
     let _indexes: [[c8] => &index::SymbolIndex];
 
-    pub self (path: Path, args: &Config, cfg: GyllirPackageConfiguration)
+    // The directory served, the site of the target the command line names, or the documentation
+    // directory holding the sites of every target
+    let _outDir: Path;
+
+    /**
+     * @params:
+     *    - path: the root directory of the package the command runs from, whose documentation
+     *      directory is served unless the command line names another one
+     *    - args: the configuration of the 'doc' sub command
+     *    - cfg: the configuration of the package
+     *    - sites: the sites to serve, see 'GyllirManager::docSites', only read when 'explicitSites' is
+     *      set: the targets of 'cfg' are served otherwise
+     * */
+    pub self (path: Path, args: &Config, cfg: GyllirPackageConfiguration, sites: [DocSite] = [], explicitSites: bool = false)
         with _cwd = path
         , _args = args
         , _project = cfg.name
-        , _sites = servedSites(args, cfg)
-        , _indexes = loadIndexes(path, args, cfg)
+        , _sites = (if (explicitSites) { siteNames(sites) } else { servedSites(args, cfg) })
+        , _indexes = (if (explicitSites) { loadSiteIndexes(args, sites) } else { loadIndexes(path, args, cfg) })
+        , _outDir = (if (explicitSites) { servedDir(path, args, sites) } else { defaultDir(path, args) })
     {}
 
     /**
@@ -393,11 +443,7 @@ pub class RepoDocServer {
      *   resolution as 'gyllir doc'
      * */
     fn outputDir(self)-> Path {
-        if let Ok(Str(value-> t)) = self._args["target"]? {
-            self.baseDir().push(t)
-        } else {
-            self.baseDir()
-        }
+        self._outDir
     }
 
     /**
@@ -481,6 +527,62 @@ prv fn servedSites(args: &Config, cfg: GyllirPackageConfiguration)-> [[c8]] {
     sort(alias names, |x, y| => { x < y });
 
     names
+}
+
+/**
+ * @returns: the documentation directory, the one named by the command line, or the one of the
+ *   package
+ * */
+prv fn docDir(cwd: Path, args: &Config)-> Path {
+    if let Ok(Str(value-> dir)) = args["output"]? { return Path(dir); }
+    cwd.push(defaults::__DOC_DIR__)
+}
+
+/**
+ * @returns: the directory served for a package whose sites are not given, following the same
+ *   '--output [target]' resolution as 'gyllir doc'
+ * */
+prv fn defaultDir(cwd: Path, args: &Config)-> Path {
+    if let Ok(Str(value-> t)) = args["target"]? { return docDir(cwd, args).push(t); }
+    docDir(cwd, args)
+}
+
+/**
+ * @returns: the directory served for the given sites: the one site, when there is a single one, the
+ *   documentation directory holding them otherwise
+ * */
+prv fn servedDir(cwd: Path, args: &Config, sites: [DocSite])-> Path {
+    if (sites.len == 1us && sites[0].name != "") { return docDir(cwd, args).push(sites[0].name); }
+    docDir(cwd, args)
+}
+
+/**
+ * @returns: the names of the sites served from a sub directory of the documentation directory:
+ *   every one of them when there are several, none when a single site is served from the root
+ * */
+prv fn siteNames(sites: [DocSite])-> [[c8]] {
+    if (sites.len <= 1us) { return []; }
+    copy [s.name for s in sites]
+}
+
+/**
+ * Preload the symbols of the given sites, keyed by the site they are queried from("" for a single
+ * site, served from the root)
+ * */
+prv fn loadSiteIndexes(args: &Config, sites: [DocSite])-> [[c8] => &index::SymbolIndex] {
+    let mut res: [[c8] => mut &index::SymbolIndex] = copy [];
+    if (sites.len == 1us) {
+        res[""] = loadIndex(sites[0].cwd, args, sites[0].target);
+    } else if (sites.len == 0us) {
+        utils::log::warn("Warning", "no target to index the symbols of, '", __SYMBOL_ROUTE__, "' will find nothing");
+        res[""] = copy index::SymbolIndex(none_::NONE_SYMBOL);
+    } else {
+        for s in sites {
+            res[s.name] = loadIndex(s.cwd, args, s.target);
+        }
+    }
+
+    res
 }
 
 /**

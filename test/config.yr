@@ -407,6 +407,39 @@ __test declared_targets_exclude_package_name {
     } else assert(false, "expected a declared \"cli\" target");
 }
 
+__test only_path_targets_synthesize_no_target {
+    // A package declaring nothing but path targets compiles nothing itself: no target is synthesized
+    // from its top level fields, and they are refused as in any package declaring targets
+    let cfg = GyllirPackageConfiguration(json #{
+        "name" : "tree",
+        "license" : "MIT",
+        "description" : "d",
+        "version" : "1.0.0",
+        "targets" : {"core" : {"path" : "core"}}
+    });
+
+    assert(cfg.targets().len == 0us, "no target should be synthesized for a package declaring path targets");
+    assert("core" in cfg.pathTargets(), "the path target should be declared");
+
+    let mut msg = "";
+    {
+        GyllirPackageConfiguration(json #{
+            "name" : "tree",
+            "license" : "MIT",
+            "description" : "d",
+            "version" : "1.0.0",
+            "type" : "library",
+            "targets" : {"core" : {"path" : "core"}}
+        });
+    } catch {
+        a: &AssertError => { msg = a.msg; }
+    }
+
+    assert(msg == "'type' describes a single artifact, it cannot be declared at the top level of a package that "
+           ~ "declares '[targets.*]' tables: move it into every target that needs it",
+           "unexpected error: " ~ msg);
+}
+
 __test type_defaults_to_executable {
     // "type" is optional at the package level, and defaults to an executable
     let cfg = GyllirPackageConfiguration(json #{

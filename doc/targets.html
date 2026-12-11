@@ -84,6 +84,7 @@ output = "myapp"</code></pre>
     <tr id="c-sources"><td><code>c-sources</code></td><td>array of strings</td><td><code>[]</code></td><td>C source files compiled into the target. See <a href="#c-sources-section">C sources</a>.</td></tr>
     <tr id="c-flags"><td><code>c-flags</code></td><td>array of strings</td><td><code>[]</code></td><td>Raw options for the C compilation of <code>c-sources</code>, appended last (<code>-I…</code>, <code>-D…</code>).</td></tr>
     <tr id="host-provided"><td><code>host-provided</code></td><td>array of strings</td><td><code>[]</code></td><td>Shared targets only: the dependencies and targets it compiles against but leaves to the process loading it. See <a href="#shared">Shared libraries</a>.</td></tr>
+    <tr id="path"><td><code>path</code></td><td>string</td><td>—</td><td>Makes the target a <em>path target</em>: the sub-package in that directory, described by a <code>gyllir.toml</code> of its own. Exclusive with every other key but <code>description</code>. See <a href="#path-targets">Path targets</a>.</td></tr>
     <tr id="exports"><td><code>exports</code></td><td>boolean</td><td><code>false</code></td><td>Executables only: export every symbol to the shared libraries it loads. See <a href="#shared">Shared libraries</a>.</td></tr>
 </table>
 </div>
@@ -322,6 +323,59 @@ releases fail at link time with an <code>R_X86_64_PC32</code> relocation.</li>
 vtables are its code), can no longer be used once it is closed.</li>
 </ul>
 </div>
+
+<h2 id="path-targets">Path targets</h2>
+
+<p>A target can also be a whole package: <code>path</code> names a sub-folder holding a
+<code>gyllir.toml</code> of its own, its <em>sub-package</em>, which declares its own targets,
+dependencies, <code>[std]</code> and commands. The path target is named like any other target, so
+the targets of the package link it the same way.</p>
+
+<pre><code># gyllir.toml
+[targets.engine]
+path = "engine"            # engine/gyllir.toml is a package of its own
+
+[targets.game]
+type = "executable"
+targets = ["engine"]       # every static library of engine/gyllir.toml
+
+[targets.editor]
+type = "executable"
+targets = ["engine.render"] # only its "render" target</code></pre>
+
+<ul>
+<li>Linking <code>engine</code> links every static library the sub-package declares (an executable is
+never linked, a shared library only when named), linking <code>engine.render</code> only that target
+of it. A target name therefore never holds a <code>.</code>. A sub-package of the sub-package is
+reached the same way: <code>engine.physics.solver</code>.</li>
+<li>A path target declares <code>path</code>, and optionally <code>description</code>, nothing else:
+its sub-package describes what it builds. Its directory is relative to the package unless
+absolute.</li>
+<li>The sub-package still builds on its own, from its folder. Built from the package, it shares the
+compiler of the package, its <code>gyllir.lock</code> and its <code>.deps/</code>: a dependency of
+both is resolved into one checkout, at a version both version filters accept. Its build cache, its
+artifacts and its <code>gyllir.toml.override</code> stay in its own folder, and the std lib of its
+<code>[std]</code> is locked as <code>&lt;path target&gt;/std</code>.</li>
+<li>A package depending on this one links a path target the same way, with
+<code>link-targets = ["engine"]</code>.</li>
+<li>A path target cannot share its name with a dependency of the package, and a sub-package leading
+back to a package it is part of is refused.</li>
+</ul>
+
+<p>A command naming a path target acts on its sub-package, as if it were run from its folder:</p>
+
+<pre><code>gyllir build engine          # every target of the sub-package
+gyllir test engine.render    # tests the render target of the sub-package
+gyllir run tools.cli -- -v   # runs the cli target of the tools sub-package
+gyllir doc engine            # its sites, under __doc/engine.&lt;target&gt;/ of the package</code></pre>
+
+<p>A command naming no target covers the sub-packages too: <code>gyllir build</code> builds every
+target of every sub-package, <code>gyllir test</code> tests the testable ones, <code>gyllir doc</code>
+writes a site per target of the whole tree into the <code>__doc/</code> of the package (one named
+after the path target when its sub-package documents a single target), <code>gyllir install</code>
+installs every package that has something to install and <code>gyllir clean</code> cleans them all.
+A package declaring nothing but path targets compiles nothing itself: no target is synthesized from
+its top level.</p>
 
 <h2>Working with several targets</h2>
 

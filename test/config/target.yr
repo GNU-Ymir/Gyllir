@@ -730,3 +730,126 @@ __test non_boolean_exports_rejected {
 
     assert(msg == "'[targets.editor]', 'exports' must be a boolean, either true or false", "unexpected error: " ~ msg);
 }
+
+/*!
+ * ====================================================================================================
+ * ====================================================================================================
+ * ==================================          PATH TARGETS          ==================================
+ * ====================================================================================================
+ * ====================================================================================================
+ */
+
+__test path_target_parsed_apart_from_targets {
+    // A target table holding a 'path' is a path target: it is not among the targets the package
+    // compiles, and resolves its directory against the package
+    let lst = copy TargetList(json #{
+        "core" : {"path" : "libs/core", "description" : "the core"},
+        "cli" : {"type" : "executable", "targets" : ["core"]}
+    });
+
+    assert(lst.len() == 1us, "a path target is not a target the package compiles");
+    assert(!lst.isEmpty(), "a list holding targets is not empty");
+    assert("core" !in lst[], "a path target is not among the compiled targets");
+
+    if let Ok(p) = lst.paths()["core"] {
+        assert(p.name == "core" && p.path == "libs/core" && p.description == "the core", "unexpected path target");
+        assert(p.directory(Path("/home/me/pkg")) == Path("/home/me/pkg/libs/core"),
+               "the directory of a path target should be relative to the package");
+    } else assert(false, "expected a \"core\" path target");
+}
+
+__test path_target_directory_normalized_or_absolute {
+    // The directory of a path target is normalized, and an absolute one is used as it is
+    let rel = PathTarget("core", "./libs/../core");
+    let abs = PathTarget("core", "/opt/core");
+
+    assert(rel.directory(Path("/pkg")) == Path("/pkg/core"), "the directory should be normalized");
+    assert(abs.directory(Path("/pkg")) == Path("/opt/core"), "an absolute directory should be used as it is");
+}
+
+__test only_path_targets_list_not_empty {
+    // A list declaring nothing but path targets is not empty, though it compiles nothing
+    let lst = copy TargetList(json #{"core" : {"path" : "core"}});
+
+    assert(lst.len() == 0us, "no target is compiled");
+    assert(!lst.isEmpty(), "a list declaring a path target is not empty");
+}
+
+__test path_target_with_other_entry_rejected {
+    // The sub-package describes what a path target builds: nothing else can be declared next to 'path'
+    let mut msg = "";
+    {
+        copy TargetList(json #{"core" : {"path" : "core", "type" : "library"}});
+    } catch {
+        a: &AssertError => { msg = a.msg; }
+    }
+
+    assert(msg == "'[targets.core]', 'type' cannot be declared next to 'path': the target is the sub-package in "
+           ~ "'core', whose own gyllir.toml describes what it builds",
+           "unexpected error: " ~ msg);
+}
+
+__test non_string_path_rejected {
+    // A 'path' that is not a string is rejected
+    let mut msg = "";
+    {
+        copy TargetList(json #{"core" : {"path" : 1}});
+    } catch {
+        a: &AssertError => { msg = a.msg; }
+    }
+
+    assert(msg == "'[targets.core]', 'path' must be a string, the directory of a sub-package holding a gyllir.toml of "
+           ~ "its own, for example: path = \"core\"",
+           "unexpected error: " ~ msg);
+}
+
+__test empty_path_rejected {
+    // An empty 'path' names no directory
+    let mut msg = "";
+    {
+        copy TargetList(json #{"core" : {"path" : ""}});
+    } catch {
+        a: &AssertError => { msg = a.msg; }
+    }
+
+    assert(msg == "'[targets.core]', 'path' must name a directory holding a gyllir.toml, for example: path = \"core\"",
+           "unexpected error: " ~ msg);
+}
+
+__test target_name_with_dot_rejected {
+    // A '.' in a target name would be ambiguous with a target of the sub-package of a path target
+    let mut msg = "";
+    {
+        copy TargetList(json #{"core.lib" : {"type" : "library"}});
+    } catch {
+        a: &AssertError => { msg = a.msg; }
+    }
+
+    assert(msg == "'[targets.core.lib]', a target name cannot hold a '.', which names a target of the sub-package of a "
+           ~ "path target, 'core.lib' for the target 'lib' of the path target 'core'",
+           "unexpected error: " ~ msg);
+}
+
+__test path_target_survives_round_trip {
+    // A path target is written back as a 'path', with its description when it has one
+    let lst  = copy TargetList(json #{"core" : {"path" : "core", "description" : "d"}, "util" : {"path" : "util"}});
+    let back = copy TargetList(lst.serialize());
+
+    if let Ok(p) = back.paths()["core"] {
+        assert(p.path == "core" && p.description == "d", "the path target should survive the round trip");
+    } else assert(false, "expected a \"core\" path target after the round trip");
+
+    if let Ok(util) = lst.serialize()["util"]? {
+        assert(to!{[c8]} (util["path"]) == "util", "the path should be written back");
+        if let Ok(_) = util["description"]? {
+            assert(false, "an undeclared description should not be written");
+        }
+    } else assert(false, "expected a serialized \"util\" path target");
+}
+
+__test split_target_ref_names_sub_target {
+    // A qualified name is split at its first '.', a plain one names no target of a sub-package
+    assert(splitTargetRef("core.lib") == ("core", "lib"), "the qualified name should be split");
+    assert(splitTargetRef("core.sub.lib") == ("core", "sub.lib"), "only the first '.' should split the name");
+    assert(splitTargetRef("core") == ("core", ""), "a plain name should name no target of a sub-package");
+}

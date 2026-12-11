@@ -59,8 +59,10 @@ on mutable-access annotations, since they are not repeated here.
 ## Build / run / test
 
 Gyllir builds itself with `gyllir` (CMake is gone) — not a source bootstrap: an
-already-installed, previously *released* `gyllir` compiles the current tree. Requires both `gyc`
-and `gyllir` on `PATH`; `gyllir.toml` is the whole build description.
+already-installed, previously *released* `gyllir` compiles the current tree. Requires `gyllir`
+(1.17 or later, which reads the `[compiler]` table) on `PATH`, which installs the brokkr release
+the `[compiler]` table of `gyllir.toml` pins in its cache; `gyllir.toml` is the whole build
+description, and the end to end tests build their fixtures with the `brokkr` on `PATH`.
 
 - Build: `gyllir build --release` → `./gyllir` (drop `--release` for a `-g` debug build). Output
   caches live in `.target/<target>/{debug,release,unit_debug,unit_coverage,unit_release}` (plus
@@ -77,11 +79,10 @@ and `gyllir` on `PATH`; `gyllir.toml` is the whole build description.
   (binary to `/usr/bin/`, `res/{html,css,js,ico}` to `/etc/gyllir/res/...`, `bash/_gyllir` to
   `/etc/bash_completion.d/`).
 - CI (`.github/workflows/*.yml`) drives the same flow through the Dockerfile: the `toolchain`
-  stage installs the `gyc`, `gyllir` and `brokkr` `.deb`s named by `YMIR_VERSION`
-  (`YMIR_BOOTSTRAP_VERSION` / `GCC_VERSION` / `GYLLIR_BOOTSTRAP_VERSION` / `BROKKR_VERSION`; brokkr
-  is the compiler gyllir itself is built with, the top level `compiler = "brokkr"` of `gyllir.toml`
-  being the only form the bootstrap gyllir reads, and the one the end to end tests build their
-  fixtures with), `build` runs `gyllir test --dry` + `gyllir build --release`, `test` runs
+  stage installs `libllvm<LLVM_VERSION>` and the `gyllir` and `brokkr` `.deb`s named by
+  `YMIR_VERSION` (`GYLLIR_BOOTSTRAP_VERSION` / `BROKKR_VERSION` / `LLVM_VERSION`; no gyc: brokkr is
+  the compiler gyllir itself is built with, the release `[compiler] version` of `gyllir.toml`
+  pins, and the one the end to end tests build their fixtures with), `build` runs `gyllir test --dry` + `gyllir build --release`, `test` runs
   `./gyllir.test -sf`, `package` produces the `.deb`. Build the whole thing locally with the
   `docker build` snippet in the Dockerfile header.
 - Manual smoke test: build `gyllir`, then in a scratch directory run `gyllir init`, `gyllir
@@ -116,7 +117,12 @@ calls `run()`; every sub-command is dispatched and implemented from there.
     and `__TEST_EXECUTABLE_SUFFIX__`. A shared target's `host-provided` names the dependencies and
     targets it compiles against without linking them (left to the process loading it), an
     executable's `exports` links it for the shared libraries it loads; both are also top level
-    keys of a package declaring no target.
+    keys of a package declaring no target. A table holding `path` is a `PathTarget` instead (only
+    `description` next to it): the sub-package in that folder, with a gyllir.toml of its own. It is
+    kept apart (`TargetList::paths`, `GyllirPackageConfiguration::pathTargets`), never among
+    `targets()`, and a package declaring nothing but path targets synthesizes no target. It is named
+    like a target: `targets = ["core"]` links every static library of the sub-package,
+    `"core.lib"` one target of it (`splitTargetRef`; a target name holding a `.` is refused).
   - `dependency.yr` — `Dependency` (a `VersionFilter` + `Url`) and `DependencyList`, the
     `[dependencies.<name>]` tables in `gyllir.toml`.
   - `url.yr` — `Url`/`UrlType`: `local:<path>` or `git:<remote>`, used for both dependency
@@ -152,7 +158,9 @@ calls `run()`; every sub-command is dispatched and implemented from there.
     (drop what the manifest no longer reaches) and `toToml()` (the sorted, canonical dump — the
     file is committed, so its bytes have to be stable).
 - `src/gyllir/repo/` — one file per sub-command, all consumed by `manager.yr`'s `run()`:
-  - `manager.yr` — `GyllirManager::run()` dispatch, plus `resolveDependency`/
+  - `manager.yr` — `GyllirManager::run()` dispatch (a command naming a path target, `core` or
+    `core.lib`, acts on its sub-package through `enterNamed`/`enterRun`, the lock file, `.deps/`
+    and compiler staying the ones of the package it runs from), plus `resolveDependency`/
     `selectDependencyVersion`: clones (`git:`) or symlinks (`local:`) each declared dependency
     into `.deps/<name>`, checks out the version matching its `VersionFilter`, recurses into the
     dependency's own `gyllir.toml` (cycle-guarded via the `_depPackages` map), then builds it.
@@ -160,6 +168,16 @@ calls `run()`; every sub-command is dispatched and implemented from there.
     after the merge is reported against the override, then the override on top of it
     (`withOverride-> false` for `bump`, which writes the tracked file back, and for a
     `git:` dependency, whose override would be someone else's).
+    `buildTargets` builds the path targets before the targets of the package: `linkPathTarget` for
+    a target linking one (memoized per sub-package and selection), `buildPathTarget` for a selected
+    one (every target of the sub-package, or its testable ones), both through `buildTargets` on the
+    sub-package, which `loadPathTarget` points at the `.deps/` of the package (`depsHome`); a
+    checkout another package of the tree resolved is reused, and has to pass this one's filter
+    (`_resolvedDirs`). The std lib of a sub-package is locked as `<path target>/std`, `writeLock`
+    keeps what every sub-package locks (`lockRoots`), and `.0` of `buildTargets` is a `BuiltTarget`
+    carrying the package directory and configuration of each target, which `runUnitTests` runs from.
+    Doc sites are `siteOf` names (`app`, `core.lib`), `docSites` hands them to the doc server.
+    A dependency's `link-targets` can name its path targets the same way.
     `buildTargets` first goes through `withRunCompiler`: the package being built (the first to get
     there) decides the compiler of the whole run, a `[compiler]` release being installed through
     `toolchain.yr` and linked as `.deps/compiler`; dependencies are built with that same compiler
