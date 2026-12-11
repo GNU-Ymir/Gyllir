@@ -59,8 +59,10 @@ on mutable-access annotations, since they are not repeated here.
 ## Build / run / test
 
 Gyllir builds itself with `gyllir` (CMake is gone) — not a source bootstrap: an
-already-installed, previously *released* `gyllir` compiles the current tree. Requires both `gyc`
-and `gyllir` on `PATH`; `gyllir.toml` is the whole build description.
+already-installed, previously *released* `gyllir` compiles the current tree. Requires `gyllir`
+(1.17 or later, which reads the `[compiler]` table) on `PATH`, which installs the brokkr release
+the `[compiler]` table of `gyllir.toml` pins in its cache; `gyllir.toml` is the whole build
+description, and the end to end tests build their fixtures with the `brokkr` on `PATH`.
 
 - Build: `gyllir build --release` → `./gyllir` (drop `--release` for a `-g` debug build). Output
   caches live in `.target/<target>/{debug,release,unit_debug,unit_coverage,unit_release}` (plus
@@ -77,11 +79,10 @@ and `gyllir` on `PATH`; `gyllir.toml` is the whole build description.
   (binary to `/usr/bin/`, `res/{html,css,js,ico}` to `/etc/gyllir/res/...`, `bash/_gyllir` to
   `/etc/bash_completion.d/`).
 - CI (`.github/workflows/*.yml`) drives the same flow through the Dockerfile: the `toolchain`
-  stage installs the `gyc`, `gyllir` and `brokkr` `.deb`s named by `YMIR_VERSION`
-  (`YMIR_BOOTSTRAP_VERSION` / `GCC_VERSION` / `GYLLIR_BOOTSTRAP_VERSION` / `BROKKR_VERSION`; brokkr
-  is the compiler gyllir itself is built with, the top level `compiler = "brokkr"` of `gyllir.toml`
-  being the only form the bootstrap gyllir reads, and the one the end to end tests build their
-  fixtures with), `build` runs `gyllir test --dry` + `gyllir build --release`, `test` runs
+  stage installs `libllvm<LLVM_VERSION>` and the `gyllir` and `brokkr` `.deb`s named by
+  `YMIR_VERSION` (`GYLLIR_BOOTSTRAP_VERSION` / `BROKKR_VERSION` / `LLVM_VERSION`; no gyc: brokkr is
+  the compiler gyllir itself is built with, the release `[compiler] version` of `gyllir.toml`
+  pins, and the one the end to end tests build their fixtures with), `build` runs `gyllir test --dry` + `gyllir build --release`, `test` runs
   `./gyllir.test -sf`, `package` produces the `.deb`. Build the whole thing locally with the
   `docker build` snippet in the Dockerfile header.
 - Manual smoke test: build `gyllir`, then in a scratch directory run `gyllir init`, `gyllir

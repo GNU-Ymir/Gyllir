@@ -790,8 +790,9 @@ pub fn mkRichProject()-> Path
 }
 
 /**
- * A fake release of gyc, laid out the way gyllir downloads one: a .deb whose driver runs the gyc of
- * the system, next to a fake system gcc installation of the same major
+ * A fake release of gyc, laid out the way gyllir downloads one: a .deb whose driver runs the brokkr
+ * of the system(the CI image has no gyc, and a package built with the release has to compile), next
+ * to a fake system gcc installation of the same major
  * @params:
  *    - version: the release
  *    - major: the major version of the gcc it is built with
@@ -807,7 +808,7 @@ pub fn mkFakeGycRelease(version: [c8], major: [c8] = "15")-> (Path, Path)
     writeSource(pkg.push("DEBIAN").push("control"),
                 "Package: gyc-" ~ major ~ "\nVersion: " ~ version ~ "\nArchitecture: amd64\n"
                 ~ "Maintainer: gyllir tests <tests@gyllir.local>\nDescription: a fake gyc\n");
-    writeSource(pkg.push(defaults::__GYC_BINARY__), "#!/bin/sh\nexec gyc \"$@\"\n");
+    writeSource(pkg.push(defaults::__GYC_BINARY__), "#!/bin/sh\nexec brokkr \"$@\"\n");
     fs::setPermissions(pkg.push(defaults::__GYC_BINARY__), 0o755);
 
     let libexec = "usr/libexec/gcc/" ~ defaults::__GYC_TRIPLE__ ~ "/" ~ major;
