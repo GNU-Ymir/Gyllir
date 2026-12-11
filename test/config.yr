@@ -21,7 +21,7 @@ __test empty_configuration_defaults {
     assert(cfg.name == "", "default name should be empty");
     assert(cfg.license == "", "default license should be empty");
     assert(cfg.descripion == "", "default description should be empty");
-    assert(cfg.compiler == "gyc", "default compiler should be \"gyc\"");
+    assert(cfg.compiler == "brokkr", "default compiler should be \"brokkr\"");
     assert(cfg.packageRoot == "", "default package-root should be empty");
     assert(cfg.testRoot == "", "default test-root should be empty");
     assert(cfg.tests, "default tests should be enabled");
@@ -33,7 +33,7 @@ __test empty_configuration_defaults {
     assert(cfg.dependencies[].len == 0us, "default dependencies should be empty");
     assert(cfg.commands[].len == 0us, "default commands should be empty");
     assert(!cfg.hasStd, "default configuration should declare no std lib version");
-    assert(!cfg.hasCompilerVersion, "default configuration should pin no release of gyc");
+    assert(!cfg.hasCompilerVersion, "default configuration should pin no release");
 }
 
 __test explicit_constructor_sets_given_fields {
@@ -55,7 +55,7 @@ __test explicit_constructor_sets_given_fields {
     assert(cfg.authors == copy ["alice", "bob"], "unexpected authors");
 
     // untouched by this constructor
-    assert(cfg.compiler == "gyc", "compiler should keep its default");
+    assert(cfg.compiler == "brokkr", "compiler should keep its default");
     assert(cfg.libraries == [], "libraries should keep its default");
     assert(cfg.dependencies[].len == 0us, "dependencies should keep its default");
     assert(cfg.commands[].len == 0us, "commands should keep its default");
@@ -70,7 +70,7 @@ __test deserialize_full_configuration {
         "type" : "executable",
         "version" : "1.2.3",
         "registry" : {"local" : "some/registry"},
-        "compiler" : "clang-ymir",
+        "compiler" : {"bin" : "clang-ymir"},
         "package-root" : "src",
         "test-root" : "test",
         "authors" : ["alice", "bob"],
@@ -116,7 +116,7 @@ __test deserialize_minimal_configuration {
 
     let cfg = GyllirPackageConfiguration(minimalCfg);
 
-    assert(cfg.compiler == "gyc", "compiler should default to \"gyc\"");
+    assert(cfg.compiler == "brokkr", "compiler should default to \"brokkr\"");
     assert(cfg.packageRoot == "", "package-root should default to empty");
     assert(cfg.testRoot == "", "test-root should default to empty");
     assert(cfg.authors == [], "authors should default to empty");
@@ -208,8 +208,8 @@ __test wrongly_typed_optional_entry_names_it {
     }
 
     assert(msg
-           == "'compiler' must be a compiler binary, or a table pinning a release of gyc, for example: "
-              ~ "compiler = \"gyc\", or [compiler]\nversion = \"1.10.3\"",
+           == "'compiler' must be a table, pinning a release or naming a binary, for example: "
+              ~ "[compiler]\nversion = \"1.18.0\", or [compiler]\nbin = \"gyc\"",
            "unexpected error: " ~ msg);
 }
 
@@ -599,7 +599,7 @@ __test serialize_round_trips_every_field {
         "type" : "executable",
         "version" : "1.2.3",
         "registry" : {"local" : "some/registry"},
-        "compiler" : "clang-ymir",
+        "compiler" : {"bin" : "clang-ymir"},
         "authors" : ["alice", "bob"],
         "libraries" : ["m", "pthread"],
         "dependencies" : {"foo" : {"version" : "1.0.0", "url" : {"local" : "../foo"}}},
@@ -614,7 +614,7 @@ __test serialize_round_trips_every_field {
     assert(to!{[c8]} (serialized["description"]) == "a test package", "unexpected serialized description");
     assert(to!{[c8]} (serialized["type"]) == "executable", "unexpected serialized type");
     assert(to!{[c8]} (serialized["version"]) == "1.2.3", "unexpected serialized version");
-    assert(to!{[c8]} (serialized["compiler"]) == "clang-ymir", "unexpected serialized compiler");
+    assert(to!{[c8]} (serialized["compiler"]["bin"]) == "clang-ymir", "unexpected serialized compiler");
     assert(to!{[[c8]]} (serialized["authors"]) == copy ["alice", "bob"], "unexpected serialized authors");
     assert(to!{[[c8]]} (serialized["libraries"]) == copy ["m", "pthread"], "unexpected serialized libraries");
 
@@ -764,7 +764,7 @@ __test std_table_survives_round_trip {
 }
 
 __test compiler_table_pins_a_release {
-    // A '[compiler]' table pins the release of gyc the package is built with
+    // A '[compiler]' table pins the release the package is built with, of brokkr unless it names another
     let cfg = GyllirPackageConfiguration(json #{
         "name" : "myapp",
         "license" : "MIT",
@@ -777,7 +777,99 @@ __test compiler_table_pins_a_release {
 
     assert(cfg.hasCompilerVersion, "a declared '[compiler]' table should be reported");
     assert(cfg.compilerVersion == Version(1u32, 10u32, 3u32), "unexpected compiler version");
-    assert(cfg.compiler == "gyc", "the compiler binary should keep its default until it is resolved");
+    assert(cfg.compilerName == "brokkr", "the release should be one of brokkr");
+    assert(cfg.compiler == "brokkr", "the compiler binary should keep its default until it is resolved");
+}
+
+__test compiler_table_names_the_compiler_of_the_release {
+    // 'name' switches the release to one of gyc
+    let cfg = GyllirPackageConfiguration(json #{
+        "name" : "myapp",
+        "license" : "MIT",
+        "description" : "d",
+        "version" : "1.0.0",
+        "compiler" : {"name" : "gyc", "version" : "1.17.0"}
+    });
+
+    assert(cfg.hasCompilerVersion && cfg.compilerName == "gyc" && cfg.compilerVersion == Version(1u32, 17u32, 0u32),
+           "the release should be the one of gyc");
+}
+
+__test compiler_table_unknown_name_rejected {
+    let msg = loadError(json #{
+        "name" : "myapp",
+        "license" : "MIT",
+        "description" : "d",
+        "version" : "1.0.0",
+        "compiler" : {"name" : "clang", "version" : "1.17.0"}
+    });
+
+    assert(msg == "'[compiler]', 'name' must be one of 'brokkr', 'gyc', not 'clang'", "unexpected error: " ~ msg);
+}
+
+__test compiler_table_names_a_binary {
+    // 'bin' builds the package with a binary, nothing is installed
+    let cfg = GyllirPackageConfiguration(json #{
+        "name" : "myapp",
+        "license" : "MIT",
+        "description" : "d",
+        "version" : "1.0.0",
+        "compiler" : {"bin" : "/opt/ymir/bin/gyc"}
+    });
+
+    assert(cfg.compiler == "/opt/ymir/bin/gyc" && cfg.compilerBin == "/opt/ymir/bin/gyc", "unexpected compiler");
+    assert(!cfg.hasCompilerVersion, "a binary pins no release");
+}
+
+__test compiler_table_bin_is_exclusive {
+    // A release and a binary are two exclusive ways to choose the compiler
+    let withVersion = loadError(json #{
+        "name" : "myapp",
+        "license" : "MIT",
+        "description" : "d",
+        "version" : "1.0.0",
+        "compiler" : {"bin" : "gyc", "version" : "1.17.0"}
+    });
+
+    assert(withVersion == "'[compiler]', 'version' installs a release, 'bin' names a binary, declare only one of them",
+           "unexpected error: " ~ withVersion);
+
+    let withName = loadError(json #{
+        "name" : "myapp",
+        "license" : "MIT",
+        "description" : "d",
+        "version" : "1.0.0",
+        "compiler" : {"bin" : "gyc", "name" : "gyc"}
+    });
+
+    assert(withName == "'[compiler]', 'name' selects the compiler 'version' installs, it is not read with 'bin'",
+           "unexpected error: " ~ withName);
+
+    let empty = loadError(json #{
+        "name" : "myapp",
+        "license" : "MIT",
+        "description" : "d",
+        "version" : "1.0.0",
+        "compiler" : {"bin" : ""}
+    });
+
+    assert(empty == "'[compiler]', 'bin' must name a compiler binary, for example: bin = \"gyc\"",
+           "unexpected error: " ~ empty);
+}
+
+__test compiler_string_is_rejected {
+    // The top level 'compiler = "..."' is not read anymore, the error tells what to write instead
+    let msg = loadError(json #{
+        "name" : "myapp",
+        "license" : "MIT",
+        "description" : "d",
+        "version" : "1.0.0",
+        "compiler" : "gyc"
+    });
+
+    assert(msg == "'compiler = \"gyc\"' is not read anymore, a binary is named by the '[compiler]' table: "
+                  ~ "[compiler]\nbin = \"gyc\"",
+           "unexpected error: " ~ msg);
 }
 
 __test compiler_table_accepts_a_named_release {
@@ -796,7 +888,7 @@ __test compiler_table_accepts_a_named_release {
 }
 
 __test compiler_table_missing_version_rejected {
-    // '[compiler]' requires a 'version' entry
+    // '[compiler]' requires a 'version' or a 'bin' entry
     let mut msg = "";
     {
         GyllirPackageConfiguration(json #{
@@ -812,7 +904,7 @@ __test compiler_table_missing_version_rejected {
         a: &AssertError => { msg = a.msg; }
     }
 
-    assert(msg == "'[compiler]', missing required entry 'version', for example: version = \"1.10.3\"",
+    assert(msg == "'[compiler]', missing entry 'version' or 'bin', for example: version = \"1.18.0\", or bin = \"gyc\"",
            "unexpected error: " ~ msg);
 }
 
@@ -854,7 +946,7 @@ __test compiler_table_rejects_what_is_not_a_release {
             a: &AssertError => { msg = a.msg; }
         }
 
-        assert(msg == "'[compiler]', 'version' must name a single release of gyc, for example: version = \"1.10.3\"",
+        assert(msg == "'[compiler]', 'version' must name a single release of brokkr, for example: version = \"1.18.0\"",
                "unexpected error for " ~ v ~ ": " ~ msg);
     }
 }
@@ -877,15 +969,29 @@ __test compiler_table_survives_round_trip {
     let serialized = cfg.serialize();
     if let Ok(c: &Dict) = serialized["compiler"]? {
         assert(to!{[c8]} (c["version"]) == "1.10.3", "unexpected serialized compiler version");
+        assert("name" !in c, "the default compiler should not be written");
     } else assert(false, "expected a serialized '[compiler]' table");
 
     let back = GyllirPackageConfiguration(serialized);
     assert(back.hasCompilerVersion && back.compilerVersion == Version(1u32, 10u32, 3u32),
            "the '[compiler]' table should survive the round trip");
+
+    let gyc = GyllirPackageConfiguration(json #{
+        "name" : "myapp",
+        "license" : "MIT",
+        "description" : "d",
+        "version" : "1.0.0",
+        "compiler" : {"name" : "gyc", "version" : "1.17.0"}
+    });
+
+    let gycBack = GyllirPackageConfiguration(gyc.serialize());
+    assert(gycBack.compilerName == "gyc" && gycBack.compilerVersion == Version(1u32, 17u32, 0u32),
+           "the compiler of the release should survive the round trip");
 }
 
-__test compiler_string_survives_round_trip {
-    // A compiler binary is written back as a string
+__test compiler_bin_survives_round_trip {
+    // A compiler binary is written back as the 'bin' of the '[compiler]' table, and no table is
+    // written when the package declares none
     let cfg = GyllirPackageConfiguration(json #{
         "name" : "myapp",
         "license" : "MIT",
@@ -893,10 +999,21 @@ __test compiler_string_survives_round_trip {
         "type" : "executable",
         "version" : "1.0.0",
         "registry" : {"local" : "some/registry"},
-        "compiler" : "/opt/gyc/bin/gyc"
+        "compiler" : {"bin" : "/opt/gyc/bin/gyc"}
     });
 
-    assert(to!{[c8]} (cfg.serialize()["compiler"]) == "/opt/gyc/bin/gyc", "unexpected serialized compiler");
+    assert(to!{[c8]} (cfg.serialize()["compiler"]["bin"]) == "/opt/gyc/bin/gyc", "unexpected serialized compiler");
+
+    let bare = GyllirPackageConfiguration(json #{
+        "name" : "myapp",
+        "license" : "MIT",
+        "description" : "d",
+        "version" : "1.0.0"
+    });
+
+    if let d: &Dict = bare.serialize() {
+        assert("compiler" !in d, "no '[compiler]' table should be written for the default compiler");
+    } else assert(false, "expected a table");
 }
 
 /**

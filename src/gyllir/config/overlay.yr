@@ -15,7 +15,8 @@ use std::config;
  * The TOML parser does not tell an inline table from a '[table]' header, so both merge. The
  * exception is an url('registry', and every 'url' entry): it is one value however it is written,
  * '{ git = ... }' and '{ local = ... }' being two shapes of it, so it is replaced as a whole -
- * merging them would declare both at once.
+ * merging them would declare both at once. So is the '[compiler]' table, a release('name',
+ * 'version') and a binary('bin') being two exclusive shapes of it.
  * */
 
 /**
@@ -60,7 +61,7 @@ fn overlayTable(tracked: &Config, overriding: &Config, top: bool)-> &Config {
 
             for k, v in l[] {
                 if let Ok(prev) = t[k]? {
-                    if (isUrl(k, top-> top)) {
+                    if (isWhole(k, top-> top)) {
                         res[k] = v;
                     } else {
                         res[k] = overlayTable(prev, v, top-> false);
@@ -78,8 +79,9 @@ fn overlayTable(tracked: &Config, overriding: &Config, top: bool)-> &Config {
 }
 
 /**
- * @returns: true iif the entry named 'key' holds an url, which is replaced rather than merged
+ * @returns: true iif the entry named 'key' is replaced rather than merged: an url, or the
+ *    '[compiler]' table
  * */
-fn isUrl(key: [c8], top: bool)-> bool {
-    key == "url" || (top && key == "registry")
+fn isWhole(key: [c8], top: bool)-> bool {
+    key == "url" || (top && (key == "registry" || key == "compiler"))
 }
