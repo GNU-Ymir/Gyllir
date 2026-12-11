@@ -21,9 +21,9 @@ pub record RepoDocBuilder {
     // The target whose documentation is generated
     let _target: Target;
 
-    // True iif the documentation of the target goes to a sub directory named after it, which is
-    // what a package declaring more than one target needs to keep the sites apart
-    let _subDir: bool;
+    // The sub directory of the documentation directory the pages go to, "" for the directory itself:
+    // a package documenting more than one target keeps the sites apart, one per target
+    let _site: [c8];
 
     // the input file to parse
     let _input: [c8];
@@ -46,7 +46,9 @@ pub record RepoDocBuilder {
      * @params:
      *    - target: the target to document(unused when 'fromFile' is set)
      *    - input: the input file to parse
-     *    - subDir: true iif the pages go to '<output>/<target>' instead of '<output>'
+     *    - site: the sub directory of the documentation directory the pages go to, "" for the
+     *      directory itself: the target of a package documenting several, qualified by the path targets
+     *      leading to its sub-package('core.lib'), see 'gyllir::repo::manager::siteOf'
      *    - extraFlags: extra compiler flags gyllir itself needs for this build
      *    - toolchain: what the build cache has to have been built with to be reused
      * */
@@ -56,14 +58,14 @@ pub record RepoDocBuilder {
               target: Target = Target("", BuildType()),
               input: [c8] = "",
               fromFile: bool = false,
-              subDir: bool = false,
+              site: [c8] = "",
               extraFlags: [[c8]] = [],
               toolchain: [c8] = "")
         with _cwd = path
         , _args = args
         , _cfg = cfg
         , _target = target
-        , _subDir = subDir
+        , _site = site
         , _fromFile = fromFile
         , _input = input
         , _git = GitManager(cwd-> path)
@@ -115,8 +117,8 @@ pub record RepoDocBuilder {
             self._cwd.push(defaults::__DOC_DIR__)
         };
 
-        let outputDir = if (self._subDir) {
-            baseDir.push(self._target.name)
+        let outputDir = if (self._site != "") {
+            baseDir.push(self._site)
         } else { baseDir };
 
         let content = {
@@ -180,7 +182,7 @@ pub record RepoDocBuilder {
         }
 
         let url = defaults::__COVERAGE_DIR__ ~ "/" ~ index;
-        if (self._subDir) { "../" ~ url } else { url }
+        if (self._site != "") { "../" ~ url } else { url }
     }
 
     /**

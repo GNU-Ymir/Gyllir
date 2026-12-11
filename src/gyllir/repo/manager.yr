@@ -27,6 +27,51 @@ fn readConfigFile(file: Path)-> &Config
 }
 
 /**
+ * A target 'GyllirManager::buildTargets' built, with the package it belongs to: the package the
+ * command runs on, or the sub-package of one of its path targets
+ * */
+pub record BuiltTarget {
+
+    // The root directory of the package of the target
+    let _cwd: Path;
+
+    // The configuration of that package
+    let _cfg: GyllirPackageConfiguration;
+
+    // The built target
+    let _target: Target;
+
+    pub self (cwd: Path, cfg: GyllirPackageConfiguration, target: Target)
+        with _cwd = cwd
+        , _cfg = cfg
+        , _target = target
+    {}
+
+    @field
+    pub fn cwd(self)-> Path {
+        self._cwd
+    }
+
+    @field
+    pub fn cfg(self)-> GyllirPackageConfiguration {
+        self._cfg
+    }
+
+    @field
+    pub fn target(self)-> Target {
+        self._target
+    }
+
+    /**
+     * @returns: the name of the built target
+     * */
+    @field
+    pub fn name(self)-> [c8] {
+        self._target.name
+    }
+}
+
+/**
  * The gyllir manager if the core of gyllir
  */
 pub class GyllirManager {
@@ -84,6 +129,25 @@ pub class GyllirManager {
     // ones of its dependencies), which a shared target never links: its host already holds a std lib
     let dmut _stdArchives: [[c8] => ()] = copy [];
 
+    // The directory whose '.deps/' holds the dependencies of a package, by package directory, set for
+    // the sub-package of a path target: the package declaring the path target(or the one it shares
+    // its own with), so that a package and its sub-packages resolve a dependency into one checkout.
+    // A package missing from the map keeps its dependencies in its own '.deps/'
+    let dmut _depsHome: [[c8] => Path] = copy [];
+
+    // The version and commit each dependency checkout was resolved at by this run, and the directory
+    // of the package it was resolved for, by checkout directory: a checkout shared by several
+    // packages is resolved once, and has to pass the version filter of every package resolving it
+    let mut _resolvedDirs: [[c8] => mut (Version, [c8], [c8])] = copy [];
+
+    // The packages 'buildTargets' is building, by directory: a path target naming one of them is a
+    // cycle
+    let dmut _building: [[c8] => ()] = copy [];
+
+    // The artifacts of the path targets linked so far in this run, by sub-package directory and
+    // selection of targets(see 'linkPathTarget')
+    let mut _linkedPaths: [[c8] => mut ([Path], [Path])] = copy [];
+
     /**
      * Create a Gyllir builder from an argument
      * @params:
@@ -103,46 +167,47 @@ pub class GyllirManager {
         if let Ok(c) = self._args["init"]? {
             RepoInitializer(c).run(self)
         } else if let Ok(c) = self._args["build"]? {
-            let cwd = env::currentDir();
-            let cfg = withOutputDirOverride(self:.loadToml(cwd), gyllir::args::outputDirOption(c));
-            self:.loadLock(cwd, c, cfg);
-            self:.buildTargets(cwd, c, cfg, self.selectTargets(cfg, c));
-            self.writeLock(cwd, cfg);
+            let cwd                     = env::currentDir();
+            let root                    = self:.loadToml(cwd);
+            let (pcwd, declared, pc, site) = self:.enterNamed(cwd, root, c);
+            let cfg                     = withOutputDirOverride(declared, gyllir::args::outputDirOption(c));
+            self:.loadLock(cwd, c, root);
+            self:.buildTargets(pcwd, pc, cfg, self.selectTargets(cfg, pc), site-> site);
+            self.writeLock(cwd, root);
         } else if let Ok(c) = self._args["run"]? {
-            let cwd                 = env::currentDir();
-            let (outputDir, args)   = gyllir::args::splitRunOutputDir(c);
-            let cfg                 = withOutputDirOverride(self:.loadToml(cwd), outputDir);
-            let (target, forwarded) = self.selectRunTarget(cfg, args);
+            let cwd                      = env::currentDir();
+            let root                     = self:.loadToml(cwd);
+            let (outputDir, raw)         = gyllir::args::splitRunOutputDir(c);
+            let (pcwd, declared, args)   = self:.enterRun(cwd, root, raw);
+            let cfg                      = withOutputDirOverride(declared, outputDir);
+            let (target, forwarded)      = self.selectRunTarget(cfg, args);
 
             // every argument of 'gyllir run' is forwarded to the executable, so it carries no flag
             // of its own: the lock file is honored, and rewritten when it is out of date
-            self:.loadLock(cwd, copy Dict(), cfg);
-            self:.buildTargets(cwd, copy Dict(), cfg, copy [target.name => ()]);
-            self.writeLock(cwd, cfg);
+            self:.loadLock(cwd, copy Dict(), root);
+            self:.buildTargets(pcwd, copy Dict(), cfg, copy [target.name => ()]);
+            self.writeLock(cwd, root);
 
-            etc::c::process::_yrt_exit(RepoRunner(cwd, forwarded, cfg, target, forUnitTest-> false).run());
+            etc::c::process::_yrt_exit(RepoRunner(pcwd, forwarded, cfg, target, forUnitTest-> false).run());
         } else if let Ok(c) = self._args["install"]? {
-            let cwd       = env::currentDir();
-            let cfg       = self:.loadToml(cwd);
-            let selected  = self.selectTargets(cfg, c);
-            let mut targets: [Target] = [];
-            for t in self.orderedTargets(cfg, cfg.targets()) if t.name in selected {
-                targets ~= [t];
-            }
+            let cwd                    = env::currentDir();
+            let root                   = self:.loadToml(cwd);
+            let (pcwd, cfg, named, _)  = self:.enterNamed(cwd, root, c);
+            let pc                     = withAbsolutePrefix(named, cwd);
+            let installers             = self:.installersOf(pcwd, cfg, pc);
 
             // refused before anything is built: an install with nothing to install, or that cannot
             // write where it installs, is not worth a build
-            let installer = RepoInstaller(cwd, c, cfg, targets);
-            installer.check();
+            for i in installers { i.check(); }
 
             // '--dry-run' prints what would be installed, it builds nothing either
-            if (!installer.isDry()) {
-                self:.loadLock(cwd, c, cfg);
-                self:.buildTargets(cwd, c, cfg, selected);
-                self.writeLock(cwd, cfg);
+            if (!installers[0].isDry()) {
+                self:.loadLock(cwd, c, root);
+                self:.buildTargets(pcwd, pc, cfg, self.selectTargets(cfg, pc));
+                self.writeLock(cwd, root);
             }
 
-            installer.run(self);
+            for i in installers { i.run(self); }
         } else if let Ok(c) = self._args["update"]? {
             let cwd = env::currentDir();
             let cfg = self:.loadToml(cwd);
@@ -153,31 +218,38 @@ pub class GyllirManager {
         } else if let Ok(c) = self._args["cache"]? {
             RepoCache(c, cache-> self._installer.cache).run(self);
         } else if let Ok(c) = self._args["clean"]? {
-            RepoCleaner(env::currentDir(), c, self:.loadToml(env::currentDir())).run(alias self);
+            let cwd = env::currentDir();
+            self:.cleanPackage(cwd, self:.loadToml(cwd), c);
         } else if let Ok(c) = self._args["bump"]? {
             // the version is written back to 'gyllir.toml', which must not gain what the override declares
             RepoBumper(env::currentDir(), c, self:.loadToml(env::currentDir(), withOverride-> false)).run();
         } else if let Ok(c) = self._args["test"]? {
-            let cwd = env::currentDir();
-            let cfg = withOutputDirOverride(self:.loadToml(cwd), gyllir::args::outputDirOption(c));
+            let cwd                        = env::currentDir();
+            let root                       = self:.loadToml(cwd);
+            let (pcwd, declared, pc, site) = self:.enterNamed(cwd, root, c);
+            let cfg                        = withOutputDirOverride(declared, gyllir::args::outputDirOption(c));
 
             // read before compiling anything, a typo in its name is not worth a whole build
             let vars = if let Ok(Str(value-> file)) = c["env-file"]? { readEnvFile(Path(file)) } else { [] };
 
-            self:.loadLock(cwd, c, cfg);
-            let (built, _, _) = self:.buildTargets(cwd, c, cfg, self.selectTestTargets(cfg, c), forUnitTest-> true);
-            self.writeLock(cwd, cfg);
+            self:.loadLock(cwd, c, root);
+            let (built, _, _) = self:.buildTargets(pcwd, pc, cfg, self.selectTestTargets(cfg, pc),
+                                                   forUnitTest-> true, site-> site);
+            self.writeLock(cwd, root);
 
             if let Ok(Bool(value-> _ = false)) = c["dry"]? {
-                etc::c::process::_yrt_exit(self.runUnitTests(cwd, cfg, built, c, env-> vars));
+                etc::c::process::_yrt_exit(self.runUnitTests(built, pc, env-> vars));
             }
         } else if let Ok(c) = self._args["doc"]? {
             let cwd = env::currentDir();
             if let Ok(Bool(value-> _ = true)) = c["serve"]? {
-                let cfg = self:.loadToml(cwd);
-                self:.buildTargets(cwd, c, cfg, self.selectTargets(cfg, c), forDoc-> true);
-                if (coverageRequested(c)) { RepoCoverageBuilder(cwd, c, cfg).run(); }
-                (copy RepoDocServer(cwd, c, cfg)).run();
+                let root                  = self:.loadToml(cwd);
+                let (pcwd, cfg, pc, site) = self:.enterNamed(cwd, root, c, forDoc-> true);
+                self:.buildTargets(pcwd, pc, cfg, self.selectTargets(cfg, pc), forDoc-> true, site-> site);
+                if (coverageRequested(pc)) { RepoCoverageBuilder(pcwd, pc, cfg).run(); }
+
+                let sites = self:.docSites(pcwd, cfg, pc, site);
+                (copy RepoDocServer(cwd, pc, cfg, sites-> sites, explicitSites-> true)).run();
             } else if let Ok(Bool(value-> _ = true)) = c["coverage-only"]? {
                 RepoCoverageBuilder(cwd, c, self.tryLoadToml(cwd)).run();
             } else if let Ok(Str(value-> file)) = c["input"]? {
@@ -185,11 +257,12 @@ pub class GyllirManager {
                 RepoDocBuilder(cwd, c, cfg, input-> file, fromFile-> true).run(alias self);
                 if (coverageRequested(c)) { RepoCoverageBuilder(cwd, c, cfg).run(); }
             } else {
-                let cfg = self:.loadToml(cwd);
-                self:.loadLock(cwd, c, cfg);
-                self:.buildTargets(cwd, c, cfg, self.selectTargets(cfg, c), forDoc-> true);
-                self.writeLock(cwd, cfg);
-                if (coverageRequested(c)) { RepoCoverageBuilder(cwd, c, cfg).run(); }
+                let root                  = self:.loadToml(cwd);
+                let (pcwd, cfg, pc, site) = self:.enterNamed(cwd, root, c, forDoc-> true);
+                self:.loadLock(cwd, c, root);
+                self:.buildTargets(pcwd, pc, cfg, self.selectTargets(cfg, pc), forDoc-> true, site-> site);
+                self.writeLock(cwd, root);
+                if (coverageRequested(pc)) { RepoCoverageBuilder(pcwd, pc, cfg).run(); }
             }
         } else panic;
     } catch {
@@ -615,8 +688,8 @@ pub class GyllirManager {
             merged:.insert(k, p);
         }
 
-        let mut roots = copy [d.url for _, d in cfg.dependencies[]];
-        if (cfg.hasStd) { roots ~= [cfg.stdUrl]; }
+        let dmut visited: [[c8] => ()] = copy [];
+        let roots = self.lockRoots(cwd, cfg, alias visited);
 
         merged:.prune(roots);
 
@@ -661,6 +734,31 @@ pub class GyllirManager {
     }
 
     /**
+     * The roots of the lock file of a package: its dependencies and its std lib, and the ones of the
+     * sub-package of every path target, recursively, built by this run or not: what an unvisited one
+     * resolves stays locked
+     * @params:
+     *    - cwd: the root directory of the package
+     *    - cfg: its configuration
+     *    - visited: the packages already walked, by directory
+     * */
+    prv fn lockRoots(self, cwd: Path, cfg: GyllirPackageConfiguration, dmut visited: [[c8] => ()])-> [Url] {
+        visited[cwd.normalize().toStr()] = ();
+
+        let mut res = copy [d.url for _, d in cfg.dependencies[]];
+        if (cfg.hasStd) { res ~= [cfg.stdUrl]; }
+
+        for _, p in cfg.pathTargets() {
+            let dir = p.directory(cwd);
+            if (dir.toStr() !in visited) {
+                res ~= self.lockRoots(dir, self.tryLoadToml(dir), alias visited);
+            }
+        }
+
+        res
+    }
+
+    /**
      * @returns: the current content of a lock file, "" if there is none to read
      * */
     prv fn readLock(self, file: Path)-> [c8] {
@@ -684,16 +782,26 @@ pub class GyllirManager {
     /**
      * Build a set of targets of a package, and every target of that package they link, in an order
      * where a target is always built after the ones it links
+     *
+     * The path targets come first: the sub-package of a path target is built, through this very
+     * function, for the targets of the package linking it(its static libraries, or the one target of
+     * it a qualified name selects), and for itself when it is selected(every one of its targets, or
+     * its testable ones for a unittest build). It shares the compiler, the lock file and the '.deps/'
+     * of the package, its build cache and its artifacts stay in its own directory.
      * @params:
      *    - cwd: the root directory of the package
      *    - args: the configuration of the sub command
      *    - cfg: the configuration of the package
-     *    - selected: the names of the targets to build
+     *    - selected: the names of the targets to build, path targets included
      *    - forUnitTest: true to also build the unittest executable of the selected targets
      *    - forDoc: true to generate the documentation of the selected targets instead of building them
      *    - dry: true to resolve the dependencies without compiling anything
+     *    - site: the site the documentation of the package goes to, in the documentation directory:
+     *      "" for the package the command runs on, the qualified name of a path target for its
+     *      sub-package(see 'siteOf')
      * @returns:
-     *    - .0: the selected targets, in the order they were built
+     *    - .0: the selected targets, in the order they were built, the ones of the selected path
+     *      targets included
      *    - .1: the root files to include to compile against the selected targets
      *    - .2: the archives to link against the selected targets
      * */
@@ -704,16 +812,48 @@ pub class GyllirManager {
                         selected: [[c8] => ()],
                         forUnitTest: bool = false,
                         forDoc: bool = false,
-                        dry: bool = false)-> ([Target], [Path], [Path])
+                        dry: bool = false,
+                        site: [c8] = "")-> ([BuiltTarget], [Path], [Path])
+        throws AssertError, RecursiveDependency
+    {
+        let key = cwd.normalize().toStr();
+        if (key in self._building) {
+            throw copy AssertError("'" ~ cwd.toStr() ~ "' is reached again through the path targets it leads to, "
+                                   ~ "a package cannot be the sub-package of itself, nor of one of its own "
+                                   ~ "sub-packages");
+        }
+
+        self._building[key] = ();
+        {
+            self:.buildPackageTargets(cwd, args, declared, selected, forUnitTest-> forUnitTest, forDoc-> forDoc,
+                                      dry-> dry, site-> site)
+        } exit {
+            self._building:.remove(key);
+        }
+    }
+
+    /**
+     * 'buildTargets', once the package is known not to be built already
+     * */
+    prv fn buildPackageTargets(mut self,
+                               cwd: Path,
+                               args: &Config,
+                               declared: GyllirPackageConfiguration,
+                               selected: [[c8] => ()],
+                               forUnitTest: bool,
+                               forDoc: bool,
+                               dry: bool,
+                               site: [c8])-> ([BuiltTarget], [Path], [Path])
         throws AssertError, RecursiveDependency
     {
         let cfg     = self:.withRunCompiler(cwd, declared);
         let targets = cfg.targets();
+        let paths   = cfg.pathTargets();
         let ordered = self.orderedTargets(cfg, targets);
         let linked  = self.linkedTargets(targets, selected);
 
         // the documentation of a package producing several artifacts is one site per target
-        let subDir = targets.len > 1us;
+        let multiSite = targets.len + paths.len > 1us;
 
         let (stdFlags, stdLinks) = self:.resolveStd(args, cwd, cfg, dry || forDoc);
         let toolchain            = if (dry) { "" } else { self:.toolchainOf(cwd, cfg, stdFlags) };
@@ -721,9 +861,30 @@ pub class GyllirManager {
         let mut builtIncludes: [[c8] => mut [Path]] = copy [];
         let mut builtLinks: [[c8] => mut [Path]]    = copy [];
 
-        let mut res: [Target]       = [];
+        let mut res: [BuiltTarget]  = [];
         let mut outIncludes: [Path] = [];
         let mut outLinks: [Path]    = [];
+
+        // a path target never links a target of this package, its sub-package does not even know it:
+        // whatever it is built for, it is built before them
+        for name in self.sortedNames(paths) if let Ok(p) = paths[name] {
+            for r in self.sortedNames(linked) if splitTargetRef(r)._0 == name {
+                let (i, l) = self:.linkPathTarget(cwd, args, p, splitTargetRef(r)._1, dry-> dry);
+                builtIncludes[r] = i;
+                builtLinks[r] = l;
+            }
+
+            if (name in selected) {
+                let (b, i, l) = self:.buildPathTarget(cwd, args, p,
+                                                      forUnitTest-> forUnitTest,
+                                                      forDoc-> forDoc,
+                                                      dry-> dry,
+                                                      site-> joinSite(site, name));
+                res ~= b;
+                outIncludes ~= i;
+                outLinks ~= l;
+            }
+        }
 
         for t in ordered {
             let isLinked   = t.name in linked;
@@ -763,7 +924,7 @@ pub class GyllirManager {
                     if (forDoc) {
                         RepoDocBuilder(cwd, args, cfg,
                                        target-> t,
-                                       subDir-> subDir,
+                                       site-> siteOf(site, t.name, multiSite),
                                        extraFlags-> stdFlags,
                                        toolchain-> toolchain).run(
                             alias self,
@@ -787,7 +948,7 @@ pub class GyllirManager {
                         }
                     }
 
-                    res ~= [t];
+                    res ~= [BuiltTarget(cwd, cfg, t)];
                     outIncludes ~= ownIncludes;
                     outLinks ~= ownLinks;
                 }
@@ -795,6 +956,399 @@ pub class GyllirManager {
         }
 
         (res, self.uniquePaths(outIncludes), self.uniquePaths(outLinks))
+    }
+
+    /*!
+     * ====================================================================================================
+     * ====================================================================================================
+     * ==================================          PATH TARGETS          ==================================
+     * ====================================================================================================
+     * ====================================================================================================
+     */
+
+    /**
+     * Load the sub-package of a path target, and make it share the '.deps/' of the package declaring
+     * the path target
+     * @params:
+     *    - cwd: the root directory of the package declaring the path target
+     *    - p: the path target
+     * @returns:
+     *    - .0: the root directory of the sub-package
+     *    - .1: its configuration, its override included(its checkout is the user's own, like the
+     *      one of the package)
+     * @throws:
+     *    - AssertError: the path target names no directory holding a gyllir.toml
+     * */
+    pub fn loadPathTarget(mut self, cwd: Path, p: PathTarget)-> (Path, GyllirPackageConfiguration)
+        throws AssertError
+    {
+        let dir = p.directory(cwd);
+        if (!fs::isFile(dir.push(defaults::__GYLLIR_CONFIG_FILENAME__))) {
+            throw copy AssertError("target '" ~ p.name ~ "' is the sub-package in '" ~ p.path ~ "', but there is no "
+                                   ~ defaults::__GYLLIR_CONFIG_FILENAME__ ~ " in '" ~ dir.toStr() ~ "'");
+        }
+
+        self._depsHome[dir.toStr()] = self.depsHome(cwd);
+        (dir, self:.loadToml(dir))
+    }
+
+    /**
+     * @params:
+     *    - cwd: the root directory of a package
+     * @returns: the directory whose '.deps/' holds the dependencies of that package: the package
+     *    itself, unless it is the sub-package of a path target
+     * */
+    pub fn depsHome(self, cwd: Path)-> Path {
+        if let Ok(h) = self._depsHome[cwd.toStr()] { return h; }
+        cwd
+    }
+
+    /**
+     * Build the sub-package of a path target for a target linking it
+     * @params:
+     *    - cwd: the root directory of the package declaring the path target
+     *    - args: the configuration of the sub command
+     *    - p: the path target
+     *    - sub: the target of the sub-package the link names('lib' of 'core.lib'), "" to link every
+     *      static library of the sub-package. It is itself qualified when it names a path target of
+     *      the sub-package('sub.lib' of 'core.sub.lib')
+     *    - dry: true to resolve the dependencies without compiling anything
+     * @returns:
+     *    - .0: the root files to include to compile against the linked targets
+     *    - .1: the archives to link against them
+     * @throws:
+     *    - AssertError: the sub-package does not declare the named target, the named target is an
+     *      executable, or nothing is named and the sub-package declares no static library
+     * */
+    prv fn linkPathTarget(mut self, cwd: Path, args: &Config, p: PathTarget, sub: [c8], dry: bool)-> ([Path], [Path])
+        throws AssertError, RecursiveDependency
+    {
+        let (dir, conf) = self:.loadPathTarget(cwd, p);
+        let targets     = conf.targets();
+        let (head, rest) = splitTargetRef(sub);
+
+        // a target of a path target of the sub-package: that one is linked, from the sub-package
+        if let Ok(nested) = conf.pathTargets()[head] {
+            let owner = self._owner;
+            self._owner = ownerOf(owner, p.name);
+            return {
+                self:.linkPathTarget(dir, args, nested, rest, dry-> dry)
+            } exit {
+                self._owner = owner;
+            };
+        }
+
+        let dmut selection: [[c8] => ()] = copy [];
+        if (sub == "") {
+            for k, t in targets if !t.type.isExecutable() && !t.type.isShared() {
+                selection[k] = ();
+            }
+
+            if (selection.len == 0us) {
+                throw copy AssertError("target '" ~ p.name ~ "' is linked, but its sub-package in '" ~ p.path
+                                       ~ "' declares no static library, " ~ self.allTargetNames(conf));
+            }
+        } else if let Ok(t) = targets[head] {
+            if (rest != "" || t.type.isExecutable()) {
+                throw copy AssertError("target '" ~ p.name ~ "." ~ sub ~ "' is linked, but '" ~ head
+                                       ~ "' of the sub-package in '" ~ p.path ~ "' is not a library");
+            }
+
+            selection[head] = ();
+        } else {
+            throw copy AssertError("unknown target '" ~ p.name ~ "." ~ sub ~ "', the sub-package in '" ~ p.path ~ "' "
+                                   ~ "declares no target '" ~ head ~ "', " ~ self.allTargetNames(conf));
+        }
+
+        let key = dir.toStr() ~ "|" ~ (if (dry) { "dry|" } else { "|" }) ~ sub;
+        if let Ok(built) = self._linkedPaths[key] { return built; }
+
+        let owner = self._owner;
+        self._owner = ownerOf(owner, p.name);
+        let (_, i, l) = {
+            self:.buildTargets(dir, args, conf, selection, dry-> dry)
+        } exit {
+            self._owner = owner;
+        };
+
+        self._linkedPaths[key] = (i, l);
+        (i, l)
+    }
+
+    /**
+     * Build the sub-package of a selected path target: every one of its targets(the testable ones for
+     * a unittest build), path targets included
+     * @params:
+     *    - cwd: the root directory of the package declaring the path target
+     *    - args: the configuration of the sub command
+     *    - p: the path target
+     *    - forUnitTest, forDoc, dry: see 'buildTargets'
+     *    - site: the site the documentation of the sub-package goes to
+     * @returns: see 'buildTargets'
+     * */
+    prv fn buildPathTarget(mut self,
+                           cwd: Path,
+                           args: &Config,
+                           p: PathTarget,
+                           forUnitTest: bool,
+                           forDoc: bool,
+                           dry: bool,
+                           site: [c8])-> ([BuiltTarget], [Path], [Path])
+        throws AssertError, RecursiveDependency
+    {
+        let (dir, conf) = self:.loadPathTarget(cwd, p);
+        let selection   = self.packageSelection(conf, forUnitTest-> forUnitTest);
+        if (selection.len == 0us) { return ([], [], []); }
+
+        // the documentation of the sub-package goes to the documentation directory of the package
+        let subArgs = if (forDoc) { withDocOutput(args, cwd) } else { args };
+        let owner = self._owner;
+        self._owner = ownerOf(owner, p.name);
+        {
+            self:.buildTargets(dir, subArgs, conf, selection,
+                               forUnitTest-> forUnitTest,
+                               forDoc-> forDoc,
+                               dry-> dry,
+                               site-> site)
+        } exit {
+            self._owner = owner;
+        }
+    }
+
+    /**
+     * @params:
+     *    - cfg: the configuration of a package
+     *    - forUnitTest: true to select the testable targets only
+     * @returns: what building the whole package builds: every one of its targets(the testable ones
+     *    when 'forUnitTest' is set), and every one of its path targets
+     * */
+    pub fn packageSelection(self, cfg: GyllirPackageConfiguration, forUnitTest: bool = false)-> [[c8] => ()] {
+        let dmut res: [[c8] => ()] = copy [];
+        for k, t in cfg.targets() if !forUnitTest || t.tests {
+            res[k] = ();
+        }
+
+        for k, _ in cfg.pathTargets() {
+            res[k] = ();
+        }
+
+        res
+    }
+
+    /**
+     * Follow the path targets the command line names, '<path target>' or '<path target>.<target>',
+     * down to the package the command acts on: the sub-package of a path target, as if the command
+     * were run from its folder, except that the compiler, the lock file and the '.deps/' stay the ones
+     * of the package the command runs from
+     * @params:
+     *    - cwd: the root directory of the package the command runs from
+     *    - cfg: its configuration
+     *    - args: the configuration of the sub command, maybe naming a target
+     *    - forDoc: true for a 'gyllir doc' command, whose pages go to the documentation directory of
+     *      the package the command runs from
+     * @returns:
+     *    - .0: the root directory of the package the command acts on
+     *    - .1: its configuration
+     *    - .2: 'args', naming the target of that package the command line names, if any
+     *    - .3: the site of the documentation of that package(see 'buildTargets')
+     * */
+    pub fn enterNamed(mut self, cwd: Path, cfg: GyllirPackageConfiguration, args: &Config, forDoc: bool = false)
+        -> (Path, GyllirPackageConfiguration, &Config, [c8])
+        throws AssertError
+    {
+        let mut pcwd = cwd;
+        let mut pcfg = cfg;
+        let mut pargs = args;
+        let mut site = "";
+        while let Ok(Str(value-> name)) = pargs["target"]? {
+            let (head, rest) = splitTargetRef(name);
+            if let Ok(p) = pcfg.pathTargets()[head] {
+                if (site == "") {
+                    // the package the command runs from decides the compiler, not the sub-package
+                    self:.withRunCompiler(cwd, cfg);
+                    if (forDoc) { pargs = withDocOutput(pargs, cwd); }
+                }
+
+                let (dir, conf) = self:.loadPathTarget(pcwd, p);
+                self._owner = ownerOf(self._owner, head);
+                site = joinSite(site, head);
+                pcwd = dir;
+                pcfg = conf;
+                pargs = if (rest == "") { withoutEntry(pargs, "target") } else { withEntry(pargs, "target", copy Str(rest)) };
+            } else {
+                break;
+            }
+        }
+
+        (pcwd, pcfg, pargs, site)
+    }
+
+    /**
+     * 'enterNamed' for 'gyllir run', whose first argument names the target to run, if any
+     * @params:
+     *    - cwd: the root directory of the package the command runs from
+     *    - cfg: its configuration
+     *    - args: the arguments of 'gyllir run', an array of strings
+     * @returns: the root directory and the configuration of the package the command acts on, and its
+     *    arguments, the first naming a target of that package, if any
+     * */
+    pub fn enterRun(mut self, cwd: Path, cfg: GyllirPackageConfiguration, args: &Config)
+        -> (Path, GyllirPackageConfiguration, &Config)
+        throws AssertError
+    {
+        let mut values: [[c8]] = [];
+        if let a: &Array = args {
+            for i in a[] if let Str(value-> v) = i {
+                values ~= [v];
+            }
+        }
+
+        let mut pcwd = cwd;
+        let mut pcfg = cfg;
+        let mut entered = false;
+        while values.len > 0us {
+            let (head, rest) = splitTargetRef(values[0]);
+            if let Ok(p) = pcfg.pathTargets()[head] {
+                if (!entered) { self:.withRunCompiler(cwd, cfg); }
+
+                let (dir, conf) = self:.loadPathTarget(pcwd, p);
+                self._owner = ownerOf(self._owner, head);
+                pcwd = dir;
+                pcfg = conf;
+                entered = true;
+                values = if (rest == "") { values[1us .. $] } else { [rest] ~ values[1us .. $] };
+            } else {
+                break;
+            }
+        }
+
+        if (!entered) { return (cwd, cfg, args); }
+
+        let dmut res = copy Array();
+        for v in values {
+            res:.push(copy Str(v));
+        }
+
+        (pcwd, pcfg, res)
+    }
+
+    /**
+     * The installers of a package, one per package of the tree the command selects: the package
+     * itself, and the sub-package of each selected path target, recursively. A package installs what
+     * it would install on its own, from its own directory
+     * @params:
+     *    - cwd: the root directory of the package
+     *    - cfg: its configuration
+     *    - args: the configuration of the 'install' sub command
+     * @returns: the installers, the package first, the ones with nothing to install left out unless
+     *    none of them has anything, in which case the one of the package is kept so that its 'check'
+     *    tells why
+     * */
+    prv fn installersOf(mut self, cwd: Path, cfg: GyllirPackageConfiguration, args: &Config)-> [RepoInstaller]
+        throws AssertError, RecursiveDependency
+    {
+        let all = self:.collectInstallers(cwd, cfg, args);
+        let mut res: [RepoInstaller] = [];
+        for i in all if i.hasSomething() {
+            res ~= [i];
+        }
+
+        if (res.len == 0us) { return all[0us .. 1us]; }
+        res
+    }
+
+    /**
+     * 'installersOf', every package of the tree kept
+     * */
+    prv fn collectInstallers(mut self, cwd: Path, cfg: GyllirPackageConfiguration, args: &Config)-> [RepoInstaller]
+        throws AssertError, RecursiveDependency
+    {
+        let selected = self.selectTargets(cfg, args);
+        let mut targets: [Target] = [];
+        for t in self.orderedTargets(cfg, cfg.targets()) if t.name in selected {
+            targets ~= [t];
+        }
+
+        let mut res: [RepoInstaller] = [];
+        res ~= [RepoInstaller(cwd, args, cfg, targets)];
+        let paths = cfg.pathTargets();
+        for name in self.sortedNames(paths) if name in selected {
+            if let Ok(p) = paths[name] {
+                let (dir, conf) = self:.loadPathTarget(cwd, p);
+                res ~= self:.collectInstallers(dir, conf, withoutEntry(args, "target"));
+            }
+        }
+
+        res
+    }
+
+    /**
+     * Clean a package, and the sub-package of each of its path targets, recursively
+     * @params:
+     *    - cwd: the root directory of the package
+     *    - cfg: its configuration
+     *    - args: the configuration of the 'clean' sub command
+     * */
+    prv fn cleanPackage(mut self, cwd: Path, cfg: GyllirPackageConfiguration, args: &Config)
+        throws AssertError, RecursiveDependency
+    {
+        let paths = cfg.pathTargets();
+        for name in self.sortedNames(paths) if let Ok(p) = paths[name] {
+            let key = cwd.normalize().toStr();
+            if (key in self._building) {
+                throw copy AssertError("'" ~ cwd.toStr() ~ "' is reached again through the path targets it leads "
+                                       ~ "to, a package cannot be the sub-package of itself, nor of one of its own "
+                                       ~ "sub-packages");
+            }
+
+            let (dir, conf) = self:.loadPathTarget(cwd, p);
+            self._building[key] = ();
+            {
+                self:.cleanPackage(dir, conf, args);
+            } exit {
+                self._building:.remove(key);
+            }
+        }
+
+        RepoCleaner(cwd, args, cfg).run(alias self);
+    }
+
+    /**
+     * The documentation sites 'buildTargets' generates for a package, with what each documents
+     * @params:
+     *    - cwd: the root directory of the package
+     *    - cfg: its configuration
+     *    - args: the configuration of the 'doc' sub command, maybe naming one of its targets
+     *    - site: the site of the package, see 'buildTargets'
+     * @returns: the sites, by name(a sub directory of the documentation directory, "" for the
+     *    directory itself), in the order of the names
+     * */
+    pub fn docSites(mut self, cwd: Path, cfg: GyllirPackageConfiguration, args: &Config, site: [c8])-> [DocSite]
+        throws AssertError
+    {
+        let targets   = cfg.targets();
+        let paths     = cfg.pathTargets();
+        let multiSite = targets.len + paths.len > 1us;
+
+        if let Ok(Str(value-> name)) = args["target"]? {
+            if let Ok(t) = targets[name] {
+                let mut one: [DocSite] = [];
+                one ~= [DocSite(siteOf(site, name, multiSite), cwd, t)];
+                return one;
+            }
+        }
+
+        let mut res: [DocSite] = [];
+        for name in self.sortedNames(targets) if let Ok(t) = targets[name] {
+            res ~= [DocSite(siteOf(site, name, multiSite), cwd, t)];
+        }
+
+        for name in self.sortedNames(paths) if let Ok(p) = paths[name] {
+            let (dir, conf) = self:.loadPathTarget(cwd, p);
+            res ~= self:.docSites(dir, conf, withoutEntry(args, "target"), joinSite(site, name));
+        }
+
+        res
     }
 
     /**
@@ -920,30 +1474,23 @@ pub class GyllirManager {
      *    - cfg: the configuration of the package
      *    - args: the configuration of the sub command
      * @returns: the names of the targets named by the command line, or every declared target when it
-     *    names none
+     *    names none, path targets included
      * @throws:
      *    - AssertError: if the command line names a target the package does not declare
      * */
     pub fn selectTargets(self, cfg: GyllirPackageConfiguration, args: &Config)-> [[c8] => ()]
         throws AssertError
     {
-        let targets                = cfg.targets();
-        let dmut res: [[c8] => ()] = copy [];
-
+        let targets = cfg.targets();
         if let Ok(Str(value-> name)) = args["target"]? {
-            if (name !in targets) {
-                throw copy AssertError("unknown target '" ~ name ~ "', " ~ self.targetNames(targets));
+            if (name !in targets && name !in cfg.pathTargets()) {
+                throw copy AssertError("unknown target '" ~ name ~ "', " ~ self.allTargetNames(cfg));
             }
 
-            res[name] = ();
-            return res;
+            return copy [name => ()];
         }
 
-        for k, _ in targets {
-            res[k] = ();
-        }
-
-        res
+        self.packageSelection(cfg)
     }
 
     /**
@@ -951,7 +1498,8 @@ pub class GyllirManager {
      * @params:
      *    - cfg: the configuration of the package
      *    - args: the configuration of the sub command
-     * @returns: the target named by the command line, or every testable target when it names none
+     * @returns: the target named by the command line, or every testable target when it names none,
+     *    path targets included(the testable targets of their sub-package are the ones tested)
      * @throws:
      *    - AssertError: if the command line names a target the package does not declare, names a
      *      target that opted out of unittesting, or names none while the package has no testable
@@ -963,8 +1511,12 @@ pub class GyllirManager {
         let targets = cfg.targets();
 
         if let Ok(Str(value-> name)) = args["target"]? {
+            if (name in cfg.pathTargets()) {
+                return copy [name => ()];
+            }
+
             if (name !in targets) {
-                throw copy AssertError("unknown target '" ~ name ~ "', " ~ self.targetNames(targets));
+                throw copy AssertError("unknown target '" ~ name ~ "', " ~ self.allTargetNames(cfg));
             }
 
             if let Ok(t) = targets[name] && !t.tests {
@@ -974,32 +1526,30 @@ pub class GyllirManager {
             return copy [name => ()];
         }
 
-        let dmut res: [[c8] => ()] = copy [];
-        for k, t in targets if t.tests {
-            res[k] = ();
-        }
-
+        let res = self.packageSelection(cfg, forUnitTest-> true);
         if (res.len == 0us) {
-            throw copy AssertError("no testable target, " ~ self.targetNames(targets));
+            throw copy AssertError("no testable target, " ~ self.allTargetNames(cfg));
         }
 
         res
     }
 
     /**
-     * Run the unittest executables of a list of targets, one after the other
+     * Run the unittest executables of a list of targets, one after the other, each from the directory
+     * of its own package
      * @params:
+     *    - targets: the targets, as 'buildTargets' built them
      *    - args: the configuration of the 'test' sub command, whose test runner options are passed
      *      to every executable
      *    - env: the variables to set in the environment of the executables
      * @returns: the exit code of the first failing one, 0 if they all passed
      * */
-    pub fn runUnitTests(self, cwd: Path, cfg: GyllirPackageConfiguration, targets: [Target], args: &Config, env: [([c8], [c8])] = [])-> i32
+    pub fn runUnitTests(self, targets: [BuiltTarget], args: &Config, env: [([c8], [c8])] = [])-> i32
         throws AssertError, FsError
     {
         let mut res = 0;
         for t in targets {
-            let code = RepoRunner(cwd, args, cfg, t, forUnitTest-> true, env-> env).run();
+            let code = RepoRunner(t.cwd, args, t.cfg, t.target, forUnitTest-> true, env-> env).run();
             if (code != 0 && res == 0) {
                 res = code;
             }
@@ -1038,8 +1588,9 @@ pub class GyllirManager {
         while remaining.len > 0us {
             let mut blocked: [[c8]] = [];
             for name in remaining if let Ok(t) = targets[name] {
+                // a path target is built before every target of the package, see 'buildTargets'
                 let mut ready = true;
-                for d in t.targets if d !in done {
+                for d in t.targets if d !in done && !isPathRef(cfg, d) {
                     ready = false;
                 }
 
@@ -1063,7 +1614,9 @@ pub class GyllirManager {
     }
 
     /**
-     * Check that every name a target refers to is declared by the package
+     * Check that every name a target refers to is declared by the package: a target, a path target,
+     * or a qualified name starting with a path target(what follows is checked against its
+     * sub-package when it is linked, see 'linkPathTarget')
      * @throws:
      *    - AssertError: on the first name that is not
      * */
@@ -1071,14 +1624,24 @@ pub class GyllirManager {
         throws AssertError
     {
         let dependencies = cfg.dependencies[];
+
+        // the std lib of the sub-package of a path target is locked under '<name>/std', as the one of
+        // a dependency is: they cannot share a name
+        for name, p in cfg.pathTargets() if name in dependencies {
+            throw copy AssertError("target '" ~ name ~ "' is the sub-package in '" ~ p.path ~ "', and '" ~ name
+                                   ~ "' is a dependency of the package as well, a path target and a dependency "
+                                   ~ "cannot share a name");
+        }
+
         for name, t in targets {
             for d in t.targets {
                 if (d == name) {
                     throw copy AssertError("target '" ~ name ~ "' links itself");
                 }
 
-                if (d !in targets) {
-                    throw copy AssertError("target '" ~ name ~ "' links the unknown target '" ~ d ~ "'");
+                if (d !in targets && !isPathRef(cfg, d)) {
+                    throw copy AssertError("target '" ~ name ~ "' links the unknown target '" ~ d ~ "', "
+                                           ~ self.allTargetNames(cfg));
                 }
             }
 
@@ -1236,8 +1799,8 @@ pub class GyllirManager {
 
         let names = self.sortedNames(targets);
         if (name == "") {
-            if (names.len != 1us) {
-                throw copy AssertError("'gyllir run' needs the name of a target, " ~ self.targetNames(targets));
+            if (names.len != 1us || cfg.pathTargets().len != 0us) {
+                throw copy AssertError("'gyllir run' needs the name of a target, " ~ self.allTargetNames(cfg));
             }
 
             name = names[0];
@@ -1247,7 +1810,7 @@ pub class GyllirManager {
             return (t, forwarded);
         }
 
-        throw copy AssertError("unknown target '" ~ name ~ "', " ~ self.targetNames(targets));
+        throw copy AssertError("unknown target '" ~ name ~ "', " ~ self.allTargetNames(cfg));
     }
 
     /**
@@ -1281,6 +1844,18 @@ pub class GyllirManager {
      * */
     prv fn targetNames(self, targets: [[c8] => Target])-> [c8] {
         "declared targets are " ~ self.quotedNames(self.sortedNames(targets))
+    }
+
+    /**
+     * @returns: the declared targets of a package, its path targets included, for an error message
+     * */
+    prv fn allTargetNames(self, cfg: GyllirPackageConfiguration)-> [c8] {
+        let dmut names: [[c8] => ()] = copy [];
+        for k, _ in cfg.targets() { names[k] = (); }
+        for k, _ in cfg.pathTargets() { names[k] = (); }
+
+        if (names.len == 0us) { return "the package declares no target"; }
+        "declared targets are " ~ self.quotedNames(self.sortedNames(names))
     }
 
     /**
@@ -1810,55 +2385,29 @@ pub class GyllirManager {
             throw copy RecursiveDependency(name ~ ":"s8 ~ dependency.url.path.toStr());
         }
 
-        let depPath = cwd.push(defaults::__DEPENCY_DIR__).push(name);
+        // the sub-package of a path target resolves its dependencies into the '.deps/' of the package
+        // declaring the path target, so that both build against the same checkout
+        let home    = self.depsHome(cwd);
+        let depPath = home.push(defaults::__DEPENCY_DIR__).push(name);
         {
-            utils::log::info("Resolving", "dependency ", name, " to ", depPath.toStr());
-            let gM     = GitManager(cwd-> depPath);
-            let locked = self.lockedEntry(locking, dependency);
-
-            let hasCloned = if (dependency.url.type == UrlType::LOCAL) {
-                if !isDir(depPath.parent()) {
-                    fs::createDir(depPath.parent(), recursive-> true);
+            let (hasCloned, version, sha) = if let Ok(r) = self._resolvedDirs[depPath.toStr()] && r._2 != cwd.toStr() {
+                // another package of the tree resolved that checkout already: it is not moved, it
+                // has to suit this package as well
+                if (!dependency.version.pass(r._0)) {
+                    let dmut msg = copy StringStream();
+                    msg:.write("dependency '", name, "' is resolved at ", r._0[], " for '", r._2, "', which '",
+                               cwd.toStr(), "' refuses(", dependency.version, "): a package and the sub-packages of ",
+                               "its path targets share their dependencies, their versions have to agree");
+                    throw copy AssertError(msg[]);
                 }
 
-                if isLink(depPath) {
-                    removeFsEntry(depPath);
-                } else if isDir(depPath) {
-                    // the clone of the git url the dependency had until now(an override taking it
-                    // from a local checkout instead): the link would be made inside it, and the
-                    // clone built in place of the checkout
-                    utils::log::info("Resolving", "dependency ", name, " now comes from ", dependency.url.toStr(),
-                                     ", its clone is replaced by a link");
-                    removeDir(depPath, recursive-> true);
-                }
-
-                self.runProcess("ln"s8, copy ["-s"s8, dependency.url.path.toStr(), depPath.toStr()]);
-                utils::log::info("Fetched", "local dependency ", name);
-                false
+                (false, r._0, r._1)
             } else {
-                // the link to the local checkout the dependency had until now: following it would
-                // re-point the remote of the user's own checkout, only the link goes
-                if isLink(depPath) {
-                    utils::log::info("Resolving", "dependency ", name, " now comes from ", dependency.url.toStr(),
-                                     ", its link is replaced by a clone");
-                    removeFsEntry(depPath);
-                }
-
-                if !isDir(depPath) {
-                    if (self._offline) {
-                        throw copy AssertError("dependency '" ~ name
-                                               ~ "' has never been fetched, it cannot be cloned offline");
-                    }
-
-                    gM.clone(dependency.url.path.toStr());
-                    true
-                } else {
-                    self.followRemote(gM, name, dependency);
-                    false
-                }
+                let (c, v, h) = self:.fetchDependency(cwd, home, depPath, name, dependency, locking);
+                self._resolvedDirs[depPath.toStr()] = (v, h, cwd.toStr());
+                (c, v, h)
             };
 
-            let (version, sha) = self:.checkoutDependency(gM, name, dependency, locked);
 
             // the override of a local dependency is read, its checkout belongs to the user just as
             // the override does; the one of a cloned dependency was committed by mistake, from
@@ -1881,7 +2430,19 @@ pub class GyllirManager {
                 libTargets[k] = ();
             }
 
-            if (libTargets.len == 0us) {
+            // the path targets of the dependency it links: the ones its 'link-targets' names
+            // ('engine', 'engine.render'), or every one of them when it names none
+            let mut pathRefs: [[c8]]   = [];
+            let mut localRefs: [[c8]]  = [];
+            if (dependency.targets.len == 0us) {
+                pathRefs = self.sortedNames(conf.pathTargets());
+            } else {
+                for r in dependency.targets {
+                    if (isPathRef(conf, r)) { pathRefs ~= [r]; } else { localRefs ~= [r]; }
+                }
+            }
+
+            if (libTargets.len == 0us && pathRefs.len == 0us) {
                 utils::log::error("Resolving",
                                   "dependency '",
                                   name,
@@ -1892,8 +2453,18 @@ pub class GyllirManager {
                 panic;
             }
 
-            let selectedTargets = self.selectDependencyTargets(name, dependency, conf.targets(), libTargets);
-            if (selectedTargets.len == 0us) {
+            let selectedTargets = if (dependency.targets.len != 0us && localRefs.len == 0us) {
+                copy []
+            } else if (libTargets.len == 0us) {
+                copy []
+            } else {
+                self.selectDependencyTargets(name,
+                                             Dependency(dependency.version, dependency.url, targets-> localRefs),
+                                             conf.targets(),
+                                             libTargets)
+            };
+
+            if (selectedTargets.len == 0us && pathRefs.len == 0us) {
                 utils::log::error("Resolving",
                                   "dependency '",
                                   name,
@@ -1912,8 +2483,25 @@ pub class GyllirManager {
 
             let owner = self._owner;
             self._owner = locking;
-            let (_, ext, lbs) = {
-                self:.buildTargets(depPath, args, conf, selectedTargets, dry-> dry)
+            let (ext, lbs) = {
+                let mut includes: [Path] = [];
+                let mut links: [Path]    = [];
+                if (selectedTargets.len != 0us) {
+                    let (_, i, l) = self:.buildTargets(depPath, args, conf, selectedTargets, dry-> dry);
+                    includes ~= i;
+                    links ~= l;
+                }
+
+                for r in pathRefs {
+                    let (head, sub) = splitTargetRef(r);
+                    if let Ok(p) = conf.pathTargets()[head] {
+                        let (i, l) = self:.linkPathTarget(depPath, args, p, sub, dry-> dry);
+                        includes ~= i;
+                        links ~= l;
+                    }
+                }
+
+                (self.uniquePaths(includes), self.uniquePaths(links))
             } exit {
                 self._owner = owner;
             };
@@ -1982,6 +2570,79 @@ pub class GyllirManager {
                 panic;
             }
         }
+    }
+
+    /**
+     * Fetch a dependency into its checkout, and check it out at the version it resolves to
+     * @params:
+     *    - cwd: the root directory of the package declaring the dependency
+     *    - home: the directory whose '.deps/' holds the checkout(see 'depsHome')
+     *    - depPath: the checkout
+     *    - name: the name of the dependency
+     *    - dependency: its declaration
+     *    - locking: the name it is locked under
+     * @returns:
+     *    - .0: true iif the checkout was cloned by this call
+     *    - .1: the version it was checked out at
+     *    - .2: the commit it was checked out at, "" for a 'local:' dependency
+     * */
+    prv fn fetchDependency(mut self, cwd: Path, home: Path, depPath: Path, name: [c8], dependency: Dependency, locking: [c8])
+        -> (bool, Version, [c8])
+        throws GitError, FsError, AssertError
+    {
+        utils::log::info("Resolving", "dependency ", name, " to ", depPath.toStr());
+        let gM     = GitManager(cwd-> depPath);
+        let locked = self.lockedEntry(locking, dependency);
+
+        let hasCloned = if (dependency.url.type == UrlType::LOCAL) {
+            // a relative path is the one the link would hold in the '.deps/' of the package itself
+            let linkTarget = if (home.toStr() != cwd.toStr() && !dependency.url.path.isAbsolute()) {
+                cwd.push(defaults::__DEPENCY_DIR__).push(dependency.url.path).normalize().toStr()
+            } else { dependency.url.path.toStr() };
+
+            if !isDir(depPath.parent()) {
+                fs::createDir(depPath.parent(), recursive-> true);
+            }
+
+            if isLink(depPath) {
+                removeFsEntry(depPath);
+            } else if isDir(depPath) {
+                // the clone of the git url the dependency had until now(an override taking it
+                // from a local checkout instead): the link would be made inside it, and the
+                // clone built in place of the checkout
+                utils::log::info("Resolving", "dependency ", name, " now comes from ", dependency.url.toStr(),
+                                 ", its clone is replaced by a link");
+                removeDir(depPath, recursive-> true);
+            }
+
+            self.runProcess("ln"s8, copy ["-s"s8, linkTarget, depPath.toStr()]);
+            utils::log::info("Fetched", "local dependency ", name);
+            false
+        } else {
+            // the link to the local checkout the dependency had until now: following it would
+            // re-point the remote of the user's own checkout, only the link goes
+            if isLink(depPath) {
+                utils::log::info("Resolving", "dependency ", name, " now comes from ", dependency.url.toStr(),
+                                 ", its link is replaced by a clone");
+                removeFsEntry(depPath);
+            }
+
+            if !isDir(depPath) {
+                if (self._offline) {
+                    throw copy AssertError("dependency '" ~ name
+                                           ~ "' has never been fetched, it cannot be cloned offline");
+                }
+
+                gM.clone(dependency.url.path.toStr());
+                true
+            } else {
+                self.followRemote(gM, name, dependency);
+                false
+            }
+        };
+
+        let (version, sha) = self:.checkoutDependency(gM, name, dependency, locked);
+        (hasCloned, version, sha)
     }
 
     /**
@@ -2149,8 +2810,13 @@ pub class GyllirManager {
             throw copy RecursiveDependency(name ~ ":"s8 ~ dependency.url.path.toStr());
         }
 
-        let depPath = cwd.push(defaults::__DEPENCY_DIR__).push(name);
+        let depPath = self.depsHome(cwd).push(defaults::__DEPENCY_DIR__).push(name);
         utils::log::info("Cleaning", "dependency ", name, " to ", depPath.toStr());
+
+        // never resolved(or already removed, when a package and its sub-packages share it): nothing
+        // was built there
+        if (!fs::isFile(depPath.push(defaults::__GYLLIR_CONFIG_FILENAME__))) { return; }
+
         if (dependency.url.type == UrlType::LOCAL) {
             {
                 self._depPackages[dependency.url] = ();
@@ -2283,4 +2949,111 @@ prv fn withOutputDirOverride(cfg: GyllirPackageConfiguration, dir: [c8])-> Gylli
     let mut res = cfg;
     res:.setOutputDirOverride(dir);
     res
+}
+
+/**
+ * @params:
+ *    - owner: the name the package whose dependencies are being resolved is locked under, "" for
+ *      the package the command runs on
+ *    - name: the name of one of its path targets
+ * @returns: the name the dependencies of the sub-package of that path target are owned by: its
+ *    name, qualified by the one of its owner
+ * */
+prv fn ownerOf(owner: [c8], name: [c8])-> [c8] {
+    if (owner == "") { return name; }
+    owner ~ "." ~ name
+}
+
+/**
+ * @params:
+ *    - site: the site of the documentation of a package, "" for the package the command runs on
+ *    - name: the name of one of its targets
+ * @returns: the site of that target, the name qualified by the site of the package
+ * */
+pub fn joinSite(site: [c8], name: [c8])-> [c8] {
+    if (site == "") { return name; }
+    site ~ "." ~ name
+}
+
+/**
+ * @params:
+ *    - site: the site of the documentation of a package
+ *    - name: the name of one of its targets
+ *    - multiSite: true iif the package documents several targets, path targets included
+ * @returns: the site of the documentation of that target, a sub directory of the documentation
+ *    directory("" for the directory itself): the one of the package when the target is the only one
+ *    it documents, the target qualified by it otherwise
+ * */
+pub fn siteOf(site: [c8], name: [c8], multiSite: bool)-> [c8] {
+    if (!multiSite) { return site; }
+    joinSite(site, name)
+}
+
+/**
+ * @params:
+ *    - args: the configuration of a 'gyllir doc' sub command
+ *    - cwd: the root directory of the package it runs on
+ * @returns: 'args', naming the documentation directory of that package in its 'output' entry, so
+ *    that the documentation of a sub-package goes there rather than to its own directory
+ * */
+pub fn withDocOutput(args: &Config, cwd: Path)-> &Config {
+    if let Ok(Str(value-> _)) = args["output"]? { return args; }
+
+    withEntry(args, "output", copy Str(cwd.push(defaults::__DOC_DIR__).toStr()))
+}
+
+/**
+ * @returns: a copy of 'args' setting 'key' to 'value'
+ * */
+pub fn withEntry(args: &Config, key: [c8], value: &Config)-> &Config {
+    let dmut res = copy Dict();
+    if let d: &Dict = args {
+        for k, v in d[] {
+            res[k] = v;
+        }
+    }
+
+    res[key] = value;
+    res
+}
+
+/**
+ * @returns: a copy of 'args' without its 'key' entry
+ * */
+pub fn withoutEntry(args: &Config, key: [c8])-> &Config {
+    let dmut res = copy Dict();
+    if let d: &Dict = args {
+        for k, v in d[] if k != key {
+            res[k] = v;
+        }
+    }
+
+    res
+}
+
+/**
+ * @params:
+ *    - cfg: the configuration of a package
+ *    - name: an entry of the 'targets' of one of its targets
+ * @returns: true iif the entry names a path target of the package, or a target of its sub-package
+ * */
+pub fn isPathRef(cfg: GyllirPackageConfiguration, name: [c8])-> bool {
+    splitTargetRef(name)._0 in cfg.pathTargets()
+}
+
+/**
+ * @params:
+ *    - args: the configuration of the 'install' sub command
+ *    - cwd: the directory gyllir runs from
+ * @returns: 'args', its '--prefix' made absolute against 'cwd': the sub-package of a path target is
+ *    installed from its own directory, under the prefix the command line names from this one
+ * */
+prv fn withAbsolutePrefix(args: &Config, cwd: Path)-> &Config {
+    if let Ok(Str(value-> p)) = args["prefix"]? {
+        if (!Path(p).isAbsolute()) {
+            return withEntry(args, "prefix", copy Str(cwd.push(p).toStr()));
+        }
+    }
+
+    args
 }

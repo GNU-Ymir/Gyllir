@@ -973,7 +973,7 @@ __test ordered_targets_unknown_linked_target_rejected {
         r: &RecursiveDependency => { msg = r.msg; }
     }
 
-    assert(msg == "target 'a' links the unknown target 'nope'", "unexpected error: " ~ msg);
+    assert(msg == "target 'a' links the unknown target 'nope', declared targets are 'a'", "unexpected error: " ~ msg);
 }
 
 __test ordered_targets_unknown_dependency_rejected {
@@ -1132,7 +1132,7 @@ __test test_builds_and_runs_unittest_per_target {
     assert(hasCacheFile(dir, "tool", defaults::__CACHE_UNIT_DEBUG_DIR__, "tool.a"),
            "the unittest build has a cache of its own");
 
-    assert(mgr.runUnitTests(dir, cfg, built, copy Dict()) == 0, "the tests of every target should pass");
+    assert(mgr.runUnitTests(built, copy Dict()) == 0, "the tests of every target should pass");
 }
 
 __test build_targets_dependency_skips_executable_targets {
@@ -1503,7 +1503,7 @@ __test package_with_output_dir_builds_runs_and_tests_outside_its_root {
 
     assert(hasFile(dir, "bin/myapp") && hasFile(dir, "bin/myapp.test"), "the artifacts should be written to bin");
     assert(RepoRunner(dir, copy Dict(), cfg, soleTarget(cfg), false).run() == 0, "the executable should run");
-    assert(mgr.runUnitTests(dir, cfg, built, copy Dict()) == 0, "the unittests should run and pass");
+    assert(mgr.runUnitTests(built, copy Dict()) == 0, "the unittests should run and pass");
 
     let produced = producedInRoot(dir);
     let mut shown = "";

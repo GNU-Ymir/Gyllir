@@ -153,6 +153,20 @@ pub record RepoInstaller {
     }
 
     /**
+     * @returns: true iif there is something to install: the package declares '[install.<name>]'
+     *    tables, or one of the selected targets is an executable
+     * */
+    pub fn hasSomething(self)-> bool {
+        if (!self.isDefault()) { return true; }
+
+        for t in self._targets if t.type.isExecutable() {
+            return true;
+        }
+
+        false
+    }
+
+    /**
      * The command lines installing the package, in the order they run
      * @throws:
      *    - AssertError: there is nothing to install(a package of libraries declaring no '[install]'
