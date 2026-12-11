@@ -13,17 +13,23 @@
 #     --build-arg GYC_ASSET="gyc-${GCC_MAJOR}_${YMIR_BOOTSTRAP_VERSION}_amd64.deb" \
 #     --build-arg GYLLIR_RELEASE_TAG="$GYLLIR_BOOTSTRAP_VERSION" \
 #     --build-arg GYLLIR_ASSET="gyllir_${GYLLIR_BOOTSTRAP_VERSION}_amd64.deb" \
+#     --build-arg BROKKR_RELEASE_TAG="$BROKKR_VERSION" \
+#     --build-arg BROKKR_ASSET="brokkr_${BROKKR_VERSION}_amd64.deb" \
 #     .
 ARG GYC_RELEASE_TAG
 ARG GYC_ASSET
 ARG GYLLIR_RELEASE_TAG
 ARG GYLLIR_ASSET
+ARG BROKKR_RELEASE_TAG
+ARG BROKKR_ASSET
 
 FROM ubuntu:26.04 AS toolchain
 ARG GYC_RELEASE_TAG
 ARG GYC_ASSET
 ARG GYLLIR_RELEASE_TAG
 ARG GYLLIR_ASSET
+ARG BROKKR_RELEASE_TAG
+ARG BROKKR_ASSET
 ENV DEBIAN_FRONTEND=noninteractive
 
 RUN test -n "$GYC_RELEASE_TAG" && test -n "$GYC_ASSET" || \
@@ -31,6 +37,9 @@ RUN test -n "$GYC_RELEASE_TAG" && test -n "$GYC_ASSET" || \
 
 RUN test -n "$GYLLIR_RELEASE_TAG" && test -n "$GYLLIR_ASSET" || \
     (echo "GYLLIR_RELEASE_TAG and GYLLIR_ASSET build-args are required - see YMIR_VERSION" >&2 && exit 1)
+
+RUN test -n "$BROKKR_RELEASE_TAG" && test -n "$BROKKR_ASSET" || \
+    (echo "BROKKR_RELEASE_TAG and BROKKR_ASSET build-args are required - see YMIR_VERSION" >&2 && exit 1)
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
         ca-certificates curl build-essential git \
@@ -46,6 +55,18 @@ RUN curl -fsSL -o /tmp/gyc.deb \
     && rm -rf /var/lib/apt/lists/*
 
 RUN gyc --version
+
+# The compiler gyllir.toml builds this repo with, and the one of a package declaring no [compiler]
+# table, which the end to end tests build with. Its std lib and midgard live in /usr/include/ymir and
+# /usr/lib, apart from gyc's.
+RUN curl -fsSL -o /tmp/brokkr.deb \
+        "https://github.com/GNU-Ymir/brokkr/releases/download/${BROKKR_RELEASE_TAG}/${BROKKR_ASSET}" \
+    && apt-get update \
+    && apt-get install -y --no-install-recommends /tmp/brokkr.deb \
+    && rm -f /tmp/brokkr.deb \
+    && rm -rf /var/lib/apt/lists/*
+
+RUN brokkr --version
 
 # The gyllir that builds this repo: a previously published release of gyllir itself.
 RUN curl -fsSL -o /tmp/gyllir.deb \
