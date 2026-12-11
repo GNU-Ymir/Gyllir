@@ -32,6 +32,7 @@ jobs:
           echo "gyllir_version=${GYLLIR_VERSION}" >> "$GITHUB_OUTPUT"
           echo "ymir_bootstrap_version=${YMIR_BOOTSTRAP_VERSION}" >> "$GITHUB_OUTPUT"
           echo "gcc_version=${GCC_VERSION}" >> "$GITHUB_OUTPUT"
+          echo "brokkr_version=${BROKKR_VERSION}" >> "$GITHUB_OUTPUT"
           echo "gyc_asset=gyc-${GCC_MAJOR}_${YMIR_BOOTSTRAP_VERSION}_amd64.deb" >> "$GITHUB_OUTPUT"
           echo "gyllir_release_tag=${GYLLIR_BOOTSTRAP_VERSION}" >> "$GITHUB_OUTPUT"
           echo "gyllir_asset=gyllir_${GYLLIR_BOOTSTRAP_VERSION}_amd64.deb" >> "$GITHUB_OUTPUT"
@@ -61,13 +62,14 @@ jobs:
           GYLLIR_VERSION: ${{ steps.version.outputs.gyllir_version }}
           YMIR_BOOTSTRAP_VERSION: ${{ steps.version.outputs.ymir_bootstrap_version }}
           GCC_VERSION: ${{ steps.version.outputs.gcc_version }}
+          BROKKR_VERSION: ${{ steps.version.outputs.brokkr_version }}
         run: |
           set -euo pipefail
 
           BASE="$(bash .github/scripts/changelog.sh --print-base)"
 
           {
-            echo "Gyllir ${GYLLIR_VERSION}, built against ymir bootstrap ${YMIR_BOOTSTRAP_VERSION} (gcc ${GCC_VERSION}) @ ${GITHUB_SHA}."
+            echo "Gyllir ${GYLLIR_VERSION}, built with brokkr ${BROKKR_VERSION} (gyc ${YMIR_BOOTSTRAP_VERSION}, gcc ${GCC_VERSION} alongside) @ ${GITHUB_SHA}."
             echo
             if [ -n "$BASE" ]; then
               echo "## What's changed since ${BASE}"
