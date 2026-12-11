@@ -363,6 +363,24 @@ __test instrumentation_follows_the_reports {
     }
 }
 
+__test dry_takes_the_instrumentation_options {
+    // '-cov', '-m' and '-ct' decide how the tests are compiled: a dry build takes them, and is
+    // instrumented, while the options only deciding how the tests are run stay refused
+    for opt in ["-cov", "-m", "-ct"] {
+        let test = sub(parse(copy ["gyllir", "test", "--dry", opt]), "test");
+        assert(dryRefusedArguments(test).len == 0us, "--dry should take " ~ opt);
+        assert(instrumentationRequested(test), "a dry build given " ~ opt ~ " should be instrumented");
+    }
+
+    let test = sub(parse(copy ["gyllir", "test", "-cov", "-sf", "-ct", "-j", "2", "-m", "--", "--future-flag"]), "test");
+    assert(dryRefusedArguments(test) == ["--stop-first", "--jobs", "2", "--future-flag"],
+           "the runner options should still be refused by --dry");
+
+    // a raw argument instruments nothing, it is refused even when it spells an instrumentation option
+    let raw = sub(parse(copy ["gyllir", "test", "-cov", "--", "--coverage"]), "test");
+    assert(dryRefusedArguments(raw) == ["--coverage"], "a raw --coverage should be refused by --dry");
+}
+
 __test release_coverage_is_refused {
     // The tests of a '--release' run are compiled without the coverage instrumentation: asking its
     // coverage report('-cov', or '-m' which implies it) or its call tree('-ct') is refused, a debug

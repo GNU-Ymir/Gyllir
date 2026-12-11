@@ -73,7 +73,8 @@ description, and the end to end tests build their fixtures with the `brokkr` on 
 - Tests: `gyllir test`, which passes the test runner options (`-f`, `-sf`, `-cov`, `--resume`,
   `-j N` test workers, ..., and anything after `--`) to `./gyllir.test` — compilation threads are
   `--build-jobs` there — and `--env-file` sets a dotenv file in its environment. `gyllir test
-  --dry` only compiles it, and refuses those options. Test sources live in `test/`, rooted at
+  --dry` only compiles it, and refuses those options but `-cov`, `-m` and `-ct`, which decide how
+  it is compiled (instrumented, `args::dryRefusedArguments`). Test sources live in `test/`, rooted at
   `test/__test__.yr`.
 - Install: no `make install` anymore — the `.deb` is staged by the Dockerfile's `package` stage
   (binary to `/usr/bin/`, `res/{html,css,js,ico}` to `/etc/gyllir/res/...`, `bash/_gyllir` to
