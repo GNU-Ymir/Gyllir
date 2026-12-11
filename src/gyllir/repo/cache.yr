@@ -36,10 +36,10 @@ pub record GyllirCache {
     }
 
     /**
-     * @returns: the directory a release of gyc is installed into
+     * @returns: the directory a release of a compiler is installed into
      * */
-    pub fn compilerDir(self, version: [c8])-> Path {
-        self._root.push(defaults::__CACHE_COMPILER_DIR__).push(version)
+    pub fn compilerDir(self, name: [c8], version: [c8])-> Path {
+        self._root.push(defaults::__CACHE_COMPILER_DIR__).push(name).push(version)
     }
 
     /**
@@ -133,7 +133,8 @@ pub record GyllirCache {
     }
 
     /**
-     * @returns: the directories left behind by an installation that did not complete
+     * @returns: the directories left behind by an installation that did not complete, in the
+     *    directory of a compiler, or in the one of every compiler(where older gyllirs installed gyc)
      * */
     pub fn partialInstalls(self)-> [Path] {
         let mut res: [Path] = [];
@@ -143,7 +144,17 @@ pub record GyllirCache {
         for entry in fs::readDir(dir) {
             match entry {
                 FsEntry(path-> p, kind-> FsEntryKind::DIR) => {
-                    if (p.file().len > 0us && p.file()[0] == '.') { res ~= [p]; }
+                    if (p.file().len > 0us && p.file()[0] == '.') {
+                        res ~= [p];
+                    } else {
+                        for sub in fs::readDir(p) {
+                            match sub {
+                                FsEntry(path-> s, kind-> FsEntryKind::DIR) => {
+                                    if (s.file().len > 0us && s.file()[0] == '.') { res ~= [s]; }
+                                }
+                            }
+                        }
+                    }
                 }
             }
         }

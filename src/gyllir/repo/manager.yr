@@ -70,14 +70,14 @@ pub class GyllirManager {
     // first to reach 'buildTargets'), "" until then
     let mut _compiler: [c8] = "";
 
-    // The release of gyc '_compiler' is, "" when it is not one pinned by '[compiler]'
+    // The release '_compiler' is('<name> <version>'), "" when it is not one pinned by '[compiler]'
     let mut _compilerRelease: [c8] = "";
 
     // What tells the build of '_compiler' apart from another one(see 'gyllir::args::compilerFingerprint'),
     // "" until it is first needed
     let mut _compilerFingerprint: [c8] = "";
 
-    // Installs the release of gyc pinned by '[compiler]'
+    // Installs the release pinned by '[compiler]'
     let _installer: CompilerInstaller;
 
     // The archives of every std lib resolved by '[std]' in this run(the one of the package and the
@@ -88,7 +88,7 @@ pub class GyllirManager {
      * Create a Gyllir builder from an argument
      * @params:
      *    - args: the command line
-     *    - installer: installs the release of gyc pinned by '[compiler]'
+     *    - installer: installs the release pinned by '[compiler]'
      */
     pub self (args: [[c8]], installer: CompilerInstaller = CompilerInstaller())
         with _args = (copy GyllirArgumentParser()).parse(args)
@@ -846,22 +846,27 @@ pub class GyllirManager {
      *    - cwd: the root directory of the package
      *    - cfg: the configuration of the package
      * @throws:
-     *    - AssertError: the release of gyc pinned by the package being built could not be installed
+     *    - AssertError: the release pinned by the package being built could not be installed
      * */
     prv fn withRunCompiler(mut self, cwd: Path, cfg: GyllirPackageConfiguration)-> GyllirPackageConfiguration
         throws AssertError
     {
-        let release = if (cfg.hasCompilerVersion) { cfg.compilerVersion[] } else { "" };
+        let release = if (cfg.hasCompilerVersion) { cfg.compilerName ~ " " ~ cfg.compilerVersion[] } else { "" };
         if (self._compiler == "") {
-            self._compiler = if (release != "") { self.installCompiler(cwd, release) } else { cfg.compiler };
+            self._compiler = if (release != "") {
+                self.installCompiler(cwd, cfg.compilerName, cfg.compilerVersion[])
+            } else {
+                cfg.compiler
+            };
+
             self._compilerRelease = release;
         } else if (release != "" && release != self._compilerRelease) {
             utils::log::warn("Resolving",
                              cfg.name,
-                             " declares gyc ",
+                             " declares ",
                              release,
                              ", it is built with ",
-                             (if (self._compilerRelease != "") { "gyc " ~ self._compilerRelease } else { self._compiler }),
+                             (if (self._compilerRelease != "") { self._compilerRelease } else { self._compiler }),
                              " like the rest of the package");
         }
 
@@ -871,19 +876,21 @@ pub class GyllirManager {
     }
 
     /**
-     * Install a release of gyc in the gyllir cache, unless it already is, and link it as
+     * Install a release of a compiler in the gyllir cache, unless it already is, and link it as
      * '.deps/compiler' in the package
      * @params:
      *    - cwd: the root directory of the package
-     *    - release: the release of gyc
+     *    - name: the compiler, 'brokkr' or 'gyc'
+     *    - version: the release of the compiler
      * @returns: the driver of the release, through the link
      * @throws:
      *    - AssertError: the release could not be installed, or linked
      * */
-    prv fn installCompiler(self, cwd: Path, release: [c8])-> [c8]
+    prv fn installCompiler(self, cwd: Path, name: [c8], version: [c8])-> [c8]
         throws AssertError
     {
-        let dir  = self._installer.install(release, offline-> self._offline);
+        let release = name ~ " " ~ version;
+        let dir  = self._installer.install(name, version, offline-> self._offline);
         let link = cwd.push(defaults::__DEPENCY_DIR__).push(defaults::__COMPILER_DEP_NAME__);
         {
             let linked = if (isLink(link)) { readLink(link) == dir } else { false };
@@ -896,15 +903,15 @@ pub class GyllirManager {
 
                 createDir(link.parent(), recursive-> true)?;
                 symlink(dir, link);
-                utils::log::info("Resolving", "compiler gyc ", release, " to ", link.toStr());
+                utils::log::info("Resolving", "compiler ", release, " to ", link.toStr());
             }
         } catch {
             e: &FsError => {
-                throw copy AssertError("could not link gyc " ~ release ~ " as '" ~ link.toStr() ~ "': " ~ e.msg);
+                throw copy AssertError("could not link " ~ release ~ " as '" ~ link.toStr() ~ "': " ~ e.msg);
             }
         }
 
-        link.push(defaults::__GYC_BINARY__).toStr()
+        link.push(defaults::compilerDriver(name)).toStr()
     }
 
     /**

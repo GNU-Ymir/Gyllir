@@ -9,13 +9,21 @@ use std::concurrency;
 use std::{time, time::date};
 
 /**
- * Installs the releases of gyc pinned by '[compiler]' tables into the gyllir cache, one directory
- * per release, so that several of them live side by side.
+ * The name the .deb of a release is downloaded as, in the temporary directory of its installation
+ * */
+def __DEB_FILENAME__ = "release.deb";
+
+/**
+ * Installs the releases pinned by '[compiler]' tables into the gyllir cache, one directory per
+ * compiler and release, so that several of them live side by side.
  *
  * A release is a .deb made for '/usr', and gyllir installs it without root: the .deb is extracted
- * into the cache, and the driver, run from there, looks for every piece of the toolchain next to
- * itself. Only gyc's own files are in the .deb, collect2, the lto plugin and the crt files come
- * from the system gcc of the same major, which are linked into the extracted tree.
+ * into the cache, and run from there.
+ *    - gyc looks for every piece of the toolchain next to its driver. Only gyc's own files are in
+ *      the .deb, collect2, the lto plugin and the crt files come from the system gcc of the same
+ *      major, which are linked into the extracted tree.
+ *    - brokkr reads its std lib and links its midgard from '/usr' unless told otherwise, so its
+ *      driver is a script running it with the ones of the release('wrapBrokkr').
  * */
 pub record CompilerInstaller {
 
@@ -25,21 +33,27 @@ pub record CompilerInstaller {
     // The prefix of the system gcc installation
     let _system: Path;
 
-    // Where the releases are downloaded from, as '<releases>/<version>/<asset>'
+    // Where the releases of gyc are downloaded from, as '<releases>/<version>/<asset>'
     let _releases: [c8];
+
+    // Where the releases of brokkr are downloaded from, as '<brokkrReleases>/<version>/<asset>'
+    let _brokkrReleases: [c8];
 
     /**
      * @params:
      *    - cache: the cache the releases are installed into
      *    - system: the prefix of the system gcc installation
-     *    - releases: where the releases are downloaded from
+     *    - releases: where the releases of gyc are downloaded from
+     *    - brokkrReleases: where the releases of brokkr are downloaded from
      * */
     pub self (cache: GyllirCache = GyllirCache(),
               system: Path = Path(defaults::__SYSTEM_GCC_PREFIX__),
-              releases: [c8] = releaseUrl())
+              releases: [c8] = releaseUrl(),
+              brokkrReleases: [c8] = brokkrReleaseUrl())
         with _cache = cache
         , _system = system
         , _releases = releases
+        , _brokkrReleases = brokkrReleases
     {}
 
     @field
@@ -48,41 +62,49 @@ pub record CompilerInstaller {
     }
 
     /**
-     * Install a release of gyc, unless it already is
+     * Install a release of a compiler, unless it already is
      * @params:
+     *    - name: the compiler, 'brokkr' or 'gyc'
      *    - version: the release to install
      *    - offline: true to refuse downloading it
-     * @returns: the directory the release is installed into, its driver being '<dir>/usr/bin/gyc'
+     * @returns: the directory the release is installed into, its driver being '<dir>/<compilerDriver(name)>'
      * @throws:
      *    - AssertError: the release could not be downloaded or installed
      * */
-    pub fn install(self, version: [c8], offline: bool = false)-> Path
+    pub fn install(self, name: [c8], version: [c8], offline: bool = false)-> Path
         throws AssertError
     {
-        let dir = self._cache.compilerDir(version);
-        if (fs::isFile(dir.push(defaults::__GYC_BINARY__))) {
-            let known = if let Ok(_) = self._cache.load().find(self.itemPath(version)) { true } else { false };
+        let what   = name ~ " " ~ version;
+        let dir    = self._cache.compilerDir(name, version);
+        let driver = defaults::compilerDriver(name);
+        if (fs::isFile(dir.push(driver))) {
+            let known = if let Ok(_) = self._cache.load().find(self.itemPath(name, version)) { true } else { false };
             if (!known) {
-                self._cache.add(CachedItem(self.itemPath(version), __COMPILER_ITEM_KIND__, "gyc", version));
+                self._cache.add(CachedItem(self.itemPath(name, version), __COMPILER_ITEM_KIND__, name, version));
             }
 
             return dir;
         }
 
         if (offline) {
-            throw copy AssertError("gyc " ~ version ~ " is not installed in the gyllir cache, it cannot be downloaded "
-                                   ~ "offline");
+            throw copy AssertError(what ~ " is not installed in the gyllir cache, it cannot be downloaded offline");
         }
 
-        let majors = self.systemGccMajors();
-        if (majors.len == 0us) {
-            throw copy AssertError("gyc " ~ version ~ " needs the gcc and g++ it was built with, and there is none in '"
-                                   ~ self._system.push("lib/gcc").push(defaults::__GYC_TRIPLE__).toStr()
-                                   ~ "' (e.g. apt install gcc-15 g++-15)");
-        }
+        let (major, url, size) = if (name == defaults::__GYC_NAME__) {
+            let majors = self.systemGccMajors();
+            if (majors.len == 0us) {
+                throw copy AssertError(what ~ " needs the gcc and g++ it was built with, and there is none in '"
+                                       ~ self._system.push("lib/gcc").push(defaults::__GYC_TRIPLE__).toStr()
+                                       ~ "' (e.g. apt install gcc-15 g++-15)");
+            }
 
-        let (major, url, size) = self.findRelease(version, majors);
-        let parent       = dir.parent();
+            self.findRelease(version, majors)
+        } else {
+            let (url, size) = self.findBrokkrRelease(version);
+            ("", url, size)
+        };
+
+        let parent = dir.parent();
         let tmp = {
             fs::createDir(parent, recursive-> true)?;
             fs::tempDirectory(root-> parent, prefix-> "." ~ version ~ ".")
@@ -93,19 +115,23 @@ pub record CompilerInstaller {
         };
 
         {
-            self.download(version, url, size, tmp);
-            self.extract(version, tmp);
-            self.relocate(tmp.push("root").push("usr"), major);
-            self.checkDependencies(version, tmp.push("gyc.deb"));
+            self.download(what, url, size, tmp);
+            self.extract(what, driver, tmp);
+            if (name == defaults::__GYC_NAME__) {
+                self.relocate(tmp.push("root").push("usr"), major);
+            } else {
+                self.wrapBrokkr(what, tmp.push("root").push("usr"));
+            }
+
+            self.checkDependencies(what, tmp.push(__DEB_FILENAME__));
 
             // an installation of the same release made meanwhile by another gyllir is just as good
-            if (!fs::isFile(dir.push(defaults::__GYC_BINARY__))) {
+            if (!fs::isFile(dir.push(driver))) {
                 {
                     fs::rename(tmp.push("root"), dir);
                 } catch {
                     e: &FsError => {
-                        throw copy AssertError("could not install gyc " ~ version ~ " in '" ~ dir.toStr() ~ "': "
-                                               ~ e.msg);
+                        throw copy AssertError("could not install " ~ what ~ " in '" ~ dir.toStr() ~ "': " ~ e.msg);
                     }
                 }
             }
@@ -113,23 +139,23 @@ pub record CompilerInstaller {
             fs::removeDir(tmp, recursive-> true)?;
         }
 
-        self.check(version, dir);
-        self._cache.add(CachedItem(self.itemPath(version),
+        self.check(what, dir, driver);
+        self._cache.add(CachedItem(self.itemPath(name, version),
                                       __COMPILER_ITEM_KIND__,
-                                      "gyc",
+                                      name,
                                       version,
                                       source-> url,
                                       installed-> DateTime(Instant::now()).format(fmt-> "%Y-%m-%d %H:%M")));
 
-        utils::log::info("Installed", "gyc ", version, " in ", dir.toStr());
+        utils::log::info("Installed", what, " in ", dir.toStr());
         dir
     }
 
     /**
-     * @returns: the path of the cache item a release of gyc is installed as
+     * @returns: the path of the cache item a release of a compiler is installed as
      * */
-    pub fn itemPath(self, version: [c8])-> [c8] {
-        defaults::__CACHE_COMPILER_DIR__ ~ "/" ~ version
+    pub fn itemPath(self, name: [c8], version: [c8])-> [c8] {
+        defaults::__CACHE_COMPILER_DIR__ ~ "/" ~ name ~ "/" ~ version
     }
 
     /**
@@ -184,13 +210,33 @@ pub record CompilerInstaller {
     }
 
     /**
-     * Download the .deb of a release into 'tmp'
+     * Find the .deb of a release of brokkr
+     * @returns: the url of its .deb, and its size(0 when unknown)
+     * @throws:
+     *    - AssertError: there is no .deb of this release
      * */
-    prv fn download(self, version: [c8], url: [c8], size: usize, tmp: Path)
+    prv fn findBrokkrRelease(self, version: [c8])-> ([c8], usize)
         throws AssertError
     {
-        utils::log::info("Downloading", "gyc ", version, " from ", url);
-        let file = tmp.push("gyc.deb");
+        let url = self._brokkrReleases ~ "/" ~ version ~ "/" ~ defaults::brokkrAsset(version);
+        let (code, headers) = run("curl", copy ["-fsSIL", url]);
+        if (code != 0) {
+            throw copy AssertError("brokkr " ~ version ~ " could not be found, there is no .deb of it at " ~ url);
+        }
+
+        (url, contentLength(headers))
+    }
+
+    /**
+     * Download the .deb of a release into 'tmp'
+     * @params:
+     *    - what: the compiler and the release, as shown to the user
+     * */
+    prv fn download(self, what: [c8], url: [c8], size: usize, tmp: Path)
+        throws AssertError
+    {
+        utils::log::info("Downloading", what, " from ", url);
+        let file = tmp.push(__DEB_FILENAME__);
         let dmut progress = copy DownloadProgress(file, size);
         let code = {
             let dmut proc = copy SubProcess("curl", copy ["-fsL", "-o", file.toStr(), url]);
@@ -203,24 +249,51 @@ pub record CompilerInstaller {
         progress:.finish();
 
         if (code != 0) {
-            throw copy AssertError("could not download gyc " ~ version ~ " from " ~ url);
+            throw copy AssertError("could not download " ~ what ~ " from " ~ url);
         }
     }
 
     /**
      * Extract the .deb downloaded into 'tmp' into '<tmp>/root'
+     * @params:
+     *    - what: the compiler and the release, as shown to the user
+     *    - driver: the driver of the compiler, relative to the root of the .deb
      * */
-    prv fn extract(self, version: [c8], tmp: Path)
+    prv fn extract(self, what: [c8], driver: [c8], tmp: Path)
         throws AssertError
     {
-        let (code, err) = run("dpkg-deb", copy ["-x", tmp.push("gyc.deb").toStr(), tmp.push("root").toStr()]);
+        let (code, err) = run("dpkg-deb", copy ["-x", tmp.push(__DEB_FILENAME__).toStr(), tmp.push("root").toStr()]);
         if (code != 0) {
-            throw copy AssertError("could not extract the .deb of gyc " ~ version ~ " (dpkg-deb -x): "
+            throw copy AssertError("could not extract the .deb of " ~ what ~ " (dpkg-deb -x): "
                                    ~ utils::errors::singleLine(err));
         }
 
-        if (!fs::isFile(tmp.push("root").push(defaults::__GYC_BINARY__))) {
-            throw copy AssertError("the .deb of gyc " ~ version ~ " has no " ~ defaults::__GYC_BINARY__);
+        if (!fs::isFile(tmp.push("root").push(driver))) {
+            throw copy AssertError("the .deb of " ~ what ~ " has no " ~ driver);
+        }
+    }
+
+    /**
+     * Make an extracted release of brokkr read the std lib and link the midgard of the release: its
+     * executable is moved to '__BROKKR_EXECUTABLE__', and its driver is a script running it with
+     * '-iprefix <usr>'(unless the command line sets one, a '[std]' of its own) and '-L<usr>/lib'
+     * @params:
+     *    - what: the compiler and the release, as shown to the user
+     *    - usr: the 'usr' directory of the extracted release
+     * */
+    pub fn wrapBrokkr(self, what: [c8], usr: Path)
+        throws AssertError
+    {
+        let root       = usr.parent();
+        let driver     = root.push(defaults::__BROKKR_BINARY__);
+        let executable = root.push(defaults::__BROKKR_EXECUTABLE__);
+        fs::createDir(executable.parent(), recursive-> true)?;
+        fs::rename(driver, executable);
+        fs::writeFile(driver, brokkrDriver());
+        fs::setPermissions(driver, 0o755);
+    } catch {
+        e: &FsError => {
+            throw copy AssertError("could not set up the driver of " ~ what ~ ": " ~ e.msg);
         }
     }
 
@@ -273,9 +346,9 @@ pub record CompilerInstaller {
 
     /**
      * Warn about the packages the .deb of a release depends on that are not installed: gyllir does
-     * not install them, but gyc cannot link a program without them
+     * not install them, but the compiler cannot run, or link a program, without them
      * */
-    prv fn checkDependencies(self, version: [c8], deb: Path) {
+    prv fn checkDependencies(self, what: [c8], deb: Path) {
         let (code, depends) = run("dpkg-deb", copy ["-f", deb.toStr(), "Depends"]);
         if (code != 0) { return; }
 
@@ -295,8 +368,7 @@ pub record CompilerInstaller {
             }
 
             utils::log::warn("Installing",
-                             "gyc ",
-                             version,
+                             what,
                              " depends on packages that are not installed: ",
                              stream[],
                              " (apt install ",
@@ -310,10 +382,10 @@ pub record CompilerInstaller {
      * @throws:
      *    - AssertError: it does not, the installation is removed
      * */
-    prv fn check(self, version: [c8], dir: Path)
+    prv fn check(self, what: [c8], dir: Path, driver: [c8])
         throws AssertError
     {
-        let (code, err) = run(dir.push(defaults::__GYC_BINARY__).toStr(), copy ["--version"]);
+        let (code, err) = run(dir.push(driver).toStr(), copy ["--version"]);
         if (code != 0) {
             {
                 fs::removeDir(dir, recursive-> true);
@@ -321,7 +393,7 @@ pub record CompilerInstaller {
                 _ => {}
             }
 
-            throw copy AssertError("gyc " ~ version ~ " was installed, but does not run: " ~ utils::errors::singleLine(err));
+            throw copy AssertError(what ~ " was installed, but does not run: " ~ utils::errors::singleLine(err));
         }
     }
 }
@@ -334,6 +406,32 @@ pub fn releaseUrl()-> [c8] {
     if (url != "") { return url; }
 
     defaults::__GYC_RELEASE_URL__
+}
+
+/**
+ * @returns: where the releases of brokkr are downloaded from
+ * */
+pub fn brokkrReleaseUrl()-> [c8] {
+    let url = unsafe { std::env::getVar(defaults::__BROKKR_RELEASE_ENV_VAR__) };
+    if (url != "") { return url; }
+
+    defaults::__BROKKR_RELEASE_URL__
+}
+
+/**
+ * @returns: the driver of a release of brokkr installed in the gyllir cache, a script running its
+ *    executable with the std lib and the midgard of the release, found from where the script is
+ * */
+pub fn brokkrDriver()-> [c8] {
+    "#!/bin/sh\n"
+    ~ "# brokkr installed by gyllir: it reads the std lib, and links the midgard, of its release\n"
+    ~ "usr=\"$(cd \"$(dirname \"$0\")/..\" && pwd)\"\n"
+    ~ "for a in \"$@\"; do\n"
+    ~ "    if [ \"$a\" = \"-iprefix\" ]; then\n"
+    ~ "        exec \"$usr/libexec/brokkr/brokkr\" \"-L$usr/lib\" \"$@\"\n"
+    ~ "    fi\n"
+    ~ "done\n"
+    ~ "exec \"$usr/libexec/brokkr/brokkr\" -iprefix \"$usr\" \"-L$usr/lib\" \"$@\"\n"
 }
 
 /**
