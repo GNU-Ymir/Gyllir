@@ -675,7 +675,7 @@ __test locked_mode_refuses_a_bundled_std_another_compiler_bundles {
     }
 
     assert(msg
-           == "the std lib resolved by '[std]' is locked as the one bundled with 'gyc', version 0.0.0, but 'gyc' "
+           == "the std lib resolved by '[std]' is locked as the one bundled with 'brokkr', version 0.0.0, but 'brokkr' "
               ~ "bundles version " ~ bundled ~ ", run 'gyllir update --std' to lock it again",
            "unexpected error: " ~ msg);
 }
@@ -1304,11 +1304,11 @@ __test override_is_read_on_top_of_the_configuration {
     // The override changes what it declares, unless the tracked configuration alone is asked for
     let app = mkExecutableProject("myapp");
     writeToml(app, mkConfig("myapp", "executable"));
-    writeOverride(app, "compiler = \"/opt/ymir/bin/gyc\"\n");
+    writeOverride(app, "[compiler]\nbin = \"/opt/ymir/bin/gyc\"\n");
 
     let dmut mgr = copy GyllirManager(copy ["gyllir", "build"]);
     assert(mgr:.loadToml(app).compiler == "/opt/ymir/bin/gyc", "the override should be read on top of gyllir.toml");
-    assert(mgr:.loadToml(app, withOverride-> false).compiler == "gyc",
+    assert(mgr:.loadToml(app, withOverride-> false).compiler == "brokkr",
            "the configuration of gyllir.toml alone should not see the override");
 }
 
@@ -1395,7 +1395,10 @@ __test override_of_a_git_dependency_is_ignored {
  * @returns: an installer of the fake releases of 'mkFakeGycRelease', into a cache of its own
  * */
 fn fakeInstaller(releases: Path, system: Path)-> CompilerInstaller {
-    CompilerInstaller(cache-> GyllirCache(root-> releases.parent().push("cache")), system-> system, releases-> "file://" ~ releases.toStr())
+    CompilerInstaller(cache-> GyllirCache(root-> releases.parent().push("cache")),
+                      system-> system,
+                      releases-> "file://" ~ releases.toStr(),
+                      brokkrReleases-> "file://" ~ releases.toStr())
 }
 
 __test pinned_compiler_is_installed_and_linked {
@@ -1410,7 +1413,7 @@ __test pinned_compiler_is_installed_and_linked {
     builder:.buildTargets(app, mkBuildArgs(), cfg, copy ["myapp" => ()]);
 
     let link = app.push(defaults::__DEPENCY_DIR__).push(defaults::__COMPILER_DEP_NAME__);
-    assert(fs::isLink(link) && fs::readLink(link) == installer.cache.compilerDir("1.0.7"),
+    assert(fs::isLink(link) && fs::readLink(link) == installer.cache.compilerDir("gyc", "1.0.7"),
            "the release should be linked as .deps/compiler");
     assert(hasFile(app, "myapp"), "the executable should be produced");
 }

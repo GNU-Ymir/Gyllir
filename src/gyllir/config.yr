@@ -24,6 +24,17 @@ use gyllir::config::version::filter;
 pub def __DEFAULT_STD_URL__ = "git:git@github.com:GNU-Ymir/yruntime.git";
 
 /**
+ * The compiler a package is built with when it declares no '[compiler]' table, and the one whose
+ * release a '[compiler]' table installs when it names none
+ * */
+pub def __DEFAULT_COMPILER__ = "brokkr";
+
+/**
+ * The compilers whose releases a '[compiler]' table can install, through its 'name' entry
+ * */
+pub def __COMPILER_NAMES__ = ["brokkr", "gyc"];
+
+/**
  * The fields of a target a templated value can read, through '{{target.<field>}}' for the target
  * being built and '{{targets.<name>.<field>}}' for any target of the package
  * */
@@ -44,13 +55,19 @@ pub record GyllirPackageConfiguration {
     let mut _description: [c8] = "";
 
     // The compiler binary, looked up on PATH unless it is a path
-    let mut _compiler: [c8] = "gyc";
+    let mut _compiler: [c8] = __DEFAULT_COMPILER__;
 
-    // The release of gyc the package is built with, only meaningful when '_hasCompilerVersion' is
-    // true: 'gyllir' installs it in its cache, and builds with that one instead of '_compiler'
+    // The binary named by the 'bin' entry of the '[compiler]' table, "" when it names none
+    let mut _compilerBin: [c8] = "";
+
+    // The compiler whose release '_compilerVersion' is, one of '__COMPILER_NAMES__'
+    let mut _compilerName: [c8] = __DEFAULT_COMPILER__;
+
+    // The release the package is built with, only meaningful when '_hasCompilerVersion' is true:
+    // 'gyllir' installs it in its cache, and builds with that one instead of '_compiler'
     let mut _compilerVersion: Version = Version(0, 0, 0);
 
-    // True iif the package declares a '[compiler]' table
+    // True iif the '[compiler]' table of the package pins a release
     let mut _hasCompilerVersion: bool = false;
 
     // The package root file
@@ -202,8 +219,23 @@ pub record GyllirPackageConfiguration {
     }
 
     /**
-     * @returns: true iif the package declares a '[compiler]' table, pinning the release of gyc it is
-     *    built with
+     * @returns: the binary the 'bin' entry of the '[compiler]' table names, "" when it names none
+     * */
+    @field
+    pub fn compilerBin(self)-> [c8] {
+        self._compilerBin
+    }
+
+    /**
+     * @returns: the compiler whose release 'compilerVersion' is, one of '__COMPILER_NAMES__'
+     * */
+    @field
+    pub fn compilerName(self)-> [c8] {
+        self._compilerName
+    }
+
+    /**
+     * @returns: true iif the '[compiler]' table of the package pins the release it is built with
      * */
     @field
     pub fn hasCompilerVersion(self)-> bool {
@@ -211,8 +243,8 @@ pub record GyllirPackageConfiguration {
     }
 
     /**
-     * @returns: the release of gyc the package is built with, only meaningful when
-     *    'hasCompilerVersion' is true
+     * @returns: the release the package is built with, only meaningful when 'hasCompilerVersion' is
+     *    true
      * */
     @field
     pub fn compilerVersion(self)-> Version {
@@ -536,10 +568,16 @@ pub record GyllirPackageConfiguration {
             }
             if (self._hasCompilerVersion) {
                 let dmut c = copy Dict();
+                if (self._compilerName != __DEFAULT_COMPILER__) {
+                    c["name"] = copy Str(self._compilerName);
+                }
+
                 c["version"] = self._compilerVersion.serialize();
                 d["compiler"] = c;
-            } else {
-                d["compiler"] = copy Str(self._compiler);
+            } else if (self._compilerBin != "") {
+                let dmut c = copy Dict();
+                c["bin"] = copy Str(self._compilerBin);
+                d["compiler"] = c;
             }
 
             d["authors"] = copy Array(copy [copy Str(i) for i in self._authors]);
@@ -801,10 +839,11 @@ pub record GyllirPackageConfiguration {
         if let Ok(c: &Dict) = d["compiler"]? {
             self:.parseCompiler(c);
         } else if let Ok(Str(value-> c)) = d["compiler"]? {
-            self._compiler = c;
+            throw copy AssertError("'compiler = \"" ~ c ~ "\"' is not read anymore, a binary is named by the '[compiler]' "
+                                   ~ "table: [compiler]\nbin = \"" ~ c ~ "\"");
         } else if ("compiler" in d) {
-            throw copy AssertError("'compiler' must be a compiler binary, or a table pinning a release of gyc, for "
-                                   ~ "example: compiler = \"gyc\", or [compiler]\nversion = \"1.10.3\"");
+            throw copy AssertError("'compiler' must be a table, pinning a release or naming a binary, for example: "
+                                   ~ "[compiler]\nversion = \"1.18.0\", or [compiler]\nbin = \"gyc\"");
         }
         self._packageRoot = self.readString(d, "package-root", default-> "", example-> "package-root = \"main\"");
         self._testRoot = self.readString(d, "test-root", default-> "", example-> "test-root = \"__test__\"");
@@ -921,23 +960,63 @@ pub record GyllirPackageConfiguration {
     }
 
     /**
-     * Parse the optional '[compiler]' table, pinning the release of gyc the package is built with
+     * Parse the optional '[compiler]' table: the release the package is built with('version', of
+     * the compiler 'name' names, brokkr by default), or the binary it is built with('bin')
      * @params:
      *    - d: the content of the '[compiler]' table
      * @throws:
-     *    - AssertError: 'version' is missing, or is not a single release
+     *    - AssertError: neither 'version' nor 'bin' is declared, or both are, 'version' is not a
+     *      single release, 'name' is not a known compiler or is declared with 'bin'
      * */
     prv fn parseCompiler(mut self, d: &Dict)
         throws AssertError
     {
         let ctx = "'[compiler]', ";
+        gyllir::config::errors::rejectUnknown(d, ctx, "name", "version", "bin");
+
+        if ("bin" in d) {
+            if ("version" in d) {
+                throw copy AssertError(ctx ~ "'version' installs a release, 'bin' names a binary, declare only one of them");
+            }
+
+            if ("name" in d) {
+                throw copy AssertError(ctx ~ "'name' selects the compiler 'version' installs, it is not read with 'bin'");
+            }
+
+            self._compilerBin = self.readString(d, "bin", default-> "", example-> "bin = \"gyc\"");
+            if (self._compilerBin == "") {
+                throw copy AssertError(ctx ~ "'bin' must name a compiler binary, for example: bin = \"gyc\"");
+            }
+
+            self._compiler = self._compilerBin;
+            return;
+        }
+
         if let Ok(v) = d["version"]? {
             self._compilerVersion = Version(v, entry-> ctx ~ "'version'");
         } else {
-            throw copy AssertError(ctx ~ "missing required entry 'version', for example: version = \"1.10.3\"");
+            throw copy AssertError(ctx ~ "missing entry 'version' or 'bin', for example: version = \"1.18.0\", or bin = \"gyc\"");
         }
 
-        gyllir::config::errors::rejectUnknown(d, ctx, "version");
+        if ("name" in d) {
+            self._compilerName = self.readString(d, "name", default-> "", example-> "name = \"gyc\"");
+            let mut known = false;
+            for n in __COMPILER_NAMES__ if n == self._compilerName {
+                known = true;
+            }
+
+            if (!known) {
+                let dmut stream = copy StringStream();
+                stream:.write(ctx, "'name' must be one of ");
+                for i, n in __COMPILER_NAMES__ {
+                    if (i != 0us) { stream:.write(", "); }
+                    stream:.write("'", n, "'");
+                }
+
+                stream:.write(", not '", self._compilerName, "'");
+                throw copy AssertError(stream[]);
+            }
+        }
 
         // it names a directory of the cache, and a release to download
         let name = self._compilerVersion[];
@@ -949,7 +1028,8 @@ pub record GyllirPackageConfiguration {
         }
 
         if (!valid) {
-            throw copy AssertError(ctx ~ "'version' must name a single release of gyc, for example: version = \"1.10.3\"");
+            throw copy AssertError(ctx ~ "'version' must name a single release of " ~ self._compilerName
+                                   ~ ", for example: version = \"1.18.0\"");
         }
 
         self._hasCompilerVersion = true;

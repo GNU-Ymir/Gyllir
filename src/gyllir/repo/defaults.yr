@@ -118,7 +118,7 @@ pub def __DEPENCY_DIR__  = ".deps";
 pub def __STD_DEP_NAME__ = "std";
 
 /**
- * The name of the link, in '__DEPENCY_DIR__', to the installation of the gyc pinned by a
+ * The name of the link, in '__DEPENCY_DIR__', to the installation of the release pinned by a
  * '[compiler]' table, in the gyllir cache
  */
 pub def __COMPILER_DEP_NAME__ = "compiler";
@@ -134,9 +134,16 @@ pub def __CACHE_ENV_VAR__ = "GYLLIR_CACHE_DIR";
 pub def __CACHE_INDEX_FILENAME__ = "cache.toml";
 
 /**
- * The sub directory of the gyllir cache holding one installation of gyc per release
+ * The sub directory of the gyllir cache holding one installation per compiler and release, as
+ * '<name>/<version>'
  */
 pub def __CACHE_COMPILER_DIR__ = "compiler";
+
+/**
+ * The compilers a '[compiler]' table installs a release of
+ */
+pub def __GYC_NAME__    = "gyc";
+pub def __BROKKR_NAME__ = "brokkr";
 
 /**
  * The environment variable naming where the releases of gyc are downloaded from, in place of
@@ -159,6 +166,28 @@ pub def __GYC_ARCH__   = "amd64";
  * The driver of gyc, relative to the directory a release was installed into
  */
 pub def __GYC_BINARY__ = "usr/bin/gyc";
+
+/**
+ * The environment variable naming where the releases of brokkr are downloaded from, in place of
+ * '__BROKKR_RELEASE_URL__'
+ */
+pub def __BROKKR_RELEASE_ENV_VAR__ = "GYLLIR_BROKKR_RELEASE_URL";
+
+/**
+ * Where the releases of brokkr are downloaded from, as '<url>/<version>/<asset>'
+ */
+pub def __BROKKR_RELEASE_URL__ = "https://github.com/GNU-Ymir/brokkr/releases/download";
+
+/**
+ * The driver of brokkr, relative to the directory a release was installed into: the script
+ * running '__BROKKR_EXECUTABLE__' with the std lib and the midgard of the release
+ */
+pub def __BROKKR_BINARY__ = "usr/bin/brokkr";
+
+/**
+ * The executable of brokkr, relative to the directory a release was installed into
+ */
+pub def __BROKKR_EXECUTABLE__ = "usr/libexec/brokkr/brokkr";
 
 /**
  * The prefix of the system gcc installation, whose pieces(collect2, the crt files, the lto
@@ -185,6 +214,24 @@ pub fn gyllirCacheDir()-> Path {
  * */
 pub fn gycAsset(gccMajor: [c8], version: [c8])-> [c8] {
     "gyc-" ~ gccMajor ~ "_" ~ version ~ "_" ~ __GYC_ARCH__ ~ ".deb"
+}
+
+/**
+ * @params:
+ *    - version: the release of brokkr
+ * @returns: the name of the .deb of a release of brokkr
+ * */
+pub fn brokkrAsset(version: [c8])-> [c8] {
+    "brokkr_" ~ version ~ "_" ~ __GYC_ARCH__ ~ ".deb"
+}
+
+/**
+ * @params:
+ *    - name: the compiler, '__GYC_NAME__' or '__BROKKR_NAME__'
+ * @returns: the driver of a release of the compiler, relative to the directory it was installed into
+ * */
+pub fn compilerDriver(name: [c8])-> [c8] {
+    if (name == __GYC_NAME__) { __GYC_BINARY__ } else { __BROKKR_BINARY__ }
 }
 
 /**

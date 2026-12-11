@@ -37,8 +37,8 @@ with `gyc --version`) — this repo does not build `gyc` itself, only the `gylli
   - `bump.yr` — `gyllir bump`: computes the next package version and writes it back to
     `gyllir.toml`, optionally committing and tagging it.
   - `doc.yr` — `gyllir doc`: drives documentation generation (see below).
-  - `toolchain.yr` — installs the release of gyc pinned by a `[compiler]` table into the gyllir
-    cache, from its `.deb`, without root.
+  - `toolchain.yr` — installs the release of brokkr or gyc pinned by a `[compiler]` table into the
+    gyllir cache, from its `.deb`, without root.
   - `cache.yr` — the gyllir cache (`~/.local/gyllir`) and its index, and `gyllir cache`.
   - `defaults.yr` — shared filenames/paths/extensions (`gyllir.toml`, `.deps/`, `.target/`, ...).
 - `src/gyllir/doc/` — documentation generator: `comment/` parses doc comments into a small AST
@@ -55,8 +55,8 @@ with `gyc --version`) — this repo does not build `gyc` itself, only the `gylli
 
 ## Building
 
-Gyllir builds itself. Requires a working `gyc` toolchain (looked up as `gyc` on `PATH`, see the
-`compiler` key of `gyllir.toml`) and an already-installed `gyllir` release — grab the latest
+Gyllir builds itself. Requires a working `gyc` toolchain (the release the `[compiler]` table of
+`gyllir.toml` pins) and an already-installed `gyllir` release — grab the latest
 `.deb` from [the releases page](https://github.com/GNU-Ymir/Gyllir/releases):
 
 ```sh
@@ -143,7 +143,6 @@ description = "A minimal Ymir app"
 type = "executable"      # or "library"
 version = "0.1.0"
 authors = ["Jane Doe"]
-compiler = "gyc"          # optional, defaults to "gyc" on PATH, or a [compiler] table (below)
 package-root = "main"     # optional, root module under src/ (defaults to src/__lib__.yr for a library, src/main.yr for an executable)
 test-root = "__test__"    # optional, root module under test/ (defaults to test/__test__.yr)
 registry = "git:git@github.com:jane/my-project.git"   # optional, the repository the doc pages link their sources to
@@ -154,18 +153,33 @@ version = ">=1.2.0"
 url = "git:https://github.com/example/somelib"
 ```
 
-A `[compiler]` table pins the release of gyc the package is built with, instead of the one on
-`PATH`:
+A package is built with `brokkr` from `PATH` by default. A `[compiler]` table pins the release it
+is built with instead, of brokkr unless `name` says `gyc`:
 
 ```toml
 [compiler]
-version = "1.10.3"
+version = "1.18.0"        # a release of brokkr
 ```
 
-gyllir downloads it from the gymir releases into `~/.local/gyllir/compiler/<version>/` (shared by
-every package pinning it), links it as `.deps/compiler`, and builds the package and all its
-dependencies with it. It needs the system `gcc`/`g++` of the major the release is built with,
-`curl` and `dpkg-deb`.
+```toml
+[compiler]
+name = "gyc"              # "brokkr" (the default) or "gyc"
+version = "1.17.0"
+```
+
+gyllir downloads it from the brokkr (or gymir) releases into
+`~/.local/gyllir/compiler/<name>/<version>/` (shared by every package pinning it), links it as
+`.deps/compiler`, and builds the package and all its dependencies with it. It needs `curl` and
+`dpkg-deb`, plus the packages the release depends on (LLVM for brokkr, the system `gcc`/`g++` of
+the major a gyc release is built with).
+
+`bin` names a binary to build with instead, looked up on `PATH` unless it is a path, nothing being
+installed (it is exclusive with `version` and `name`):
+
+```toml
+[compiler]
+bin = "gyc"
+```
 
 Dependencies are resolved into `.deps/<name>` (git-cloned or symlinked for `local:` urls),
 version-filtered per the declared `VersionFilter` (`>`, `>=`, `<`, `<=`, `=`, `!=`), and built
@@ -174,7 +188,7 @@ recursively before the current package.
 ### Machine-local settings (`gyllir.toml.override`)
 
 A `gyllir.toml.override` next to `gyllir.toml` is read on top of it, for the settings that only
-hold on one machine — a dependency taken from a local checkout, a compiler path — so they stay
+hold on one machine — a dependency taken from a local checkout, a compiler binary — so they stay
 out of the tracked file. `gyllir init` lists it in the `.gitignore` it writes.
 
 ```toml
@@ -184,7 +198,7 @@ url = { local = "/home/jane/src/somelib" }
 ```
 
 Tables merge key by key, any other value replaces the one of `gyllir.toml`, and an url
-(`registry`, every `url`) is replaced as a whole. `bump` writes the new version to
+(`registry`, every `url`) and the `[compiler]` table are replaced as a whole. `bump` writes the new version to
 `gyllir.toml` alone, and `gyllir.lock` is left as it is while the override redeclares
 `[dependencies]` or `[std]`. The override of a `local:` dependency applies when it is built, the
 one of a git dependency does not.

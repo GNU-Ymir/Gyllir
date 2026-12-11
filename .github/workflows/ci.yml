@@ -20,6 +20,8 @@ jobs:
           echo "asset=gyc-${GCC_MAJOR}_${YMIR_BOOTSTRAP_VERSION}_amd64.deb" >> "$GITHUB_OUTPUT"
           echo "gyllir_release_tag=${GYLLIR_BOOTSTRAP_VERSION}" >> "$GITHUB_OUTPUT"
           echo "gyllir_asset=gyllir_${GYLLIR_BOOTSTRAP_VERSION}_amd64.deb" >> "$GITHUB_OUTPUT"
+          echo "brokkr_release_tag=${BROKKR_VERSION}" >> "$GITHUB_OUTPUT"
+          echo "brokkr_asset=brokkr_${BROKKR_VERSION}_amd64.deb" >> "$GITHUB_OUTPUT"
 
       - uses: docker/setup-buildx-action@v4
 
@@ -35,17 +37,21 @@ jobs:
             GYC_ASSET=${{ steps.gyc.outputs.asset }}
             GYLLIR_RELEASE_TAG=${{ steps.gyc.outputs.gyllir_release_tag }}
             GYLLIR_ASSET=${{ steps.gyc.outputs.gyllir_asset }}
+            BROKKR_RELEASE_TAG=${{ steps.gyc.outputs.brokkr_release_tag }}
+            BROKKR_ASSET=${{ steps.gyc.outputs.brokkr_asset }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
 
-      # ./gyllir is the gyllir built in the build stage, its `test` reuses the unittest executable
-      # `gyllir test --dry` compiled there; running it here (rather than letting the `test` stage
-      # do it) is what lets the coverage report be captured.
+      # The bootstrap gyllir of the image (GYLLIR_BOOTSTRAP_VERSION), whose `gyllir test --dry`
+      # compiled the unittest executable in the build stage, which this `test` reuses; running it
+      # here (rather than letting the `test` stage do it) is what lets the coverage report be
+      # captured. Not ./gyllir, the one just built: gyllir.toml is written for the bootstrap, which
+      # a newer gyllir may refuse (the top level `compiler = "brokkr"`).
       - name: Run tests and collect coverage
         id: run_tests
         run: |
           set -o pipefail
-          docker run --rm gyllir-build:ci ./gyllir test -sf -cov -j 1 | tee coverage.txt
+          docker run --rm gyllir-build:ci /usr/bin/gyllir test -sf -cov -j 1 | tee coverage.txt
 
       - name: Publish coverage summary
         if: always()

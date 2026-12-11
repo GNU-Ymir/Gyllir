@@ -11,7 +11,7 @@ def __TRACKED__ = str #{name = "balder"
 license = "MIT"
 description = "a game engine"
 version = "1.0.0"
-compiler = "gyc"
+compiler = { name = "gyc", version = "1.17.0" }
 authors = ["me"]
 registry = { git = "git@github.com:me/balder.git" }
 
@@ -76,12 +76,21 @@ __test override_url_is_replaced_as_a_whole {
 __test override_values_replace_and_new_keys_are_added {
     // a string or an array replaces the one of gyllir.toml, an entry gyllir.toml does not declare
     // is added
-    let cfg = overridden("compiler = \"/opt/ymir/bin/gyc\"\nauthors = [\"someone else\"]\n"
-                         ~ "flags = [\"-Wall\"]\n");
+    let cfg = overridden("authors = [\"someone else\"]\nflags = [\"-Wall\"]\n");
 
-    assert(cfg.compiler == "/opt/ymir/bin/gyc", "the compiler should be replaced");
     assert(cfg.authors == ["someone else"], "an array should be replaced, not concatenated");
     assert(cfg.flags == ["-Wall"], "an entry only the override declares should be added");
+}
+
+__test override_compiler_is_replaced_whole {
+    // a binary replaces the release gyllir.toml pins rather than being declared next to it, and a
+    // release replaces the whole table, the compiler it names included
+    let bin = overridden("[compiler]\nbin = \"/opt/ymir/bin/gyc\"\n");
+    assert(bin.compiler == "/opt/ymir/bin/gyc" && !bin.hasCompilerVersion, "the compiler should be replaced");
+
+    let release = overridden("[compiler]\nversion = \"1.18.0\"\n");
+    assert(release.compilerName == "brokkr" && release.compilerVersion == Version(1u32, 18u32, 0u32),
+           "the release should be replaced, the compiler it names included");
 }
 
 __test override_dependency_only_in_the_override_is_added {
@@ -119,6 +128,6 @@ __test override_redeclaring_dependencies {
     assert(redeclaresDependencies(toml::parse("[dependencies.yassimp]\nversion = \"*\"\n")),
            "a '[dependencies]' table redeclares dependencies");
     assert(redeclaresDependencies(toml::parse("[std]\nversion = \"*\"\n")), "a '[std]' table redeclares dependencies");
-    assert(!redeclaresDependencies(toml::parse("compiler = \"/opt/gyc\"\n[registry]\nlocal = \"/srv\"\n")),
+    assert(!redeclaresDependencies(toml::parse("[compiler]\nbin = \"/opt/gyc\"\n[registry]\nlocal = \"/srv\"\n")),
            "the compiler and the registry are not dependencies");
 }

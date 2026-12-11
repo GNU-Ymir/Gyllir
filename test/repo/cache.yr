@@ -114,9 +114,14 @@ __test malformed_index_is_reported {
 __test partial_installs_are_the_hidden_compiler_directories {
     let cache = mkCache(copy ["compiler/1.10.3"]);
     fs::createDir(cache.root.push("compiler/.1.10.2.abc"), recursive-> true);
+    fs::createDir(cache.root.push("compiler/brokkr/.1.18.0.abc"), recursive-> true);
+    fs::createDir(cache.root.push("compiler/brokkr/1.17.0"), recursive-> true);
 
+    // in the directory of every compiler(where older gyllirs installed gyc), and of each compiler
     let partial = cache.partialInstalls();
-    assert(partial.len == 1us && partial[0].file() == ".1.10.2.abc", "unexpected partial installs");
+    let mut found = 0us;
+    for p in partial if p.file() == ".1.10.2.abc" || p.file() == ".1.18.0.abc" { found += 1us; }
+    assert(partial.len == 2us && found == 2us, "unexpected partial installs");
 }
 
 __test cache_command_removes_one_item {

@@ -836,9 +836,43 @@ pub fn mkFakeGycRelease(version: [c8], major: [c8] = "15")-> (Path, Path)
 }
 
 /**
- * @returns: 'cfg', with a '[compiler]' table pinning 'release'
+ * A fake release of brokkr, laid out the way gyllir downloads one: a .deb whose executable prints
+ * the command line it is given
+ * @params:
+ *    - version: the release
+ * @returns: the directory to download the releases from, '<dir>/<version>/<asset>'
  * */
-pub fn withCompilerRelease(cfg: GyllirPackageConfiguration, release: [c8])-> GyllirPackageConfiguration
+pub fn mkFakeBrokkrRelease(version: [c8])-> Path
+    throws FsError, AssertError
+{
+    let dir = fs::tempDirectory(prefix-> "gyllir_brokkr_");
+    let pkg = dir.push("pkg");
+    writeSource(pkg.push("DEBIAN").push("control"),
+                "Package: brokkr\nVersion: " ~ version ~ "\nArchitecture: amd64\n"
+                ~ "Maintainer: gyllir tests <tests@gyllir.local>\nDescription: a fake brokkr\n");
+    writeSource(pkg.push(defaults::__BROKKR_BINARY__), "#!/bin/sh\necho \"$@\"\n");
+    fs::setPermissions(pkg.push(defaults::__BROKKR_BINARY__), 0o755);
+    fs::createDir(pkg.push("usr/include/ymir/4.4"), recursive-> true);
+    writeSource(pkg.push("usr/lib/libgymidgard-release_4.4.a"), "");
+
+    let releases = dir.push("releases");
+    fs::createDir(releases.push(version), recursive-> true);
+
+    let dmut proc = copy SubProcess("dpkg-deb",
+                                    copy ["--build", "--root-owner-group", pkg.toStr(),
+                                          releases.push(version).push(defaults::brokkrAsset(version)).toStr()]);
+    proc:.start();
+    if (proc:.waitBlocking() != 0) {
+        throw copy AssertError("could not build the .deb of the fake brokkr " ~ version);
+    }
+
+    releases
+}
+
+/**
+ * @returns: 'cfg', with a '[compiler]' table pinning the release 'release' of the compiler 'name'
+ * */
+pub fn withCompilerRelease(cfg: GyllirPackageConfiguration, release: [c8], name: [c8] = "gyc")-> GyllirPackageConfiguration
     throws AssertError
 {
     let dmut d = copy Dict();
@@ -849,6 +883,7 @@ pub fn withCompilerRelease(cfg: GyllirPackageConfiguration, release: [c8])-> Gyl
     }
 
     let dmut c = copy Dict();
+    c["name"] = copy Str(name);
     c["version"] = copy Str(release);
     d["compiler"] = c;
 
