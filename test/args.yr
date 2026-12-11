@@ -685,14 +685,15 @@ fn splitRun(args: [[c8]])-> ([c8], [[c8]]) {
 
 __test run_takes_leading_output_dir {
     // '--output-dir' is read by gyllir only when it comes first, everything else is forwarded
+    let noArgs: [[c8]] = []; /*! typed: brokkr 1.18 crashes on '== ("bin", [])' (BIFRO-26) */
     assert(splitRun(copy ["--output-dir", "bin", "cli", "--x"]) == ("bin", copy ["cli", "--x"]),
            "a leading '--output-dir <dir>' should be split off");
-    assert(splitRun(copy ["--output-dir=bin"]) == ("bin", []), "a leading '--output-dir=<dir>' should be split off");
+    assert(splitRun(copy ["--output-dir=bin"]) == ("bin", noArgs), "a leading '--output-dir=<dir>' should be split off");
     assert(splitRun(copy ["cli", "--output-dir", "bin"]) == ("", copy ["cli", "--output-dir", "bin"]),
            "an '--output-dir' following the target is forwarded to the executable");
     assert(splitRun(copy ["--", "--output-dir", "bin"]) == ("", copy ["--", "--output-dir", "bin"]),
            "an '--output-dir' following '--' is forwarded to the executable");
-    assert(splitRun([]) == ("", []), "nothing to split off an empty command line");
+    assert(splitRun([]) == ("", noArgs), "nothing to split off an empty command line");
 }
 
 __test run_output_dir_without_directory_rejected {
