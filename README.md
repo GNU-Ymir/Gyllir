@@ -109,7 +109,9 @@ tools/install.sh --destdir /pkg   # stage the layout under a directory instead, 
   [--output-dir <dir>] [-v] [runner options] [-- raw runner args]` — build and run the unit test suite (`--dry` to only
   compile, not run). The test runner options (`-f/--filter`, `-sf`, `-cov`, `-ct`, `-m`,
   `--resume`, `-d`, `-l`, `-s`, `-j/--jobs N` test workers) are passed to `<output-dir>/<name>.test`;
-  `--env-file` sets the `KEY=VALUE` lines of a file in its environment.
+  `--env-file` sets the `KEY=VALUE` lines of a file in its environment. `--dry` refuses them,
+  but `-cov`, `-m` and `-ct`, which build the test executable instrumented for coverage: `gyllir
+  test --dry -cov` builds the executable a later `./<name>.test -cov` reports the coverage of.
 - `gyllir clean [-a|--all] [--doc]` — remove generated build outputs; `--doc` also removes
   generated documentation, `--all` also removes resolved dependencies.
 - `gyllir doc [-i input.doc.json] [-o outputDir] [--locked] [--offline] [--coverage]

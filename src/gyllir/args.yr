@@ -361,6 +361,33 @@ pub fn instrumentationRequested(cfg: &Config)-> bool {
 }
 
 /**
+ * The options of the test runner '--dry' refuses: those only deciding how the tests are run. The
+ * instrumentation ones('--coverage', '--missing', '--call-tree', see 'instrumentationRequested')
+ * also decide how they are compiled, so a dry build takes them, and builds the instrumented
+ * executable without running it
+ * @params:
+ *    - cfg: the configuration of the 'test' sub command
+ * @returns: the arguments of 'testRunnerArguments' but the instrumentation options it parsed
+ * */
+pub fn dryRefusedArguments(cfg: &Config)-> [[c8]] {
+    // the arguments after '--' are refused whatever they are, they instrument nothing
+    let mut nbRaw = 0us;
+    if let Ok(a: &Array) = cfg["raw"]? {
+        for i in a[] if let Str(value-> _) = i { nbRaw += 1us; }
+    }
+
+    let all = testRunnerArguments(cfg);
+    let mut res: [[c8]] = [];
+    for i, a in all {
+        if (i >= all.len - nbRaw || (a != "--coverage" && a != "--missing" && a != "--call-tree")) {
+            res ~= [a];
+        }
+    }
+
+    res
+}
+
+/**
  * @params:
  *    - cfg: the configuration of the 'test' sub command
  * @returns: true iif the command line asks a '--release' run a report of the coverage
@@ -811,7 +838,7 @@ pub class GyllirArgumentParser {
         let parser = (copy ArgumentParser)
             :.help("help", short-> "h", comments-> "print this help and exit")
             :.flag("verbose", short-> "v", comments-> "verbose mode")
-            :.flag("dry", comments-> "only compile the test executable, but does not run them")
+            :.flag("dry", comments-> "only compile the test executable, but does not run them (instrumented with -cov, -m or -ct)")
             :.flag("release", comments-> "compile tests in release mode (debug by default)")
             :.flag("locked",
                    comments-> "fail if the dependency versions differ from the ones "
@@ -838,9 +865,10 @@ pub class GyllirArgumentParser {
         return ({
             let res = self.withRaw(self.withTarget(parser.parse(rest), target), raw);
             if let Ok(Bool(value-> _ = true)) = res["dry"]? {
-                if ("env-file" in res || testRunnerArguments(res).len != 0us) {
+                if ("env-file" in res || dryRefusedArguments(res).len != 0us) {
                     std::io::eprintln(parser.getUsage(usage-> "gyllir test [target] [-- runner arguments]"));
-                    utils::log::error("Error", "'--dry' does not run the tests, it takes none of the options passed to them");
+                    utils::log::error("Error", "'--dry' does not run the tests, it takes none of the options passed to them "
+                                      ~ "but '--coverage', '--missing' and '--call-tree', which instrument the build");
                     etc::c::process::_yrt_exit(-1);
                 }
             }
