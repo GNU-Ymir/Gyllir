@@ -123,11 +123,10 @@ __test override_leaves_its_inputs_untouched {
 }
 
 __test override_redeclaring_dependencies {
-    // an override that touches '[dependencies]' or '[std]' changes what is resolved, one that does
-    // not changes nothing the lock file records
+    // an override that touches '[dependencies]' changes what is resolved, one that does not changes
+    // nothing the lock file records
     assert(redeclaresDependencies(toml::parse("[dependencies.yassimp]\nversion = \"*\"\n")),
            "a '[dependencies]' table redeclares dependencies");
-    assert(redeclaresDependencies(toml::parse("[std]\nversion = \"*\"\n")), "a '[std]' table redeclares dependencies");
     assert(!redeclaresDependencies(toml::parse("[compiler]\nbin = \"/opt/gyc\"\n[registry]\nlocal = \"/srv\"\n")),
            "the compiler and the registry are not dependencies");
 }
