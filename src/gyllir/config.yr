@@ -810,8 +810,13 @@ pub record GyllirPackageConfiguration {
         if let Ok(c: &Dict) = d["compiler"]? {
             self:.parseCompiler(c);
         } else if let Ok(Str(value-> c)) = d["compiler"]? {
-            throw copy AssertError("'compiler = \"" ~ c ~ "\"' is not read anymore, a binary is named by the '[compiler]' "
-                                   ~ "table: [compiler]\nbin = \"" ~ c ~ "\"");
+            if (root) {
+                throw copy AssertError("'compiler = \"" ~ c ~ "\"' is not read anymore, a binary is named by the '[compiler]' "
+                                       ~ "table: [compiler]\nbin = \"" ~ c ~ "\"");
+            }
+
+            self._ignored ~= ["'compiler = \"" ~ c ~ "\"' is not read anymore, it is ignored: the package is built with "
+                              ~ "the compiler of the root package"];
         } else if ("compiler" in d) {
             throw copy AssertError("'compiler' must be a table, pinning a release or naming a binary, for example: "
                                    ~ "[compiler]\nversion = \"1.18.0\", or [compiler]\nbin = \"gyc\"");
