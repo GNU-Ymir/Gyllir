@@ -338,21 +338,16 @@ so a source change is picked up by restarting the server.</p>
 
 <h2 id="update">gyllir update</h2>
 
-<pre><code>gyllir update [--std] [dependency...] [-v]</code></pre>
+<pre><code>gyllir update [dependency...] [-v]</code></pre>
 
 <p>Resolves the dependency graph again and rewrites
 <a href="dependencies.html#lock"><code>gyllir.lock</code></a>, without compiling anything. Naming no
-dependency (and passing no <code>--std</code>) updates every entry; naming some updates only those,
+dependency updates every entry; naming some updates only those,
 leaving the rest pinned where they are. A transitive dependency can be named too, even though no
 <code>gyllir.toml</code> of yours declares it.</p>
 
-<p>The std lib resolved by <code>[std]</code> is never named positionally — it would be ambiguous
-with an actual dependency a package could otherwise declare under that same name — so
-<code>--std</code> updates it instead:</p>
-
 <pre><code>gyllir update             # every dependency moves to the newest version its filter accepts
-gyllir update somelib     # only "somelib" moves
-gyllir update --std       # only the std lib resolved by [std] moves</code></pre>
+gyllir update somelib     # only "somelib" moves</code></pre>
 
 <p>This is the only command that bumps a locked version: every other one honors the lock file and
 only writes it for dependencies it does not yet pin.</p>

@@ -104,8 +104,11 @@ calls `run()`; every sub-command is dispatched and implemented from there.
   - `config.yr` — `GyllirPackageConfiguration`: name, license, description, `compiler` (the binary,
     `__DEFAULT_COMPILER__` `"brokkr"` on PATH unless the `[compiler]` table pins a release —
     `version`, of the compiler `name` names, `brokkr` or `gyc`, `compilerName`/`hasCompilerVersion`/
-    `compilerVersion` — or names a binary, `bin`, exclusive with both; the top level `compiler = "..."`
-    string is refused with a hint; `setCompiler` being what the manager points at the installed
+    `compilerVersion`, `gyc` when it names none and pins a release older than
+    `__FIRST_BROKKR_RELEASE__` — or names a binary, `bin`, exclusive with both; the top level
+    `compiler = "..."` string and a `[std]` table are refused with a hint on the root package, and
+    ignored on another one (`GyllirPackageConfiguration(cfg, root-> false)`, a dependency or a
+    sub-package), which lists them in `ignored` for the manager to warn of once; `setCompiler` being what the manager points at the installed
     driver, never serialized), `package-root`/`test-root`, `BuildType` (`type.yr`, executable/library/shared), the optional `registry`
     `Url` (the repository the doc pages link their sources to, invalid when undeclared), `Version`, authors, C `libraries`, `DependencyList`, `CustomCommandList`.
     The top level `output-dir` is not exclusive with `[targets.*]`: `targets()` hands each target
@@ -147,15 +150,15 @@ calls `run()`; every sub-command is dispatched and implemented from there.
     onto the raw `gyllir.toml`, before the merge is validated — tables merge key by key, other values
     replace, and an url (`registry`, every `url`) is replaced whole since the TOML parser cannot
     tell an inline table from a `[table]`, as is `[compiler]` (a release and a `bin` are exclusive). `redeclaresDependencies` tells whether the override
-    touches `[dependencies]`/`[std]`, which makes the run leave `gyllir.lock` alone.
+    touches `[dependencies]`, which makes the run leave `gyllir.lock` alone.
   - `cache.yr` — `CachedItem`/`CacheIndex`: the `cache.toml` index of the gyllir cache
     (`cache-version`, one `[[item]]` per installed item: `path` relative to the cache, also its id
     for `gyllir cache --rm`, `kind`, `name`, `version`, `source`, `installed`).
   - `lock.yr` — `LockedPackage`/`LockFile`: the `gyllir.lock` schema (`lock-version`, one
     `[[package]]` array-of-tables entry per resolved package: `name`, `url`, `version`, `sha` for
-    a `git:` source, `bundled` (no `sha`) for a `[std]` resolved to the std lib the compiler
-    bundles, `dependencies`; the std lib a dependency resolves through its own `[std]` is
-    locked as `<dependency>/std`, the package's own as `std`), plus `matches()` (does an entry still resolve a declaration), `prune()`
+    a `git:` source, `dependencies`; the `std` and `<dependency>/std` entries an older gyllir
+    wrote for a `[std]` are dropped when read, which `writeLock` does not count against
+    `--locked`), plus `matches()` (does an entry still resolve a declaration), `prune()`
     (drop what the manifest no longer reaches) and `toToml()` (the sorted, canonical dump — the
     file is committed, so its bytes have to be stable).
 - `src/gyllir/repo/` — one file per sub-command, all consumed by `manager.yr`'s `run()`:
@@ -174,8 +177,7 @@ calls `run()`; every sub-command is dispatched and implemented from there.
     one (every target of the sub-package, or its testable ones), both through `buildTargets` on the
     sub-package, which `loadPathTarget` points at the `.deps/` of the package (`depsHome`); a
     checkout another package of the tree resolved is reused, and has to pass this one's filter
-    (`_resolvedDirs`). The std lib of a sub-package is locked as `<path target>/std`, `writeLock`
-    keeps what every sub-package locks (`lockRoots`), and `.0` of `buildTargets` is a `BuiltTarget`
+    (`_resolvedDirs`). `writeLock` keeps what every sub-package locks (`lockRoots`), and `.0` of `buildTargets` is a `BuiltTarget`
     carrying the package directory and configuration of each target, which `runUnitTests` runs from.
     Doc sites are `siteOf` names (`app`, `core.lib`), `docSites` hands them to the doc server.
     A dependency's `link-targets` can name its path targets the same way.
@@ -187,9 +189,7 @@ calls `run()`; every sub-command is dispatched and implemented from there.
     dependency, `writeLock` after — the `--locked`/`--offline` flags, and `gyllir update`, which
     is a `dry` build pass (dependencies resolved, nothing compiled) followed by a rewrite. A lock
     entry that still holds is honored without contacting any remote: a pinned commit already in
-    `.deps/<name>` is checked out, and `resolveStd` takes a `bundled` std entry as long as the
-    compiler's `--version` still reports that version (`useBundledStd` records the choice), only
-    listing the `[std]` remote when nothing in the lock settles it.
+    `.deps/<name>` is checked out. The std lib is the one the compiler ships, nothing resolves it.
   - `init.yr` — `RepoInitializer`: interactively prompts for project metadata and writes
     `gyllir.toml`, `src/`, `test/`, `.gitignore`, then `git init`+commit.
   - `builder.yr` — `RepoBuilder`: the largest file in the repo: resolves dependencies, invokes
@@ -197,7 +197,7 @@ calls `run()`; every sub-command is dispatched and implemented from there.
     (including the YIL-based incremental-recompilation tracking mentioned in recent commits). Each
     cache directory holds a `toolchain.stamp` (the compiler's `--version` line, its `ymir1` path
     and mtime — of the compiler binary itself, links followed, when it drives no `ymir1`: brokkr
-    prints the same version for every release, `args.yr`'s `compilerFingerprint` — and the commit of the resolved `[std]`, computed by `manager.yr`'s `toolchainOf`,
+    printed the same version for every build before it named its commit, `args.yr`'s `compilerFingerprint`, computed by `manager.yr`'s `toolchainOf`,
     plus the versions the target sets when it sets some, a value quoted, and its `flags` when it has
     some, in their order, see `cacheStamp`): a cache
     stamped with anything else, or with nothing, is dropped before it is read. A target's `version`
@@ -213,7 +213,7 @@ calls `run()`; every sub-command is dispatched and implemented from there.
     into the target's `output-dir` (created when missing, `artifactFile`), and `finalizeLibrary`
     returns that path, which is what dependents link. `finalizeShared` links `lib<output>.so`
     (`-shared -nomidgardlib -Wl,-Bsymbolic`, the bundled std is not even PIC) without the archives of
-    its `host-provided` entries nor of any `[std]` (`GyllirManager::isStdArchive`), and hands its
+    its `host-provided` entries, and hands its
     dependents the `.so` plus those left-out archives. Every link line gets an `$ORIGIN`-relative
     rpath per directory of a `.so` it links (`rpathOptions`/`relativeDir`); an `exports` executable
     is linked `-rdynamic`, its archives and the bundled std (`-lgymidgard-{debug,release}_<maj>.<min>`)
@@ -275,12 +275,12 @@ calls `run()`; every sub-command is dispatched and implemented from there.
   - `toolchain.yr` — `CompilerInstaller`: installs a brokkr or gyc release into
     `<cache>/compiler/<name>/<version>/` without root (older gyllirs put gyc in
     `<cache>/compiler/<version>/`, still listed and removable). brokkr: `brokkr_<version>_amd64.deb`
-    from the brokkr releases (`$GYLLIR_BROKKR_RELEASE_URL`), `dpkg-deb -x`, its executable moved
+    from the bootstrap releases, then the brokkr ones that hold the releases up to 1.18.0
+    (`brokkrReleaseUrls`, `$GYLLIR_BROKKR_RELEASE_URL` alone when set), `dpkg-deb -x`, its executable moved
     to `usr/libexec/brokkr/brokkr` and `usr/bin/brokkr` replaced by a script (`brokkrDriver`)
-    passing `-iprefix <usr>` (unless the command line has one, a `[std]` of the package) and
+    passing `-iprefix <usr>` (unless the command line has one) and
     `-L<usr>/lib`: brokkr reads its std lib and links its midgard from `/usr` otherwise, and its
-    argument parser refuses a second `-iprefix`. `args.yr`'s `compilerCoreVersionDir` looks in the
-    prefix of a compiler named by its path for that reason. gyc: probes
+    argument parser refuses a second `-iprefix`. gyc: probes
     `gyc-<gcc major>_<version>_amd64.deb` for each gcc major of the system
     (newest first), downloads it with `curl`, `dpkg-deb -x`, then links the missing pieces of the
     system gcc (`/usr/{lib,libexec}/gcc/x86_64-linux-gnu/<major>`) next to the release's own, and
