@@ -36,20 +36,21 @@ pub record CompilerInstaller {
     // Where the releases of gyc are downloaded from, as '<releases>/<version>/<asset>'
     let _releases: [c8];
 
-    // Where the releases of brokkr are downloaded from, as '<brokkrReleases>/<version>/<asset>'
-    let _brokkrReleases: [c8];
+    // Where the releases of brokkr are downloaded from, as '<brokkrReleases[i]>/<version>/<asset>',
+    // tried in order
+    let _brokkrReleases: [[c8]];
 
     /**
      * @params:
      *    - cache: the cache the releases are installed into
      *    - system: the prefix of the system gcc installation
      *    - releases: where the releases of gyc are downloaded from
-     *    - brokkrReleases: where the releases of brokkr are downloaded from
+     *    - brokkrReleases: where the releases of brokkr are downloaded from, tried in order
      * */
     pub self (cache: GyllirCache = GyllirCache(),
               system: Path = Path(defaults::__SYSTEM_GCC_PREFIX__),
               releases: [c8] = releaseUrl(),
-              brokkrReleases: [c8] = brokkrReleaseUrl())
+              brokkrReleases: [[c8]] = brokkrReleaseUrls())
         with _cache = cache
         , _system = system
         , _releases = releases
@@ -210,7 +211,7 @@ pub record CompilerInstaller {
     }
 
     /**
-     * Find the .deb of a release of brokkr
+     * Find the .deb of a release of brokkr, in the first of the release urls holding one
      * @returns: the url of its .deb, and its size(0 when unknown)
      * @throws:
      *    - AssertError: there is no .deb of this release
@@ -218,13 +219,18 @@ pub record CompilerInstaller {
     prv fn findBrokkrRelease(self, version: [c8])-> ([c8], usize)
         throws AssertError
     {
-        let url = self._brokkrReleases ~ "/" ~ version ~ "/" ~ defaults::brokkrAsset(version);
-        let (code, headers) = run("curl", copy ["-fsSIL", url]);
-        if (code != 0) {
-            throw copy AssertError("brokkr " ~ version ~ " could not be found, there is no .deb of it at " ~ url);
+        let mut tried: [[c8]] = [];
+        for r in self._brokkrReleases {
+            let url = r ~ "/" ~ version ~ "/" ~ defaults::brokkrAsset(version);
+            let (code, headers) = run("curl", copy ["-fsSIL", url]);
+            if (code == 0) { return (url, contentLength(headers)); }
+
+            tried ~= [url];
         }
 
-        (url, contentLength(headers))
+        let dmut stream = copy StringStream();
+        stream:.write("brokkr ", version, " could not be found, there is no .deb of it at any of ", tried);
+        throw copy AssertError(stream[]);
     }
 
     /**
@@ -409,13 +415,13 @@ pub fn releaseUrl()-> [c8] {
 }
 
 /**
- * @returns: where the releases of brokkr are downloaded from
+ * @returns: where the releases of brokkr are downloaded from, in the order they are tried
  * */
-pub fn brokkrReleaseUrl()-> [c8] {
+pub fn brokkrReleaseUrls()-> [[c8]] {
     let url = unsafe { std::env::getVar(defaults::__BROKKR_RELEASE_ENV_VAR__) };
-    if (url != "") { return url; }
+    if (url != "") { return copy [url]; }
 
-    defaults::__BROKKR_RELEASE_URL__
+    copy [defaults::__BROKKR_RELEASE_URL__, defaults::__LEGACY_BROKKR_RELEASE_URL__]
 }
 
 /**
