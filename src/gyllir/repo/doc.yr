@@ -34,10 +34,6 @@ pub record RepoDocBuilder {
     // The git manager util
     let _git: GitManager;
 
-    // Extra compiler flags gyllir itself needs for this build(forwarded to the 'RepoBuilder' that
-    // compiles the target ahead of generating its documentation)
-    let _extraFlags: [[c8]];
-
     // What the build cache has to have been built with to be reused(forwarded to the 'RepoBuilder'
     // as well)
     let _toolchain: [c8];
@@ -49,7 +45,6 @@ pub record RepoDocBuilder {
      *    - site: the sub directory of the documentation directory the pages go to, "" for the
      *      directory itself: the target of a package documenting several, qualified by the path targets
      *      leading to its sub-package('core.lib'), see 'gyllir::repo::manager::siteOf'
-     *    - extraFlags: extra compiler flags gyllir itself needs for this build
      *    - toolchain: what the build cache has to have been built with to be reused
      * */
     pub self (path: Path,
@@ -59,7 +54,6 @@ pub record RepoDocBuilder {
               input: [c8] = "",
               fromFile: bool = false,
               site: [c8] = "",
-              extraFlags: [[c8]] = [],
               toolchain: [c8] = "")
         with _cwd = path
         , _args = args
@@ -69,7 +63,6 @@ pub record RepoDocBuilder {
         , _fromFile = fromFile
         , _input = input
         , _git = GitManager(cwd-> path)
-        , _extraFlags = extraFlags
         , _toolchain = toolchain
     {}
 
@@ -102,7 +95,6 @@ pub record RepoDocBuilder {
             RepoBuilder(self._cwd, self._args, self._cfg, self._target,
                         forUnitTest-> false,
                         forDoc-> true,
-                        extraFlags-> self._extraFlags,
                         toolchain-> self._toolchain).run(alias context,
                                                            targetIncludes-> targetIncludes,
                                                            targetLinks-> targetLinks);
