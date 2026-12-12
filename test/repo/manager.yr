@@ -404,42 +404,6 @@ __test package_without_dependency_gains_no_lock_file {
            "a package with no dependency should not gain a lock file");
 }
 
-__test std_only_package_keeps_its_lock_file {
-    // A package resolving a remote std lib through '[std]', but declaring no '[dependencies]' of
-    // its own, still has something to lock: 'std' must be a prune root just like any other
-    // dependency, or its entry is unreachable and the lock file is written empty, then deleted
-    let app    = mkExecutableProject("myapp");
-    let stdUrl = "git:https://example.com/fake-std.git";
-    let cfg = GyllirPackageConfiguration(json #{
-        "name" : "myapp",
-        "license" : "MIT",
-        "description" : "d",
-        "type" : "executable",
-        "version" : "1.0.0",
-        "registry" : {"local" : "some/registry"},
-        "std" : {"version" : "*", "url" : stdUrl}
-    });
-
-    let dmut lock = copy LockFile();
-    lock:.insert("std", LockedPackage(Url(stdUrl), Version(1u32, 3u32, 2u32), sha-> "a1b2c3"));
-
-    {
-        let dmut f = File::create(app.push(defaults::__GYLLIR_LOCK_FILENAME__), write-> true);
-        f:.write(lock.toToml());
-        f:.close();
-    }
-
-    let dmut mgr = copy GyllirManager(copy ["gyllir", "build"]);
-    mgr:.loadLock(app, mkBuildArgs(), cfg);
-    mgr.writeLock(app, cfg);
-
-    assert(hasFile(app, defaults::__GYLLIR_LOCK_FILENAME__), "a locked std lib should keep the lock file");
-
-    let locked = lockedPackage(app, "std");
-    assert(locked.version == Version(1u32, 3u32, 2u32), "the locked std version should survive the rewrite");
-    assert(locked.sha == "a1b2c3", "the locked std commit should survive the rewrite");
-}
-
 /**
  * Resolve the dependencies of a project, without compiling anything, the way 'gyllir update' does,
  * honoring and rewriting its lock file
@@ -451,50 +415,6 @@ fn resolveWithLock(dir: Path, cfg: GyllirPackageConfiguration)
     mgr:.loadLock(dir, mkBuildArgs(), cfg);
     mgr:.buildTargets(dir, mkBuildArgs(), cfg, copy [soleTarget(cfg).name => ()], dry-> true);
     mgr.writeLock(dir, cfg);
-}
-
-__test std_of_a_dependency_is_locked_apart_from_the_one_of_the_package {
-    // The package and its dependency both resolve a std lib through '[std]', from the same
-    // repository but at two different versions: each is built against its own, so each has to be
-    // locked, the one of the dependency must not overwrite the one of the package
-    // the filters only accept versions below anything a compiler bundles, so that both are
-    // resolved from the remote, and are upper bounds: an exact version is serialized as '=0.0.1',
-    // which a 'gyllir.toml' cannot be read back with
-    let stdRepo = mkLibraryProject(suffix-> "Std");
-    writeToml(stdRepo, mkConfig("fakestd", "library"));
-    gitInit(stdRepo);
-    commitAndTag(stdRepo, "v0.0.1");
-    commitAndTag(stdRepo, "v0.0.2");
-
-    let lib = mkLibraryProject();
-    writeToml(lib, withStd(mkConfig("mylib", "library"), "<0.0.3", stdRepo));
-    gitInit(lib);
-    commitAndTag(lib, "v1.0.0");
-
-    let app = mkExecutableProject("myapp");
-    let cfg = withStd(mkConfigWithGitDependency("myapp", "executable", "mylib", lib, version-> ">=1.0.0"),
-                      "<0.0.2",
-                      stdRepo);
-
-    resolveWithLock(app, cfg);
-
-    let own = lockedPackage(app, "std");
-    assert(own.version == Version(0u32, 0u32, 1u32), "the std lib of the package should be locked at its version");
-
-    let ofLib = lockedPackage(app, "mylib/std");
-    assert(ofLib.version == Version(0u32, 0u32, 2u32),
-           "the std lib of the dependency should be locked apart, at its own version");
-    assert(ofLib.sha == resolvedCommitOf(app.push(defaults::__DEPENCY_DIR__).push("mylib"), "std"),
-           "the std lib of the dependency should be pinned to the commit its checkout sits at");
-
-    let direct = lockedPackage(app, "mylib");
-    assert(direct.dependencies.len == 1us && direct.dependencies[0].path.toStr() == stdRepo.toStr(),
-           "the dependency should record the std lib it resolves as one of its dependencies");
-
-    // the lock file now describes the graph as it is resolved: honoring it changes nothing
-    let first = readLockFile(app).toToml();
-    resolveWithLock(app, cfg);
-    assert(readLockFile(app).toToml() == first, "a build honoring the lock file should leave it as it is");
 }
 
 __test build_cache_of_another_compiler_is_rebuilt {
@@ -529,190 +449,6 @@ __test build_cache_of_another_compiler_is_rebuilt {
     assert(content != "not a yil", "the YIL of another compiler should have been compiled again");
 }
 
-__test resolve_std_reports_an_unreachable_remote_instead_of_no_matching_version {
-    // A remote std lib repository that cannot be reached is reported as such, not silently turned
-    // into "no version matching the filter" the way a genuinely tagless remote would be
-    let app = mkExecutableProject("myapp");
-    let cfg = GyllirPackageConfiguration(json #{
-        "name" : "myapp",
-        "license" : "MIT",
-        "description" : "d",
-        "type" : "executable",
-        "version" : "1.0.0",
-        "registry" : {"local" : "some/registry"},
-        "std" : {"version" : "*", "url" : "git:/no/such/repository/here"}
-    });
-
-    let dmut mgr = copy GyllirManager(copy ["gyllir", "build"]);
-    mgr:.loadLock(app, mkBuildArgs(), cfg);
-
-    let mut msg = "";
-    {
-        mgr:.resolveStd(mkBuildArgs(), app, cfg, false);
-    } catch {
-        a: &AssertError         => { msg = a.msg; }
-        _: &RecursiveDependency => { assert(false, "no recursive dependency should be detected here"); }
-    }
-
-    let expectedPrefix = "could not list the versions offered by the std lib repository '/no/such/repository/here': ";
-    assert(msg.len >= expectedPrefix.len && msg[0us .. expectedPrefix.len] == expectedPrefix,
-           "unexpected error: " ~ msg);
-}
-
-/**
- * Write the 'gyllir.lock' of a project
- * */
-fn writeLockFile(dir: Path, lock: &LockFile)
-    throws FsError
-{
-    let dmut f = File::create(dir.push(defaults::__GYLLIR_LOCK_FILENAME__), write-> true);
-    f:.write(lock.toToml());
-    f:.close();
-}
-
-/**
- * A git repository standing for a remote std lib, with a single version, lower than anything a
- * compiler bundles: a '[std]' accepting any version resolves to the bundled one
- * */
-fn mkFakeStdRepo()-> Path
-    throws FsError, GitError, AssertError
-{
-    let stdRepo = mkLibraryProject(suffix-> "Std");
-    writeToml(stdRepo, mkConfig("fakestd", "library"));
-    gitInit(stdRepo);
-    commitAndTag(stdRepo, "v0.0.1");
-
-    stdRepo
-}
-
-__test bundled_std_is_locked_and_honored_without_its_remote {
-    // The std lib bundled with the compiler is locked, for the package and for its dependency, and
-    // the next build honors it without listing the remote: here, a remote that no longer exists
-    let bundled = gyllir::args::compilerStdVersion();
-    assert(bundled != "", "sanity: the compiler should report the version of the std lib it bundles");
-
-    let stdRepo = mkFakeStdRepo();
-
-    let lib = mkLibraryProject();
-    writeToml(lib, withStd(mkConfig("mylib", "library"), "*", stdRepo));
-    gitInit(lib);
-    commitAndTag(lib, "v1.0.0");
-
-    let app = mkExecutableProject("myapp");
-    let cfg = withStd(mkConfigWithGitDependency("myapp", "executable", "mylib", lib, version-> ">=1.0.0"),
-                      "*",
-                      stdRepo);
-
-    resolveWithLock(app, cfg);
-
-    let own = lockedPackage(app, "std");
-    assert(own.bundled, "the std lib of the package should be locked as the bundled one");
-    assert(own.version == Version(bundled), "the bundled std lib should be locked at the version the compiler bundles");
-    assert(!own.pinned(), "the bundled std lib should not be pinned to a commit");
-    assert(own.url.path.toStr() == stdRepo.toStr(), "the bundled std lib should be locked under the url '[std]' declares");
-
-    let ofLib = lockedPackage(app, "mylib/std");
-    assert(ofLib.bundled, "the std lib of the dependency should be locked as the bundled one too");
-
-    let first = readLockFile(app).toToml();
-    fs::removeDir(stdRepo, recursive-> true);
-    fs::removeDir(lib, recursive-> true);
-
-    resolveWithLock(app, cfg);
-    assert(readLockFile(app).toToml() == first, "a build honoring the lock file should leave it as it is");
-}
-
-__test bundled_std_of_another_compiler_is_resolved_again {
-    // A std lib locked as the one bundled with the compiler holds only while the compiler bundles
-    // that version: another one(here, a version no compiler bundles) is resolved again
-    let bundled = gyllir::args::compilerStdVersion();
-    let stdRepo = mkFakeStdRepo();
-
-    let app = mkExecutableProject("myapp");
-    let cfg = withStd(mkConfig("myapp", "executable"), "*", stdRepo);
-
-    let dmut lock = copy LockFile();
-    lock:.insert("std", LockedPackage(Url("git:" ~ stdRepo.toStr()), Version(0u32, 0u32, 0u32), bundled-> true));
-    writeLockFile(app, lock);
-
-    resolveWithLock(app, cfg);
-
-    let own = lockedPackage(app, "std");
-    assert(own.bundled, "the std lib should still be the bundled one");
-    assert(own.version == Version(bundled), "the std lib should be locked again, at the version the compiler bundles");
-}
-
-__test locked_mode_refuses_a_bundled_std_another_compiler_bundles {
-    // '--locked' refuses to move a std lib locked as the one another compiler bundled, instead of
-    // listing the remote(which cannot even be reached here) to resolve it again
-    let bundled = gyllir::args::compilerStdVersion();
-    let stdUrl  = "git:/no/such/repository/here";
-
-    let app = mkExecutableProject("myapp");
-    let cfg = GyllirPackageConfiguration(json #{
-        "name" : "myapp",
-        "license" : "MIT",
-        "description" : "d",
-        "type" : "executable",
-        "version" : "1.0.0",
-        "registry" : {"local" : "some/registry"},
-        "std" : {"version" : "*", "url" : stdUrl}
-    });
-
-    let dmut lock = copy LockFile();
-    lock:.insert("std", LockedPackage(Url(stdUrl), Version(0u32, 0u32, 0u32), bundled-> true));
-    writeLockFile(app, lock);
-
-    let dmut mgr = copy GyllirManager(copy ["gyllir", "build"]);
-    mgr:.loadLock(app, mkBuildArgs(flags-> copy ["locked"]), cfg);
-
-    let mut msg = "";
-    {
-        mgr:.resolveStd(mkBuildArgs(flags-> copy ["locked"]), app, cfg, false);
-    } catch {
-        a: &AssertError         => { msg = a.msg; }
-        _: &RecursiveDependency => { assert(false, "no recursive dependency should be detected here"); }
-    }
-
-    assert(msg
-           == "the std lib resolved by '[std]' is locked as the one bundled with 'brokkr', version 0.0.0, but 'brokkr' "
-              ~ "bundles version " ~ bundled ~ ", run 'gyllir update --std' to lock it again",
-           "unexpected error: " ~ msg);
-}
-
-__test offline_refuses_an_unlocked_std_before_listing_its_remote {
-    // A std lib the lock file does not pin cannot be resolved offline: that is reported as such,
-    // rather than by the failure of the remote listing it would otherwise take
-    let app = mkExecutableProject("myapp");
-    let cfg = GyllirPackageConfiguration(json #{
-        "name" : "myapp",
-        "license" : "MIT",
-        "description" : "d",
-        "type" : "executable",
-        "version" : "1.0.0",
-        "registry" : {"local" : "some/registry"},
-        "std" : {"version" : ">=1.0.0", "url" : "git:/no/such/repository/here"}
-    });
-
-    writeLockFile(app, copy LockFile());
-
-    let dmut mgr = copy GyllirManager(copy ["gyllir", "build"]);
-    mgr:.loadLock(app, mkBuildArgs(flags-> copy ["offline"]), cfg);
-
-    let mut msg = "";
-    {
-        mgr:.resolveStd(mkBuildArgs(flags-> copy ["offline"]), app, cfg, false);
-    } catch {
-        a: &AssertError         => { msg = a.msg; }
-        _: &RecursiveDependency => { assert(false, "no recursive dependency should be detected here"); }
-    }
-
-    assert(msg
-           == "the std lib resolved by '[std]' is not locked at a version matching [>=1.0.0] by 'gyllir.lock', run "
-              ~ "'gyllir update --std' to lock it",
-           "unexpected error: " ~ msg);
-}
-
 __test locked_git_dependency_is_built_without_its_remote {
     // A dependency the lock file pins, whose checkout already holds the pinned commit, is checked
     // out without contacting its remote: here, a remote that no longer exists
@@ -735,31 +471,47 @@ __test locked_git_dependency_is_built_without_its_remote {
            "the checkout should sit at the pinned commit");
 }
 
-__test update_std_flag_accepted_before_it_is_ever_locked {
-    // '--std' is accepted by 'selectUpdated' even before the std lib was ever resolved, and
-    // 'gyllir.lock' holds no 'std' entry yet
-    // 'selectUpdated' exits the process on an unrecognized name, so reaching past this call is
-    // itself the assertion
+__test dependency_of_an_older_manifest_is_built {
+    // Every released package declares '[std]', and the released yruntime 'compiler = "gyc"': a
+    // dependency declaring them is resolved, the entries ignored
+    let lib = mkLibraryProject();
+    let raw = "compiler = \"gyc\"\n" ~ std::config::toml::dump(mkConfig("mylib", "library").serialize())
+        ~ "\n[std]\nversion = \"*\"\n";
+    writeSource(lib.push(defaults::__GYLLIR_CONFIG_FILENAME__), raw);
+    gitInit(lib);
+    commitAndTag(lib, "v1.0.0");
+
     let app = mkExecutableProject("myapp");
-    let cfg = GyllirPackageConfiguration(json #{
-        "name" : "myapp",
-        "license" : "MIT",
-        "description" : "d",
-        "type" : "executable",
-        "version" : "1.0.0",
-        "registry" : {"local" : "some/registry"},
-        "std" : {"version" : "*"}
-    });
+    let cfg = mkConfigWithGitDependency("myapp", "executable", "mylib", lib, version-> ">=1.0.0");
+
+    resolveWithLock(app, cfg);
+    assert("mylib" in readLockFile(app)[], "the dependency should be resolved and locked");
+}
+
+__test locked_mode_honors_the_std_entries_of_an_older_lock_file {
+    // The entries of the std lib an older gyllir locked are dropped, they do not put the lock file
+    // out of date with '--locked', which leaves it as it is
+    let lib = mkLibraryProject();
+    writeToml(lib, mkConfig("mylib", "library"));
+    gitInit(lib);
+    commitAndTag(lib, "v1.0.0");
+
+    let app = mkExecutableProject("myapp");
+    let cfg = mkConfigWithGitDependency("myapp", "executable", "mylib", lib, version-> ">=1.0.0");
+    resolveWithLock(app, cfg);
+
+    let lockFile = app.push(defaults::__GYLLIR_LOCK_FILENAME__);
+    let older    = fs::readFile(lockFile)
+        ~ "\n[[package]]\nname = \"std\"\nurl = \"git:git@github.com:GNU-Ymir/yruntime.git\"\nversion = \"1.17.0\"\n"
+        ~ "bundled = true\n";
+    writeSource(lockFile, older);
 
     let dmut mgr = copy GyllirManager(copy ["gyllir", "build"]);
-    mgr:.loadLock(app, mkBuildArgs(), cfg);
+    mgr:.loadLock(app, mkBuildArgs(flags-> copy ["locked"]), cfg);
+    mgr:.buildTargets(app, mkBuildArgs(flags-> copy ["locked"]), cfg, copy [soleTarget(cfg).name => ()], dry-> true);
+    mgr.writeLock(app, cfg);
 
-    let dmut updateArgs = copy Dict();
-    updateArgs["std"] = copy Bool(true);
-
-    mgr:.selectUpdated(updateArgs, cfg);
-    assert(!hasFile(app, defaults::__GYLLIR_LOCK_FILENAME__),
-           "'--std' should be accepted once '[std]' is declared, without writing a lock file on its own");
+    assert(fs::readFile(lockFile) == older, "a locked build should leave the lock file as it is");
 }
 
 __test dropping_the_last_dependency_removes_the_lock_file {
@@ -1398,7 +1150,7 @@ fn fakeInstaller(releases: Path, system: Path)-> CompilerInstaller {
     CompilerInstaller(cache-> GyllirCache(root-> releases.parent().push("cache")),
                       system-> system,
                       releases-> "file://" ~ releases.toStr(),
-                      brokkrReleases-> "file://" ~ releases.toStr())
+                      brokkrReleases-> copy ["file://" ~ releases.toStr()])
 }
 
 __test pinned_compiler_is_installed_and_linked {

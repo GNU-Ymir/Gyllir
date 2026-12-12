@@ -77,8 +77,8 @@ __test non_array_link_targets_rejected {
 }
 
 __test std_named_dependency_rejected {
-    // A dependency named "std" is rejected: that name is reserved for the std lib resolved by
-    // '[std]', and a dependency sharing it would collide in the lock file and in '.deps/'
+    // A dependency named "std" is rejected: that name is reserved for the std lib, whose entries an
+    // older lock file holds are dropped
     let mut msg = "";
     {
         copy DependencyList(json #{"std" : {"version" : "1.0.0", "url" : {"local" : "../foo"}}});
@@ -87,8 +87,7 @@ __test std_named_dependency_rejected {
     }
 
     assert(msg
-           == "'[dependencies.std]', 'std' is reserved for the std lib resolved by '[std]', "
-              ~ "name this dependency differently",
+           == "'[dependencies.std]', 'std' is reserved for the std lib, name this dependency differently",
            "unexpected error: " ~ msg);
 }
 

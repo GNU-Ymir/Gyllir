@@ -328,7 +328,7 @@ vtables are its code), can no longer be used once it is closed.</li>
 
 <p>A target can also be a whole package: <code>path</code> names a sub-folder holding a
 <code>gyllir.toml</code> of its own, its <em>sub-package</em>, which declares its own targets,
-dependencies, <code>[std]</code> and commands. The path target is named like any other target, so
+dependencies and commands. The path target is named like any other target, so
 the targets of the package link it the same way.</p>
 
 <pre><code># gyllir.toml
@@ -354,12 +354,10 @@ absolute.</li>
 <li>The sub-package still builds on its own, from its folder. Built from the package, it shares the
 compiler of the package, its <code>gyllir.lock</code> and its <code>.deps/</code>: a dependency of
 both is resolved into one checkout, at a version both version filters accept. Its build cache, its
-artifacts and its <code>gyllir.toml.override</code> stay in its own folder, and the std lib of its
-<code>[std]</code> is locked as <code>&lt;path target&gt;/std</code>.</li>
+artifacts and its <code>gyllir.toml.override</code> stay in its own folder.</li>
 <li>A package depending on this one links a path target the same way, with
 <code>link-targets = ["engine"]</code>.</li>
-<li>A path target cannot share its name with a dependency of the package, and a sub-package leading
-back to a package it is part of is refused.</li>
+<li>A sub-package leading back to a package it is part of is refused.</li>
 </ul>
 
 <p>A command naming a path target acts on its sub-package, as if it were run from its folder:</p>

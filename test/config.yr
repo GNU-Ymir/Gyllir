@@ -32,7 +32,7 @@ __test empty_configuration_defaults {
     assert(cfg.libraries == [], "default libraries should be empty");
     assert(cfg.dependencies[].len == 0us, "default dependencies should be empty");
     assert(cfg.commands[].len == 0us, "default commands should be empty");
-    assert(!cfg.hasStd, "default configuration should declare no std lib version");
+    assert(cfg.ignored.len == 0us, "default configuration should ignore no entry");
     assert(!cfg.hasCompilerVersion, "default configuration should pin no release");
 }
 
@@ -669,131 +669,33 @@ __test serialize_round_trips_every_field {
     } else assert(false, "expected serialized commands");
 }
 
-__test std_table_deserialized {
-    // A declared '[std]' table is parsed into a version filter and an explicit url
-    let cfg = GyllirPackageConfiguration(json #{
+__test std_table_refused_on_the_root_package {
+    // The std lib is the one the compiler ships, the root package is told to drop '[std]'
+    let msg = loadError(json #{
         "name" : "myapp",
         "license" : "MIT",
         "description" : "d",
-        "type" : "executable",
         "version" : "1.0.0",
-        "registry" : {"local" : "some/registry"},
-        "std" : {"version" : ">=1.2.0", "url" : "git:git@example.com:me/midgard-fork.git"}
+        "std" : {"version" : ">=1.2.0"}
     });
 
-    assert(cfg.hasStd, "a declared '[std]' table should be reported");
-    assert(cfg.stdVersion().pass(Version(1u32, 3u32, 0u32)), "1.3.0 should pass '>=1.2.0'");
-    assert(!cfg.stdVersion().pass(Version(1u32, 1u32, 0u32)), "1.1.0 should not pass '>=1.2.0'");
-    assert(cfg.stdUrl.path.toStr() == "git@example.com:me/midgard-fork.git", "unexpected std url");
-}
-
-__test std_table_url_defaults_to_official_registry {
-    // A '[std]' table declaring no 'url' resolves against the official std lib repository
-    let cfg = GyllirPackageConfiguration(json #{
-        "name" : "myapp",
-        "license" : "MIT",
-        "description" : "d",
-        "type" : "executable",
-        "version" : "1.0.0",
-        "registry" : {"local" : "some/registry"},
-        "std" : {"version" : "*"}
-    });
-
-    assert(cfg.hasStd, "a declared '[std]' table should be reported");
-    assert(cfg.stdUrl.path.toStr() == "git@github.com:GNU-Ymir/yruntime.git", "unexpected default std url");
-}
-
-__test std_table_missing_version_rejected {
-    // '[std]' requires a 'version' entry, exactly like a regular dependency does
-    let bad = json #{
-        "name" : "myapp",
-        "license" : "MIT",
-        "description" : "d",
-        "type" : "executable",
-        "version" : "1.0.0",
-        "registry" : {"local" : "some/registry"},
-        "std" : {"url" : "git:git@example.com:me/midgard-fork.git"}
-    };
-
-    let mut msg = "";
-    {
-        GyllirPackageConfiguration(bad);
-    } catch {
-        a: &AssertError => { msg = a.msg; }
-    }
-
-    assert(msg
-           == "'[std]', missing required entry 'version', for example: version = \">=1.0.0\", or \"*\" for any version",
+    assert(msg == "'[std]' is not read anymore, the std lib is the one the compiler ships: remove the table",
            "unexpected error: " ~ msg);
 }
 
-__test std_table_unknown_entry_rejected {
-    // An entry that is not a known field of '[std]' is rejected rather than silently ignored
-    let typo = json #{
-        "name" : "myapp",
-        "license" : "MIT",
-        "description" : "d",
-        "type" : "executable",
-        "version" : "1.0.0",
-        "registry" : {"local" : "some/registry"},
-        "std" : {"version" : "*", "urll" : "git:git@example.com:me/midgard-fork.git"}
-    };
-
-    let mut msg = "";
-    {
-        GyllirPackageConfiguration(typo);
-    } catch {
-        a: &AssertError => { msg = a.msg; }
-    }
-
-    assert(msg == "'[std]', 'urll' is not a known entry", "unexpected error: " ~ msg);
-}
-
-__test std_table_not_a_table_rejected {
-    // A '[std]' entry that is not itself a table is rejected directly
-    let bad = json #{
-        "name" : "myapp",
-        "license" : "MIT",
-        "description" : "d",
-        "type" : "executable",
-        "version" : "1.0.0",
-        "registry" : {"local" : "some/registry"},
-        "std" : "1.3.0"
-    };
-
-    let mut msg = "";
-    {
-        GyllirPackageConfiguration(bad);
-    } catch {
-        a: &AssertError => { msg = a.msg; }
-    }
-
-    assert(msg == "'std' must be a table, for example: [std]\nversion = \">=1.0.0\"", "unexpected error: " ~ msg);
-}
-
-__test std_table_survives_round_trip {
-    // A declared '[std]' table survives a serialization round trip
+__test std_table_ignored_on_another_package {
+    // Every released package declares '[std]': a dependency declaring it is read, the table ignored
     let cfg = GyllirPackageConfiguration(json #{
-        "name" : "myapp",
+        "name" : "mylib",
         "license" : "MIT",
         "description" : "d",
-        "type" : "executable",
         "version" : "1.0.0",
-        "registry" : {"local" : "some/registry"},
         "std" : {"version" : ">=1.2.0", "url" : "git:git@example.com:me/midgard-fork.git"}
-    });
+    }, root-> false);
 
-    let serialized = cfg.serialize();
-    if let Ok(std) = serialized["std"]? {
-        assert(to!{[c8]} (std["version"]) == ">=1.2.0", "unexpected serialized std version");
-        assert(to!{[c8]} (std["url"]["git"]) == "git@example.com:me/midgard-fork.git", "unexpected serialized std url");
-    } else assert(false, "expected a serialized '[std]' table");
-
-    let back = GyllirPackageConfiguration(serialized);
-    assert(back.hasStd, "the '[std]' table should survive the round trip");
-    assert(back.stdVersion().pass(Version(1u32, 2u32, 0u32)), "the std version filter should survive the round trip");
-    assert(back.stdUrl.path.toStr() == "git@example.com:me/midgard-fork.git",
-           "the std url should survive the round trip");
+    assert(cfg.ignored == ["'[std]' is not read anymore, the std lib is the one the compiler ships, it is ignored"],
+           "the table should be reported as ignored");
+    assert("std" !in cfg.serialize(), "an ignored table should not be written back");
 }
 
 __test compiler_table_pins_a_release {
@@ -805,13 +707,29 @@ __test compiler_table_pins_a_release {
         "type" : "executable",
         "version" : "1.0.0",
         "registry" : {"local" : "some/registry"},
-        "compiler" : {"version" : "1.10.3"}
+        "compiler" : {"version" : "1.18.3"}
     });
 
     assert(cfg.hasCompilerVersion, "a declared '[compiler]' table should be reported");
-    assert(cfg.compilerVersion == Version(1u32, 10u32, 3u32), "unexpected compiler version");
+    assert(cfg.compilerVersion == Version(1u32, 18u32, 3u32), "unexpected compiler version");
     assert(cfg.compilerName == "brokkr", "the release should be one of brokkr");
     assert(cfg.compiler == "brokkr", "the compiler binary should keep its default until it is resolved");
+}
+
+__test compiler_table_older_than_brokkr_pins_gyc {
+    // A release older than the first one of brokkr was pinned without 'name' when gyc was the default
+    for t in [("1.17.0", "gyc"), ("1.0.2", "gyc"), ("1.18.0", "brokkr"), ("2.0.0", "brokkr")] {
+        let (v, name) = t;
+        let cfg = GyllirPackageConfiguration(json #{
+            "name" : "myapp",
+            "license" : "MIT",
+            "description" : "d",
+            "version" : "1.0.0",
+            "compiler" : {"version" : v}
+        });
+
+        assert(cfg.compilerName == name, "the release " ~ v ~ " should be one of " ~ name ~ ", not " ~ cfg.compilerName);
+    }
 }
 
 __test compiler_table_names_the_compiler_of_the_release {
@@ -905,6 +823,23 @@ __test compiler_string_is_rejected {
            "unexpected error: " ~ msg);
 }
 
+__test compiler_string_ignored_on_another_package {
+    // Every released yruntime declares 'compiler = "gyc"': a dependency is built with the compiler of
+    // the root package anyway, the string is ignored
+    let cfg = GyllirPackageConfiguration(json #{
+        "name" : "mylib",
+        "license" : "MIT",
+        "description" : "d",
+        "version" : "1.0.0",
+        "compiler" : "gyc"
+    }, root-> false);
+
+    assert(cfg.ignored == ["'compiler = \"gyc\"' is not read anymore, it is ignored: the package is built with the "
+                           ~ "compiler of the root package"],
+           "the string should be reported as ignored");
+    assert(cfg.compiler == "brokkr" && !cfg.hasCompilerVersion, "the string should not choose the compiler");
+}
+
 __test compiler_table_accepts_a_named_release {
     // A release of gyc is not always numbered(e.g. 'preview-head')
     let cfg = GyllirPackageConfiguration(json #{
@@ -993,7 +928,7 @@ __test compiler_table_survives_round_trip {
         "type" : "executable",
         "version" : "1.0.0",
         "registry" : {"local" : "some/registry"},
-        "compiler" : {"version" : "1.10.3"}
+        "compiler" : {"version" : "1.18.3"}
     });
 
     cfg:.setCompiler("/some/where/usr/bin/gyc");
@@ -1001,12 +936,12 @@ __test compiler_table_survives_round_trip {
 
     let serialized = cfg.serialize();
     if let Ok(c: &Dict) = serialized["compiler"]? {
-        assert(to!{[c8]} (c["version"]) == "1.10.3", "unexpected serialized compiler version");
+        assert(to!{[c8]} (c["version"]) == "1.18.3", "unexpected serialized compiler version");
         assert("name" !in c, "the default compiler should not be written");
     } else assert(false, "expected a serialized '[compiler]' table");
 
     let back = GyllirPackageConfiguration(serialized);
-    assert(back.hasCompilerVersion && back.compilerVersion == Version(1u32, 10u32, 3u32),
+    assert(back.hasCompilerVersion && back.compilerVersion == Version(1u32, 18u32, 3u32),
            "the '[compiler]' table should survive the round trip");
 
     let gyc = GyllirPackageConfiguration(json #{

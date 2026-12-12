@@ -99,11 +99,6 @@ pub class GyllirManager {
     // True iif the resolution is not allowed to talk to a remote ('--offline')
     let mut _offline: bool = false;
 
-    // The name the dependency whose own dependencies are being resolved is locked under, "" while
-    // they are the ones of the package being built: it is what tells the std lib of a dependency
-    // from the one of the package in the lock file(see 'stdLockName')
-    let mut _owner: [c8] = "";
-
     // The names of the dependencies to resolve again, ignoring the version the lock file pins
     // ('gyllir update'), [] when the lock file is honored
     let mut _updated: [[c8]] = [];
@@ -125,9 +120,9 @@ pub class GyllirManager {
     // Installs the release pinned by '[compiler]'
     let _installer: CompilerInstaller;
 
-    // The archives of every std lib resolved by '[std]' in this run(the one of the package and the
-    // ones of its dependencies), which a shared target never links: its host already holds a std lib
-    let dmut _stdArchives: [[c8] => ()] = copy [];
+    // The warnings already reported about the configuration files of the run, so that a package
+    // loaded more than once reports them once
+    let dmut _warned: [[c8] => ()] = copy [];
 
     // The directory whose '.deps/' holds the dependencies of a package, by package directory, set for
     // the sub-package of a path target: the package declaring the path target(or the one it shares
@@ -293,14 +288,16 @@ pub class GyllirManager {
      *    - path: the root directory of the package
      *    - withOverride: false to ignore the override, and get the configuration 'gyllir.toml'
      *      declares on its own, the one a command rewriting that file starts from
+     *    - root: false for a package other than the one the command runs on, whose entries that are
+     *      no longer read are reported as warnings rather than refused
      * @warning: exits if either file cannot be read, or does not describe a valid package
      * */
-    pub fn loadToml(mut self, path: Path, withOverride: bool = true)-> GyllirPackageConfiguration {
+    pub fn loadToml(mut self, path: Path, withOverride: bool = true, root: bool = true)-> GyllirPackageConfiguration {
         let tracked = self.parseToml(path, defaults::__GYLLIR_CONFIG_FILENAME__);
 
         // 'gyllir.toml' has to be valid on its own, it is the file every other machine reads: an
         // error that only shows once the override is laid on top of it is the override's own
-        let cfg = self.readPackage(path, defaults::__GYLLIR_CONFIG_FILENAME__, tracked);
+        let cfg = self:.readPackage(path, defaults::__GYLLIR_CONFIG_FILENAME__, tracked, root);
         if (!withOverride || !fs::isFile(path.push(defaults::__GYLLIR_OVERRIDE_FILENAME__))) {
             return cfg;
         }
@@ -311,7 +308,7 @@ pub class GyllirManager {
             self._machineLocal[file] = ();
         }
 
-        self.readPackage(path, defaults::__GYLLIR_OVERRIDE_FILENAME__, mergeOverride(tracked, overriding))
+        self:.readPackage(path, defaults::__GYLLIR_OVERRIDE_FILENAME__, mergeOverride(tracked, overriding), root)
     }
 
     /**
@@ -362,10 +359,18 @@ pub class GyllirManager {
      *    - path: the root directory of the package
      *    - name: the name of the file an error is reported against
      *    - cfg: the parsed configuration
+     *    - root: false for a package other than the one the command runs on, see 'loadToml'
      * @warning: exits if the configuration does not describe a valid package
      * */
-    prv fn readPackage(self, path: Path, name: [c8], cfg: &Config)-> GyllirPackageConfiguration {
-        GyllirPackageConfiguration(cfg)
+    prv fn readPackage(mut self, path: Path, name: [c8], cfg: &Config, root: bool)-> GyllirPackageConfiguration {
+        let res  = GyllirPackageConfiguration(cfg, root-> root);
+        let file = self.namedFile(path, name);
+        for msg in res.ignored if (file ~ "|" ~ msg) !in self._warned {
+            self._warned[file ~ "|" ~ msg] = ();
+            utils::log::warn("Warning", "in '", file, "', ", msg);
+        }
+
+        res
     } catch {
         // a malformed configuration: the message names the entry the user has to fix, a stack
         // trace into the configuration parser would only bury it
@@ -394,16 +399,16 @@ pub class GyllirManager {
 
     /**
      * Load the configuration of a package, override included(but return a empty configuration if
-     * either file is missing or malformed)
+     * either file is missing or malformed), the entries that are no longer read ignored silently
      * */
     prv fn tryLoadToml(self, path: Path)-> GyllirPackageConfiguration {
         let tracked  = readConfigFile(path.push(defaults::__GYLLIR_CONFIG_FILENAME__));
         let overFile = path.push(defaults::__GYLLIR_OVERRIDE_FILENAME__);
         if (!fs::isFile(overFile)) {
-            return GyllirPackageConfiguration(tracked);
+            return GyllirPackageConfiguration(tracked, root-> false);
         }
 
-        GyllirPackageConfiguration(mergeOverride(tracked, readConfigFile(overFile)))
+        GyllirPackageConfiguration(mergeOverride(tracked, readConfigFile(overFile)), root-> false)
     } catch {
         _ => { GyllirPackageConfiguration::empty() }
     }
@@ -443,7 +448,7 @@ pub class GyllirManager {
 
         let file = cwd.push(defaults::__GYLLIR_LOCK_FILENAME__);
         if (!fs::isFile(file)) {
-            if (self._lockedMode && (cfg.dependencies[].len != 0us || cfg.hasStd)) {
+            if (self._lockedMode && cfg.dependencies[].len != 0us) {
                 utils::log::error("Error",
                                   "there is no '",
                                   self.namedFile(cwd, defaults::__GYLLIR_LOCK_FILENAME__),
@@ -488,15 +493,12 @@ pub class GyllirManager {
     }
 
     /**
-     * Read the names 'gyllir update' was asked to resolve again, plus the '--std' flag, which
-     * updates the std lib resolved by '[std]' the same way naming a dependency would, without
-     * risking a name that could collide with an actual one
+     * Read the names 'gyllir update' was asked to resolve again
      * @params:
      *    - args: the configuration of the 'update' sub command
      *    - cfg: the configuration of the package
-     * @warning: exits if the command line names 'std' positionally, passes '--std' on a package
-     *    declaring no '[std]' table, or names a dependency that is neither declared by the package
-     *    nor locked by its lock file
+     * @warning: exits if the command line names a dependency that is neither declared by the
+     *    package nor locked by its lock file
      * */
     pub fn selectUpdated(mut self, args: &Config, cfg: GyllirPackageConfiguration) {
         let mut names: [[c8]] = [];
@@ -506,29 +508,7 @@ pub class GyllirManager {
             }
         }
 
-        // 'std' is never named positionally: it would be ambiguous with an actual dependency a
-        // package could otherwise declare under that same name, and the lock file already uses it
-        // as the std lib's own reserved key
-        for n in names if n == defaults::__STD_DEP_NAME__ {
-            utils::log::error("Error",
-                              "'",
-                              defaults::__STD_DEP_NAME__,
-                              "' is not named positionally, use '--std' "
-                              ~ "to update the std lib resolved by '[std]'");
-            etc::c::process::_yrt_exit(-1);
-        }
-
-        let updatingStd = if let Ok(Bool(value-> v)) = args["std"]? { v } else { false };
-        if (updatingStd) {
-            if (!cfg.hasStd) {
-                utils::log::error("Error", "'--std' was passed, but this package declares no '[std]' table");
-                etc::c::process::_yrt_exit(-1);
-            }
-
-            names ~= [defaults::__STD_DEP_NAME__];
-        }
-
-        // 'gyllir update' naming nothing, and without '--std' either, updates the whole graph,
+        // 'gyllir update' naming nothing updates the whole graph,
         // including the transitive dependencies that no 'gyllir.toml' of the package names
         self._updateAll = names.len == 0us;
         self._updated = names;
@@ -543,8 +523,6 @@ pub class GyllirManager {
         for k, _ in self._lock[] {
             known[k] = ();
         }
-
-        if (updatingStd) { known[defaults::__STD_DEP_NAME__] = (); }
 
         for n in names if n !in known {
             utils::log::error("Error",
@@ -580,30 +558,17 @@ pub class GyllirManager {
     /**
      * @params:
      *    - name: the name a dependency is locked under
-     * @returns: true iif 'gyllir update' was asked to resolve that dependency again(or the
-     *    dependency whose std lib it is), rather than to honor the version the lock file pins it at
+     * @returns: true iif 'gyllir update' was asked to resolve that dependency again, rather than to
+     *    honor the version the lock file pins it at
      * */
     prv fn isUpdating(self, name: [c8])-> bool {
         if (self._updateAll) { return true; }
 
-        // updating a dependency updates the std lib it resolves too
-        for u in self._updated if u == name || name == u ~ "/" ~ defaults::__STD_DEP_NAME__ {
+        for u in self._updated if u == name {
             return true;
         }
 
         false
-    }
-
-    /**
-     * @returns: the name the std lib resolved by the '[std]' of the package whose dependencies are
-     *    being resolved is locked under: 'std' for the package being built, '<dependency>/std' for
-     *    one of its dependencies. Each package pins its own std lib, and two of them pinning
-     *    different versions of the same repository is the common case, not a conflict: each one is
-     *    built against its own '.deps/std'
-     * */
-    prv fn stdLockName(self)-> [c8] {
-        if (self._owner == "") { return defaults::__STD_DEP_NAME__; }
-        self._owner ~ "/" ~ defaults::__STD_DEP_NAME__
     }
 
     /**
@@ -641,10 +606,6 @@ pub class GyllirManager {
         for _, d in conf.dependencies[] {
             deps ~= [d.url];
         }
-
-        // the std lib the package resolves through '[std]' is one of its dependencies as well, the
-        // entry it is locked under is unreachable otherwise, and pruned
-        if (conf.hasStd) { deps ~= [conf.stdUrl]; }
 
         self._resolved[name] = LockedPackage(url, version, dependencies-> deps, sha-> sha);
     }
@@ -701,6 +662,9 @@ pub class GyllirManager {
         if (self.readLock(file) == content) { return; }
 
         if (self._lockedMode) {
+            // the entries an older gyllir wrote that this one drops(see 'LockFile') leave it as it is
+            if (self._lock.toToml() == content) { return; }
+
             utils::log::error("Error",
                               "'",
                               self.namedFile(cwd, defaults::__GYLLIR_LOCK_FILENAME__),
@@ -734,7 +698,7 @@ pub class GyllirManager {
     }
 
     /**
-     * The roots of the lock file of a package: its dependencies and its std lib, and the ones of the
+     * The roots of the lock file of a package: its dependencies, and the ones of the
      * sub-package of every path target, recursively, built by this run or not: what an unvisited one
      * resolves stays locked
      * @params:
@@ -746,7 +710,6 @@ pub class GyllirManager {
         visited[cwd.normalize().toStr()] = ();
 
         let mut res = copy [d.url for _, d in cfg.dependencies[]];
-        if (cfg.hasStd) { res ~= [cfg.stdUrl]; }
 
         for _, p in cfg.pathTargets() {
             let dir = p.directory(cwd);
@@ -855,8 +818,7 @@ pub class GyllirManager {
         // the documentation of a package producing several artifacts is one site per target
         let multiSite = targets.len + paths.len > 1us;
 
-        let (stdFlags, stdLinks) = self:.resolveStd(args, cwd, cfg, dry || forDoc);
-        let toolchain            = if (dry) { "" } else { self:.toolchainOf(cwd, cfg, stdFlags) };
+        let toolchain = if (dry) { "" } else { self:.toolchainOf(cfg) };
 
         let mut builtIncludes: [[c8] => mut [Path]] = copy [];
         let mut builtLinks: [[c8] => mut [Path]]    = copy [];
@@ -893,7 +855,7 @@ pub class GyllirManager {
             if (isLinked || isSelected) {
                 let (rawIncludes, rawLinks) = self.gatherTargetArtifacts(t, builtIncludes, builtLinks);
                 let includes                = self.uniquePaths(rawIncludes);
-                let links                   = self.uniquePaths(rawLinks ~ stdLinks);
+                let links                   = self.uniquePaths(rawLinks);
                 let hostLinks               = self.hostProvidedArtifacts(t, builtLinks);
 
                 let mut ownIncludes: [Path] = [];
@@ -906,12 +868,10 @@ pub class GyllirManager {
                     let (i, l) = RepoBuilder(cwd, args, cfg, t,
                                              forUnitTest-> false,
                                              dry-> dry,
-                                             extraFlags-> stdFlags,
-                                             toolchain-> toolchain,
-                                             bundledStd-> stdFlags.len == 0us).run(alias self,
-                                                                                   targetIncludes-> includes,
-                                                                                   targetLinks-> links,
-                                                                                   hostLinks-> hostLinks);
+                                             toolchain-> toolchain).run(alias self,
+                                                                        targetIncludes-> includes,
+                                                                        targetLinks-> links,
+                                                                        hostLinks-> hostLinks);
 
                     builtIncludes[t.name] = i;
                     builtLinks[t.name] = l;
@@ -925,7 +885,6 @@ pub class GyllirManager {
                         RepoDocBuilder(cwd, args, cfg,
                                        target-> t,
                                        site-> siteOf(site, t.name, multiSite),
-                                       extraFlags-> stdFlags,
                                        toolchain-> toolchain).run(
                             alias self,
                             targetIncludes-> includes,
@@ -935,12 +894,10 @@ pub class GyllirManager {
                         let (i, l) = RepoBuilder(cwd, args, cfg, t,
                                                  forUnitTest-> forUnitTest,
                                                  dry-> dry,
-                                                 extraFlags-> stdFlags,
-                                                 toolchain-> toolchain,
-                                                 bundledStd-> stdFlags.len == 0us).run(alias self,
-                                                                                       targetIncludes-> includes,
-                                                                                       targetLinks-> links,
-                                                                                       hostLinks-> hostLinks);
+                                                 toolchain-> toolchain).run(alias self,
+                                                                            targetIncludes-> includes,
+                                                                            targetLinks-> links,
+                                                                            hostLinks-> hostLinks);
 
                         if (!hasOwn) {
                             ownIncludes = i;
@@ -989,7 +946,7 @@ pub class GyllirManager {
         }
 
         self._depsHome[dir.toStr()] = self.depsHome(cwd);
-        (dir, self:.loadToml(dir))
+        (dir, self:.loadToml(dir, root-> false))
     }
 
     /**
@@ -1029,13 +986,7 @@ pub class GyllirManager {
 
         // a target of a path target of the sub-package: that one is linked, from the sub-package
         if let Ok(nested) = conf.pathTargets()[head] {
-            let owner = self._owner;
-            self._owner = ownerOf(owner, p.name);
-            return {
-                self:.linkPathTarget(dir, args, nested, rest, dry-> dry)
-            } exit {
-                self._owner = owner;
-            };
+            return self:.linkPathTarget(dir, args, nested, rest, dry-> dry);
         }
 
         let dmut selection: [[c8] => ()] = copy [];
@@ -1063,13 +1014,7 @@ pub class GyllirManager {
         let key = dir.toStr() ~ "|" ~ (if (dry) { "dry|" } else { "|" }) ~ sub;
         if let Ok(built) = self._linkedPaths[key] { return built; }
 
-        let owner = self._owner;
-        self._owner = ownerOf(owner, p.name);
-        let (_, i, l) = {
-            self:.buildTargets(dir, args, conf, selection, dry-> dry)
-        } exit {
-            self._owner = owner;
-        };
+        let (_, i, l) = self:.buildTargets(dir, args, conf, selection, dry-> dry);
 
         self._linkedPaths[key] = (i, l);
         (i, l)
@@ -1102,17 +1047,11 @@ pub class GyllirManager {
 
         // the documentation of the sub-package goes to the documentation directory of the package
         let subArgs = if (forDoc) { withDocOutput(args, cwd) } else { args };
-        let owner = self._owner;
-        self._owner = ownerOf(owner, p.name);
-        {
-            self:.buildTargets(dir, subArgs, conf, selection,
-                               forUnitTest-> forUnitTest,
-                               forDoc-> forDoc,
-                               dry-> dry,
-                               site-> site)
-        } exit {
-            self._owner = owner;
-        }
+        self:.buildTargets(dir, subArgs, conf, selection,
+                           forUnitTest-> forUnitTest,
+                           forDoc-> forDoc,
+                           dry-> dry,
+                           site-> site)
     }
 
     /**
@@ -1170,7 +1109,6 @@ pub class GyllirManager {
                 }
 
                 let (dir, conf) = self:.loadPathTarget(pcwd, p);
-                self._owner = ownerOf(self._owner, head);
                 site = joinSite(site, head);
                 pcwd = dir;
                 pcfg = conf;
@@ -1212,7 +1150,6 @@ pub class GyllirManager {
                 if (!entered) { self:.withRunCompiler(cwd, cfg); }
 
                 let (dir, conf) = self:.loadPathTarget(pcwd, p);
-                self._owner = ownerOf(self._owner, head);
                 pcwd = dir;
                 pcfg = conf;
                 entered = true;
@@ -1353,35 +1290,20 @@ pub class GyllirManager {
 
     /**
      * What the build cache of a package has to have been built with to be reused: the compiler of
-     * the run, and the std lib the package is compiled against
+     * the run, which tells the std lib it ships apart as well
      * @params:
-     *    - cwd: the root directory of the package
      *    - cfg: the configuration of the package, set to be built with the compiler of the run
-     *    - stdFlags: the flags 'resolveStd' returned for the package, '[]' when it is built against
-     *      the std lib bundled with the compiler, which the compiler alone already tells apart
      * @returns: the content of the stamp of the build cache, "" when the compiler cannot be run(the
      *    build then fails on its own, and the cache is left as it is)
      * */
-    prv fn toolchainOf(mut self, cwd: Path, cfg: GyllirPackageConfiguration, stdFlags: [[c8]])-> [c8] {
+    prv fn toolchainOf(mut self, cfg: GyllirPackageConfiguration)-> [c8] {
         if (self._compilerFingerprint == "") {
             self._compilerFingerprint = gyllir::args::compilerFingerprint(compiler-> cfg.compiler);
         }
 
         if (self._compilerFingerprint == "") { return ""; }
 
-        let std = if (stdFlags.len == 0us) {
-            "bundled"s8
-        } else {
-            // a commit rather than the resolved version: a 'local:' std lib is a checkout that can
-            // move without its version changing
-            {
-                GitManager(cwd-> cwd.push(defaults::__DEPENCY_DIR__).push(defaults::__STD_DEP_NAME__)).getCommitSha()
-            } catch {
-                _ => "unknown"s8
-            }
-        };
-
-        "compiler = " ~ self._compilerFingerprint ~ "\nstd = " ~ std ~ "\n"
+        "compiler = " ~ self._compilerFingerprint ~ "\n"
     }
 
     /*!
@@ -1624,15 +1546,6 @@ pub class GyllirManager {
         throws AssertError
     {
         let dependencies = cfg.dependencies[];
-
-        // the std lib of the sub-package of a path target is locked under '<name>/std', as the one of
-        // a dependency is: they cannot share a name
-        for name, p in cfg.pathTargets() if name in dependencies {
-            throw copy AssertError("target '" ~ name ~ "' is the sub-package in '" ~ p.path ~ "', and '" ~ name
-                                   ~ "' is a dependency of the package as well, a path target and a dependency "
-                                   ~ "cannot share a name");
-        }
-
         for name, t in targets {
             for d in t.targets {
                 if (d == name) {
@@ -1732,15 +1645,6 @@ pub class GyllirManager {
         }
 
         self.uniquePaths(res)
-    }
-
-    /**
-     * @params:
-     *    - path: an archive on the link line of a target
-     * @returns: true iif it is the archive of a std lib resolved by '[std]' in this run
-     * */
-    pub fn isStdArchive(self, path: Path)-> bool {
-        path.toStr() in self._stdArchives
     }
 
     /**
@@ -1931,442 +1835,11 @@ pub class GyllirManager {
      */
 
     /**
-     * Resolve the std lib(midgard) a package requires, when it declares a '[std]' table
-     *
-     * The version bundled with the compiler is used as-is (no cloning, no extra '-I'/link flag:
-     * the compiler already finds it on its own, exactly as before '[std]' existed) whenever it
-     * matches the declared filter at least as well as what the remote repository offers. Only a
-     * remote version that matches the filter strictly better is cloned into '.deps/std' and built
-     * like a regular dependency.
-     *
-     * Either choice is locked, and a lock entry that still holds is honored without contacting the
-     * remote: a cloned std lib like any other git dependency, the bundled one as long as the
-     * compiler still bundles the version it was locked at. Only 'gyllir update' lists the remote
-     * again then.
-     * @params:
-     *    - args: the configuration of the current building
-     *    - cwd: the root directory of the package
-     *    - cfg: the configuration of the package, possibly declaring a '[std]' table
-     *    - dry: true to resolve without compiling anything
-     * @returns:
-     *    - .0: the list of path to the root files to include, '[]' when the bundled std is used
-     *    - .1: the list of path to the built libraries to link, '[]' when the bundled std is used
-     * @throws:
-     *    - AssertError: neither the bundled std lib nor the remote repository has a version
-     *      matching the declared filter, or the remote repository's tags could not be listed(a
-     *      network or authentication failure is reported as such, not silently treated as "no
-     *      matching version"), or '--locked'(or '--offline') forbids resolving a std lib the lock
-     *      file does not pin
-     * */
-    pub fn resolveStd(mut self, args: &Config, cwd: Path, cfg: GyllirPackageConfiguration, dry: bool)-> ([[c8]], [Path])
-        throws RecursiveDependency, AssertError
-    {
-        if (!cfg.hasStd) { return ([], []); }
-
-        let filter = cfg.stdVersion();
-        let url    = cfg.stdUrl;
-
-        let dmut filterStream = copy StringStream();
-        filterStream:.write(filter);
-        let filterStr = filterStream[];
-
-        let lockName = self.stdLockName();
-        let bundled  = gyllir::args::compilerStdVersion(compiler-> cfg.compiler);
-
-        if let Ok(locked) = self.lockedEntry(lockName, Dependency(filter, url)) {
-            // Once a remote std was pinned, stay on it like any other git dependency instead of
-            // re-listing the remote's tags on every single build: 'resolveDependency' checks the
-            // locked commit out directly, without touching the network unless it is missing locally
-            if (!locked.bundled) {
-                let (includes, links) = self:.resolveDependency(args,
-                                                                cwd,
-                                                                defaults::__STD_DEP_NAME__,
-                                                                Dependency(filter, url),
-                                                                dry,
-                                                                lockName-> lockName);
-                self:.recordStdArchives(links);
-                return (self.asStdPrefixFlags(includes, cfg), links);
-            }
-
-            // the std lib bundled with the compiler was locked, which holds for as long as the
-            // compiler bundles that same version: its '--version' tells, the remote has nothing to
-            // add to it
-            if (bundled != "" && Version(bundled) == locked.version) {
-                return self:.useBundledStd(lockName, url, locked.version);
-            }
-
-            if (self._lockedMode) {
-                throw copy AssertError(self.stdDescription() ~ " is locked as the one bundled with '" ~ cfg.compiler
-                                       ~ "', version " ~ locked.version[] ~ ", but '" ~ cfg.compiler ~ "' "
-                                       ~ (if (bundled != "") { "bundles version " ~ bundled }
-                                          else { "printed no 'Midgard version' line" })
-                                       ~ ", run '" ~ self.stdUpdateCommand() ~ "' to lock it again");
-            }
-        } else if (self._lockedMode) {
-            // checked before the remote is listed: '--offline' implies '--locked', and the listing
-            // is what would need the network
-            throw copy AssertError(self.stdDescription() ~ " is not locked at a version matching " ~ filterStr
-                                   ~ " by '" ~ defaults::__GYLLIR_LOCK_FILENAME__ ~ "', run '"
-                                   ~ self.stdUpdateCommand() ~ "' to lock it");
-        }
-
-        let bundledOk = bundled != "" && filter.pass(Version(bundled));
-
-        let matches = {
-            let gM = GitManager();
-            self.matchingVersionsDescending(filter, self.toVersionList(gM.getRemoteTagList(url.path.toStr())))
-        } catch {
-            e: &GitError => {
-                throw copy AssertError("could not list the versions offered by the std lib repository '"
-                                       ~ url.path.toStr() ~ "': " ~ e.msg);
-            }
-
-            e: &FsError => {
-                throw copy AssertError("could not list the versions offered by the std lib repository '"
-                                       ~ url.path.toStr() ~ "': " ~ e.msg);
-            }
-        };
-
-        if (matches.len == 0us) {
-            if (bundledOk) { return self:.useBundledStd(lockName, url, Version(bundled)); }
-
-            if (bundled == "") {
-                throw copy AssertError("could not determine the version of the std lib bundled with '" ~ cfg.compiler
-                                       ~ "' ('" ~ cfg.compiler
-                                       ~ " --version' printed no 'Midgard version' line), and the remote std "
-                                       ~ "lib repository '" ~ url.path.toStr() ~ "' has no version matching "
-                                       ~ filterStr);
-            }
-
-            throw copy AssertError("the std lib bundled with '" ~ cfg.compiler ~ "' is version " ~ bundled
-                                   ~ ", which does not match " ~ filterStr ~ ", and the remote std lib repository '"
-                                   ~ url.path.toStr() ~ "' has no version matching it either");
-        }
-
-        if (bundledOk && Version(bundled) >= matches[0]._0) {
-            return self:.useBundledStd(lockName, url, Version(bundled));
-        }
-
-        // among the remote versions matching the filter, prefer the newest one bootstrapped with a
-        // Ymir compiler compatible(same major.minor) with the one that is actually going to build
-        // it, falling back to the newest filter match otherwise: the two are co-developed, and
-        // building against a std lib bootstrapped with a different compiler is not guaranteed safe
-        let installedYmir = gyllir::args::ymirVersionOfLine(gyllir::args::compilerVersion(compiler-> cfg.compiler));
-        let (chosen, ymirCompatible) = self.selectYmirCompatible(cwd, url, matches, installedYmir);
-
-        if (bundledOk && Version(bundled) >= chosen._0) {
-            return self:.useBundledStd(lockName, url, Version(bundled));
-        }
-
-        utils::log::info(
-            "Resolving",
-            "std lib: remote '",
-            url.path.toStr(),
-            "' offers ",
-            chosen._0,
-            ", matching ",
-            filter,
-            " better than the ",
-            (if (bundled != "") { bundled } else { "(none)" }),
-            " bundled with '",
-            cfg.compiler,
-            "'",
-            (if !ymirCompatible {
-                " (no matching version was bootstrapped with a Ymir compiler compatible with the installed one)"
-            } else { "" })
-        );
-
-        // pin the exact chosen tag: the raw filter alone could pick a different(better matching,
-        // but not the one just vetted for Ymir compatibility) version once 'resolveDependency' runs
-        // its own selection
-        let pinned = VersionFilter(copy [chosen._1], entry-> "'std.version'");
-        let (includes, links) = self:.resolveDependency(args,
-                                                        cwd,
-                                                        defaults::__STD_DEP_NAME__,
-                                                        Dependency(pinned, url),
-                                                        dry,
-                                                        lockName-> lockName);
-        self.warnOnYmirVersionMismatch(cwd, cfg);
-        self:.recordStdArchives(links);
-
-        (self.asStdPrefixFlags(includes, cfg), links)
-    }
-
-    /**
-     * Build against the std lib bundled with the compiler, and lock that choice: the next build
-     * honors it without listing the remote again
-     * @params:
-     *    - lockName: the name the std lib is locked under(see 'stdLockName')
-     *    - url: the url '[std]' declares, the one the entry is matched against on the next build
-     *    - version: the version the compiler bundles
-     * @returns: no root file to include, and no library to link: the compiler finds its bundled std
-     *    lib on its own
-     * */
-    prv fn useBundledStd(mut self, lockName: [c8], url: Url, version: Version)-> ([[c8]], [Path]) {
-        self._resolved[lockName] = LockedPackage(url, version, bundled-> true);
-        ([], [])
-    }
-
-    /**
-     * @returns: the std lib whose resolution is under way, as an error message names it
-     * */
-    prv fn stdDescription(self)-> [c8] {
-        if (self._owner == "") { return "the std lib resolved by '[std]'"; }
-        "the std lib resolved by the '[std]' of dependency '" ~ self._owner ~ "'"
-    }
-
-    /**
-     * @returns: the command resolving the std lib under way again: '--std' for the one of the
-     *    package being built, the dependency it belongs to otherwise(see 'isUpdating')
-     * */
-    prv fn stdUpdateCommand(self)-> [c8] {
-        if (self._owner == "") { return "gyllir update --std"; }
-        "gyllir update " ~ self._owner
-    }
-
-    /**
-     * Remember the archives of a resolved std lib, see 'isStdArchive'
-     * */
-    prv fn recordStdArchives(mut self, links: [Path]) {
-        for l in links {
-            self._stdArchives[l.toStr()] = ();
-        }
-    }
-
-    /**
-     * A remote std lib is resolved like any other dependency, whose root include is its own
-     * '__lib__.yr'('pub mod .std; pub mod .core; pub mod .etc;'). Passing that as an '-I' alongside
-     * '-nostdinc' was the first approach tried here, but '-nostdinc' does not just drop the
-     * compiler's default search path: it skips its implicit-prelude machinery entirely('Hashable',
-     * 'AssertError', 'etc::c::process::_yrt_exit', even the built-in check that lets a char be used
-     * as a map literal key all come from there), and that machinery cannot be redirected to a
-     * custom '-I' at all - every gyllir source file would need its own explicit
-     * 'use core::_;'/'use etc::_;', which is exactly the fragility this is meant to avoid.
-     *
-     * The compiler has a dedicated flag for this instead: '-iprefix <dir>' redirects where it looks
-     * for its own bundled std('<dir>/include/ymir/<compiler's Midgard major.minor>/'), keeping the
-     * implicit prelude intact. So instead of an '-I', a small directory of symlinks is built next to
-     * the resolved dependency, mirroring that exact layout but pointing at the resolved std's own
-     * files, and '-iprefix' is pointed at it.
-     * @params:
-     *    - includes: the root files 'resolveDependency' returned for the std lib('[]' when the
-     *      bundled std is used as-is)
-     *    - cfg: the configuration of the package resolving std, to know which compiler built it
-     * @returns: '["-iprefix", "<synthetic prefix dir>"]', or '[]' when 'includes' is empty
-     * @throws:
-     *    - AssertError: the compiler's own include directory could not be located(too old to
-     *      support '-print-prog-name', or a non-standard install layout)
-     * */
-    prv fn asStdPrefixFlags(self, includes: [Path], cfg: GyllirPackageConfiguration)-> [[c8]]
-        throws AssertError
-    {
-        let mut noFlags: [[c8]] = [];
-        if (includes.len == 0us) { return noFlags; }
-
-        let verDirs = gyllir::args::compilerCoreVersionDir(compiler-> cfg.compiler);
-        if (verDirs.len == 0us) {
-            throw copy AssertError("could not locate the include directory of '" ~ cfg.compiler ~ "' ('" ~ cfg.compiler
-                                   ~ " -print-prog-name=ymir1' did not resolve to an absolute path), "
-                                   ~ "required to build against the std lib resolved by '[std]'");
-        }
-
-        // every selected target of the std package shares the same source directory(e.g. a unit
-        // test build also resolves the std package's own test-rt target, alongside midgard itself)
-        let stdDir    = includes[0].parent();
-        let prefixDir = self.buildStdPrefix(stdDir, verDirs[0].file());
-
-        copy ["-iprefix"s8, prefixDir.toStr()]
-    }
-
-    /**
-     * Builds(or refreshes) a directory shaped like '<prefix>/include/ymir/<ver>/', the layout
-     * '-iprefix' expects, filled with symlinks pointing at 'stdDir' - so it can stand in for the
-     * compiler's own bundled std without copying anything
-     * @params:
-     *    - stdDir: the resolved std package's own source directory(declares '__lib__.yr', 'std.yr',
-     *      'core.yr', 'etc.yr' and their same-named sibling directories)
-     *    - verName: the name of the compiler's own version directory(e.g. '1.3'), so the synthetic
-     *      one is found the same way
-     * @returns: the synthetic prefix root(the directory to pass to '-iprefix', i.e. the parent of
-     *    'include/')
-     * */
-    prv fn buildStdPrefix(self, stdDir: Path, verName: [c8])-> Path
-        throws AssertError
-    {
-        let prefixRoot = stdDir.parent().push(".iprefix"s8);
-        let verDir     = prefixRoot.push("include"s8).push("ymir"s8).push(verName);
-
-        fs::removeDir(verDir, recursive-> true)?;
-        fs::createDir(verDir, recursive-> true);
-
-        for name in ["__lib__.yr"s8, "std.yr"s8, "std"s8, "core.yr"s8, "core"s8, "etc.yr"s8, "etc"s8] {
-            self.runProcess("ln"s8, copy ["-sfn"s8, stdDir.push(name).toStr(), verDir.push(name).toStr()]);
-        }
-
-        prefixRoot
-    } catch {
-        e: &FsError => {
-            throw copy AssertError("could not prepare the std lib include directory for '" ~ stdDir.toStr() ~ "': "
-                                   ~ utils::errors::singleLine(e.msg));
-        }
-    }
-
-    /**
-     * @params:
-     *    - filter: the version filter declared by '[std]'
-     *    - versions: every version(and the tag it comes from) offered by the remote
-     * @returns: the versions among 'versions' that pass 'filter', newest first
-     * */
-    prv fn matchingVersionsDescending(self, filter: VersionFilter, versions: [(Version, [c8])])-> [(Version, [c8])] {
-        let mut matched: [(Version, [c8])] = [];
-        for v in versions {
-            if (filter.pass(v._0)) {
-                matched ~= [v];
-            }
-        }
-
-        let mut res: [mut (Version, [c8])] = copy matched;
-        sorting::sort(alias res, |a, b| { a._0 > b._0 });
-
-        res
-    }
-
-    /**
-     * Rank the candidate versions of a remote std lib by Ymir-compatibility, without cloning any
-     * of them: a bare, blobless partial clone is enough to peek at each candidate's 'YMIR_VERSION'
-     * file
-     * @params:
-     *    - cwd: the root directory of the package resolving std
-     *    - url: the remote std lib repository
-     *    - matches: the candidate versions, newest first(as returned by 'matchingVersionsDescending')
-     *    - installedYmir: the Ymir version of the compiler that is actually going to build it, ""
-     *      when it could not be determined
-     * @returns:
-     *    - .0: the newest candidate bootstrapped with a compatible Ymir compiler, or 'matches[0]'
-     *      when none is(or 'installedYmir' is unknown, or the probe itself fails)
-     *    - .1: true iif that candidate is actually known to be Ymir-compatible
-     * */
-    prv fn selectYmirCompatible(self, cwd: Path, url: Url, matches: [(Version, [c8])], installedYmir: [c8])-> ((Version,
-                                                                                                                [c8]),
-                                                                                                               bool) {
-        if (installedYmir == "") { return (matches[0], false); }
-
-        let probePath = cwd.push(defaults::__DEPENCY_DIR__).push(defaults::__STD_PROBE_DIR__);
-        let found = {
-            fs::removeDir(probePath, recursive-> true)?;
-
-            let gM = GitManager(cwd-> probePath);
-            gM.clonePartial(url.path.toStr());
-
-            let mut res: (Version, [c8])? = none;
-            for m in matches {
-                let bootstrapped = {
-                    self.parseYmirBootstrapVersion(gM.showFileAtTag(m._1, defaults::__YMIR_VERSION_FILENAME__))
-                } catch {
-                    _ => ""
-                };
-
-                if (bootstrapped != "" && self.sameMajorMinor(Version(bootstrapped), Version(installedYmir))) {
-                    res = (m)?;
-                    break;
-                }
-            }
-
-            res
-        } catch {
-            _ => none
-        };
-
-        fs::removeDir(probePath, recursive-> true)?;
-
-        if let Ok(m) = found {
-            return (m, true);
-        }
-
-        (matches[0], false)
-    }
-
-    /**
-     * @returns: true iif 'a' and 'b' share the same major and minor version number
-     * */
-    prv fn sameMajorMinor(self, a: Version, b: Version)-> bool {
-        a.major == b.major && a.minor == b.minor
-    }
-
-    /**
-     * The std lib(midgard) and the compiler are co-developed: resolving a std lib version does
-     * not mean it was bootstrapped with(and therefore safe to mix with) the compiler that is
-     * actually going to build it. This only warns, it never blocks the build: whether the skew
-     * matters is for the user to judge, gyllir has no way to know
-     * @info: best effort only - a resolved std lib that carries no readable 'YMIR_VERSION' file
-     *    is silently skipped, this is a diagnostic, not a requirement
-     * */
-    prv fn warnOnYmirVersionMismatch(self, cwd: Path, cfg: GyllirPackageConfiguration) {
-        let depPath      = cwd.push(defaults::__DEPENCY_DIR__).push(defaults::__STD_DEP_NAME__);
-        let resolvedYmir = self.readYmirBootstrapVersionFile(depPath.push(defaults::__YMIR_VERSION_FILENAME__));
-        if (resolvedYmir == "") { return; }
-
-        let installedYmir = gyllir::args::ymirVersionOfLine(gyllir::args::compilerVersion(compiler-> cfg.compiler));
-        if (installedYmir == "") { return; }
-
-        if (Version(resolvedYmir) != Version(installedYmir)) {
-            utils::log::warn("Resolving",
-                             "std lib was bootstrapped with Ymir ",
-                             resolvedYmir,
-                             ", but '",
-                             cfg.compiler,
-                             "' is Ymir ",
-                             installedYmir,
-                             ": mixing std lib and compiler versions is not guaranteed ",
-                             "to be safe");
-        }
-    }
-
-    /**
-     * @params:
-     *    - filePath: the path of a 'YMIR_VERSION' file
-     * @returns: the 'YMIR_BOOTSTRAP_VERSION' it declares, "" when it is absent, unreadable, or
-     *    declares no such entry
-     * */
-    prv fn readYmirBootstrapVersionFile(self, filePath: Path)-> [c8] {
-        let dmut f  = File::open(filePath, read-> true);
-        let content = f:.readAll();
-        f:.close();
-
-        self.parseYmirBootstrapVersion(content)
-    } catch {
-        _ => ""
-    }
-
-    /**
-     * @params:
-     *    - content: the content of a 'YMIR_VERSION' file('KEY=VALUE' lines)
-     * @returns: the value of its 'YMIR_BOOTSTRAP_VERSION' entry, "" when 'content' declares no
-     *    such entry
-     * */
-    prv fn parseYmirBootstrapVersion(self, content: [c8])-> [c8] {
-        let dmut lineTzer = Tokenizer!c8();
-        lineTzer:.insert("\n", isSkip-> true);
-        for l in lineTzer.tokenizeWithoutSkips(content) {
-            let dmut kvTzer = Tokenizer!c8();
-            kvTzer:.insert("=", isSkip-> true);
-            let kv = kvTzer.tokenizeWithoutSkips(l);
-            if (kv.len == 2us && kv[0] == "YMIR_BOOTSTRAP_VERSION") {
-                return kv[1];
-            }
-        }
-
-        ""
-    }
-
-    /**
      * Resolve a dependency, and build it
      * @params:
      *    - args: the configuration of the current building
      *    - name: the name of the dependency to build, the directory of '.deps/' it is resolved in
      *    - dependency: the information about the dependency to build
-     *    - lockName: the name the dependency is locked under, 'name' when "": the lock file is flat,
-     *      and the std lib of every package is resolved under the same name(see 'stdLockName')
      * @returns:
      *    - .0: the list of path to the root files of libraries to include
      *    - .1: the list of path to the built libraries to link
@@ -2376,11 +1849,9 @@ pub class GyllirManager {
                              cwd: Path,
                              name: [c8],
                              dependency: Dependency,
-                             dry: bool,
-                             lockName: [c8] = "")-> ([Path], [Path])
+                             dry: bool)-> ([Path], [Path])
         throws RecursiveDependency
     {
-        let locking = if (lockName == "") { name } else { lockName };
         if (dependency.url in self._depPackages) {
             throw copy RecursiveDependency(name ~ ":"s8 ~ dependency.url.path.toStr());
         }
@@ -2403,7 +1874,7 @@ pub class GyllirManager {
 
                 (false, r._0, r._1)
             } else {
-                let (c, v, h) = self:.fetchDependency(cwd, home, depPath, name, dependency, locking);
+                let (c, v, h) = self:.fetchDependency(cwd, home, depPath, name, dependency);
                 self._resolvedDirs[depPath.toStr()] = (v, h, cwd.toStr());
                 (c, v, h)
             };
@@ -2419,9 +1890,9 @@ pub class GyllirManager {
             // release) - the tag/lock-derived 'version' above is the one gyllir itself vetted
             // against the declared filter, so it - not whatever the checked out file says - is
             // what every 'Compiling ... v<version>' log line and the lock file report from here on
-            let dmut conf = self:.loadToml(depPath, withOverride-> readOverride);
+            let dmut conf = self:.loadToml(depPath, withOverride-> readOverride, root-> false);
             conf:.setVersion(version);
-            self:.recordResolution(locking, dependency, version, sha, conf);
+            self:.recordResolution(name, dependency, version, sha, conf);
 
             // only the library targets of a dependency are of any use here, an executable it also
             // declares is never linked into the package that depends on it
@@ -2481,8 +1952,6 @@ pub class GyllirManager {
                 RepoCleaner(depPath, args, conf).run(alias self);
             }
 
-            let owner = self._owner;
-            self._owner = locking;
             let (ext, lbs) = {
                 let mut includes: [Path] = [];
                 let mut links: [Path]    = [];
@@ -2502,8 +1971,6 @@ pub class GyllirManager {
                 }
 
                 (self.uniquePaths(includes), self.uniquePaths(links))
-            } exit {
-                self._owner = owner;
             };
 
             self._depPackages:.remove(dependency.url);
@@ -2580,19 +2047,18 @@ pub class GyllirManager {
      *    - depPath: the checkout
      *    - name: the name of the dependency
      *    - dependency: its declaration
-     *    - locking: the name it is locked under
      * @returns:
      *    - .0: true iif the checkout was cloned by this call
      *    - .1: the version it was checked out at
      *    - .2: the commit it was checked out at, "" for a 'local:' dependency
      * */
-    prv fn fetchDependency(mut self, cwd: Path, home: Path, depPath: Path, name: [c8], dependency: Dependency, locking: [c8])
+    prv fn fetchDependency(mut self, cwd: Path, home: Path, depPath: Path, name: [c8], dependency: Dependency)
         -> (bool, Version, [c8])
         throws GitError, FsError, AssertError
     {
         utils::log::info("Resolving", "dependency ", name, " to ", depPath.toStr());
         let gM     = GitManager(cwd-> depPath);
-        let locked = self.lockedEntry(locking, dependency);
+        let locked = self.lockedEntry(name, dependency);
 
         let hasCloned = if (dependency.url.type == UrlType::LOCAL) {
             // a relative path is the one the link would hold in the '.deps/' of the package itself
@@ -2820,7 +2286,7 @@ pub class GyllirManager {
         if (dependency.url.type == UrlType::LOCAL) {
             {
                 self._depPackages[dependency.url] = ();
-                let conf = self:.loadToml(depPath);
+                let conf = self:.loadToml(depPath, root-> false);
                 RepoCleaner(depPath, args, conf).run(alias self);
                 self._depPackages:.remove(dependency.url);
             } catch {
@@ -2949,19 +2415,6 @@ prv fn withOutputDirOverride(cfg: GyllirPackageConfiguration, dir: [c8])-> Gylli
     let mut res = cfg;
     res:.setOutputDirOverride(dir);
     res
-}
-
-/**
- * @params:
- *    - owner: the name the package whose dependencies are being resolved is locked under, "" for
- *      the package the command runs on
- *    - name: the name of one of its path targets
- * @returns: the name the dependencies of the sub-package of that path target are owned by: its
- *    name, qualified by the one of its owner
- * */
-prv fn ownerOf(owner: [c8], name: [c8])-> [c8] {
-    if (owner == "") { return name; }
-    owner ~ "." ~ name
 }
 
 /**

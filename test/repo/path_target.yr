@@ -174,26 +174,6 @@ __test path_target_cycle_rejected {
            "unexpected error: " ~ msg);
 }
 
-__test path_target_sharing_dependency_name_rejected {
-    // The std lib of a sub-package is locked under the name of its path target, a dependency of the
-    // package cannot have that name too
-    let lib = mkLibraryProject();
-    let cfg = mkTargetsConfig("tree", json #{"mylib" : {"path" : "engine"}}, depName-> "mylib", depPath-> lib);
-    let mgr = copy GyllirManager(copy ["gyllir", "build"]);
-
-    let mut msg = "";
-    {
-        mgr.orderedTargets(cfg, cfg.targets());
-    } catch {
-        a: &AssertError => { msg = a.msg; }
-        _ => { msg = "an unexpected error"; }
-    }
-
-    assert(msg == "target 'mylib' is the sub-package in 'engine', and 'mylib' is a dependency of the package as well, "
-           ~ "a path target and a dependency cannot share a name",
-           "unexpected error: " ~ msg);
-}
-
 __test sub_package_shares_dependencies_and_lock {
     // The dependencies of a sub-package are resolved into the '.deps/' of the package, and locked in
     // its lock file

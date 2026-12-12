@@ -12,7 +12,7 @@ fn fakeInstaller(releases: Path, system: Path)-> CompilerInstaller {
     CompilerInstaller(cache-> GyllirCache(root-> releases.parent().push("cache")),
                       system-> system,
                       releases-> "file://" ~ releases.toStr(),
-                      brokkrReleases-> "file://" ~ releases.toStr())
+                      brokkrReleases-> copy ["file://" ~ releases.toStr()])
 }
 
 __test package_names_of_depends_field {
@@ -197,9 +197,26 @@ __test install_unknown_brokkr_release_names_what_was_tried {
         a: &AssertError => { msg = a.msg; }
     }
 
-    assert(msg == "brokkr 9.9.9 could not be found, there is no .deb of it at file://" ~ releases.toStr()
-                  ~ "/9.9.9/brokkr_9.9.9_amd64.deb",
+    assert(msg == "brokkr 9.9.9 could not be found, there is no .deb of it at any of [file://" ~ releases.toStr()
+                  ~ "/9.9.9/brokkr_9.9.9_amd64.deb]",
            "unexpected error: " ~ msg);
+}
+
+__test install_brokkr_from_the_first_release_url_holding_it {
+    // a release missing from the first url(bootstrap, from 1.19.0) is downloaded from the next one
+    let releases = mkFakeBrokkrRelease("1.18.0");
+    let empty    = releases.parent().push("empty");
+    fs::createDir(empty, recursive-> true);
+
+    let installer = CompilerInstaller(cache-> GyllirCache(root-> releases.parent().push("cache")),
+                                      system-> releases.parent().push("system"),
+                                      brokkrReleases-> copy ["file://" ~ empty.toStr(), "file://" ~ releases.toStr()]);
+    installer.install("brokkr", "1.18.0");
+
+    if let Ok(item) = installer.cache.load().find("compiler/brokkr/1.18.0") {
+        assert(item.source == "file://" ~ releases.toStr() ~ "/1.18.0/brokkr_1.18.0_amd64.deb",
+               "unexpected source: " ~ item.source);
+    } else assert(false, "the release should be recorded in the index");
 }
 
 __test install_brokkr_offline_refuses_to_download {

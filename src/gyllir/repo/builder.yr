@@ -46,28 +46,16 @@ pub record RepoBuilder {
     // The number of threads to spawn in the task pool
     let _nbThreads: u32;
 
-    // Extra compiler flags gyllir itself needs for this build(e.g. '-nostdinc -nomidgardlib' when
-    // the std lib was resolved from the remote rather than the one bundled with the compiler),
-    // put ahead of the target's own 'flags' so a target can still override them if it has to
-    let _extraFlags: [[c8]];
-
-    // What the build cache has to have been built with to be reused: the compiler and the std lib
-    // the target is compiled against(see 'invalidateStaleCache'), "" when unknown, and the cache is
-    // then reused as it is
+    // What the build cache has to have been built with to be reused: the compiler the target is
+    // compiled with(see 'invalidateStaleCache'), "" when unknown, and the cache is then reused as it is
     let _toolchain: [c8];
-
-    // True iif the target is built against the std lib bundled with the compiler, which the
-    // compiler links on its own, false when it is the one resolved by '[std]', linked as an archive
-    let _bundledStd: bool;
 
     /**
      * @params:
      *    - cfg: the configuration of the repo
      *    - target: the target of the package to build, the single target synthesized from the top
      *      level fields of 'cfg' when it declares no '[targets.<name>]' table
-     *    - extraFlags: extra compiler flags gyllir itself needs for this build
      *    - toolchain: what the build cache has to have been built with to be reused
-     *    - bundledStd: false when the std lib is the one resolved by '[std]'
      * */
     pub self (path: Path,
               args: &Config,
@@ -76,9 +64,7 @@ pub record RepoBuilder {
               forUnitTest: bool,
               forDoc: bool = false,
               dry: bool = false,
-              extraFlags: [[c8]] = [],
-              toolchain: [c8] = "",
-              bundledStd: bool = true)
+              toolchain: [c8] = "")
         with _cwd = path
         , _args = args
         , _cfg = cfg
@@ -86,9 +72,7 @@ pub record RepoBuilder {
         , _forUnitTest = forUnitTest
         , _forDoc = forDoc
         , _dry = dry
-        , _extraFlags = extraFlags
         , _toolchain = toolchain
-        , _bundledStd = bundledStd
         , _verbose = (if let Ok(Bool(value-> true)) = args["verbose"]? {
             true
         } else { false })
@@ -560,7 +544,6 @@ pub record RepoBuilder {
             options ~= ["-g"];
         }
 
-        options ~= self._extraFlags;
         options ~= self.versionOptions();
 
         // last, so that a target can override the options gyllir picked for it(-g, -O3, ...)
@@ -592,8 +575,6 @@ pub record RepoBuilder {
             options ~= ["-g"];
         }
 
-        options ~= self._extraFlags;
-
         // last, so that a target can override the options gyllir picked for it(-g, -O3, ...)
         options ~ self._target.flags
     }
@@ -615,7 +596,6 @@ pub record RepoBuilder {
             options ~= ["-I", p.toStr()];
         }
 
-        options ~= self._extraFlags;
         options ~= self.versionOptions();
 
         options ~ self._target.flags
@@ -716,12 +696,10 @@ pub record RepoBuilder {
             options ~= ["-g"];
         }
 
-        options ~= self._extraFlags;
-
         // last, so that a target can override the options gyllir picked for it(-g, -O3, ...)
         options ~= self._target.flags;
 
-        if (exports && self._bundledStd) {
+        if (exports) {
             options ~= self.wholeStdOptions(debug-> !release || self.hasOption("-g"));
         }
 
@@ -734,7 +712,7 @@ pub record RepoBuilder {
      * @returns: true iif gyllir or the target passes 'option' to the compiler
      * */
     prv fn hasOption(self, option: [c8])-> bool {
-        for o in self._extraFlags ~ self._target.flags if o == option {
+        for o in self._target.flags if o == option {
             return true;
         }
 
@@ -998,9 +976,9 @@ pub record RepoBuilder {
     }
 
     /**
-     * Drop a build cache built with another compiler or std lib than the ones the target is about
-     * to be built with. What is reused is decided from the sources alone, but a YIL written by
-     * another compiler cannot be read back, and a module compiled against another std lib may no
+     * Drop a build cache built with another compiler than the one the target is about to be built
+     * with. What is reused is decided from the sources alone, but a YIL written by another compiler
+     * cannot be read back, and a module compiled against the std lib another compiler ships may no
      * longer compile against this one: neither shows in the dates of the sources.
      * A cache recording nothing(written by an older gyllir) is dropped as well, nothing tells what
      * built it. So is one compiled with other version identifiers: a module whose sources did not
@@ -1034,7 +1012,7 @@ pub record RepoBuilder {
                              (if (previous == "") {
                                  ", nothing records what it was built with"
                              } else {
-                                 ", it was built with another compiler, std lib, version identifiers or flags"
+                                 ", it was built with another compiler, version identifiers or flags"
                              }));
             fs::removeDir(cacheDir, recursive-> true);
         }
@@ -1195,7 +1173,7 @@ pub record RepoBuilder {
      *    - provided: the ones among them it leaves to its host
      * @returns:
      *    - .0: the result file
-     *    - .1: the libraries linked into it, 'links' without the ones of its host and the std lib
+     *    - .1: the libraries linked into it, 'links' without the ones of its host
      * */
     prv fn finalizeShared(self,
                           dmut context: &GyllirManager,
@@ -1209,7 +1187,7 @@ pub record RepoBuilder {
         let resultFile = self.artifactFile(library);
 
         let mut linked: [Path] = [];
-        for l in links if !self.isLinkedIn(l, provided) && !context.isStdArchive(l) {
+        for l in links if !self.isLinkedIn(l, provided) {
             linked ~= [l];
         }
 

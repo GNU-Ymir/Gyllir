@@ -123,9 +123,8 @@ tools/install.sh --destdir /pkg   # stage the layout under a directory instead, 
   documented as that declaration, by the page of the module re-exporting it, so what a public
   module re-exports from a private one is documented all the same. `gyllir doc serve` takes
   `--coverage`/`--coverage-file`/`--private` too.
-- `gyllir update [--std] [dependency...]` — resolve the dependencies again and rewrite
-  `gyllir.lock`, without compiling anything; naming none updates every one of them. `--std`
-  updates the std lib resolved by `[std]`, which is never named positionally.
+- `gyllir update [dependency...]` — resolve the dependencies again and rewrite
+  `gyllir.lock`, without compiling anything; naming none updates every one of them.
 - `gyllir bump [--major|--minor|--patch|--set <version>] [--dry] [--commit] [--tag] [-m message]`
   — bump the package version in `gyllir.toml` (a patch bump by default) and nothing else; `--dry`
   only prints the new version, `--commit` commits `gyllir.toml` alone, `--tag` tags the new
@@ -169,7 +168,11 @@ name = "gyc"              # "brokkr" (the default) or "gyc"
 version = "1.17.0"
 ```
 
-gyllir downloads it from the brokkr (or gymir) releases into
+A `version` older than 1.18.0, the first release of brokkr, pins a release of gyc when it names
+none, gyc being the default when it was written.
+
+gyllir downloads it from the bootstrap releases (the brokkr ones up to 1.18.0, the gymir ones for
+gyc) into
 `~/.local/gyllir/compiler/<name>/<version>/` (shared by every package pinning it), links it as
 `.deps/compiler`, and builds the package and all its dependencies with it. It needs `curl` and
 `dpkg-deb`, plus the packages the release depends on (LLVM for brokkr, the system `gcc`/`g++` of
@@ -182,6 +185,11 @@ installed (it is exclusive with `version` and `name`):
 [compiler]
 bin = "gyc"
 ```
+
+The std lib is the one the compiler ships (`include/ymir/<major.minor>`, the
+`libgymidgard-*_<major.minor>.a` archives): `[std]` is refused. The manifest of a dependency or of
+a sub-package that still declares it, or a top level `compiler = "..."`, is read with a warning,
+the entry ignored.
 
 Dependencies are resolved into `.deps/<name>` (git-cloned or symlinked for `local:` urls),
 version-filtered per the declared `VersionFilter` (`>`, `>=`, `<`, `<=`, `=`, `!=`), and built
@@ -202,7 +210,7 @@ url = { local = "/home/jane/src/somelib" }
 Tables merge key by key, any other value replaces the one of `gyllir.toml`, and an url
 (`registry`, every `url`) and the `[compiler]` table are replaced as a whole. `bump` writes the new version to
 `gyllir.toml` alone, and `gyllir.lock` is left as it is while the override redeclares
-`[dependencies]` or `[std]`. The override of a `local:` dependency applies when it is built, the
+`[dependencies]`. The override of a `local:` dependency applies when it is built, the
 one of a git dependency does not.
 
 ### Lock file (`gyllir.lock`)
@@ -225,10 +233,9 @@ sha = "9f1c0d0a1b0e5f6d7c8b9a0f1e2d3c4b5a697887"
 
 A build honors it and never bumps a pinned version, even when a newer tag exists upstream — it
 re-resolves only what the lock file does not pin (a new dependency, a url that changed, a filter
-narrowed past the pinned version), and contacts no remote for what it does. The std lib `[std]`
-resolves is locked as `std` (`<dependency>/std` for a dependency's), with `bundled = true` and no
-`sha` when it is the one bundled with the compiler, honored while the compiler bundles that same
-version. `gyllir update [<name>]` is the deliberate bump, `--locked`
+narrowed past the pinned version), and contacts no remote for what it does. The `std` and `<dependency>/std`
+entries an older gyllir locked the std lib of `[std]` under are dropped when it is read, which
+`--locked` does not count as out of date. `gyllir update [<name>]` is the deliberate bump, `--locked`
 turns an out-of-date lock file into an error (the CI mode), and `--offline` additionally forbids
 cloning, fetching and pulling.
 

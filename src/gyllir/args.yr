@@ -145,8 +145,8 @@ pub fn compilerPath(compiler: [c8])-> [c8] {
  * Ask the compiler for the version of the std lib(midgard) it was bundled with
  * @params:
  *    - compiler: the name of the compiler binary
- * @returns: the version printed on the compiler's 'Midgard version <version> <date>' line of its
- *    '--version' output (e.g. "1.3.0"), or "" if it cannot be run, or prints no such line
+ * @returns: the version of the std lib on a line of its '--version' output (see 'stdVersionOfLine',
+ *    e.g. "1.3.0"), or "" if it cannot be run, or prints no such line
  * */
 pub fn compilerStdVersion(compiler: [c8] = __DEFAULT_COMPILER__)-> [c8] {
     let dmut proc = copy SubProcess(compiler, copy ["--version"s8]);
@@ -158,7 +158,7 @@ pub fn compilerStdVersion(compiler: [c8] = __DEFAULT_COMPILER__)-> [c8] {
     let mut line: [c8] = [];
     while let Ok(c) = pipe:.readBlocking!c8()? {
         if (c == '\n') {
-            let v = midgardVersionOfLine(line);
+            let v = stdVersionOfLine(line);
             if (v != "") return v;
             line = [];
         } else {
@@ -166,112 +166,47 @@ pub fn compilerStdVersion(compiler: [c8] = __DEFAULT_COMPILER__)-> [c8] {
         }
     }
 
-    midgardVersionOfLine(line)
+    stdVersionOfLine(line)
 } catch {
     _ => ""
 }
 
 /**
- * Locates the compiler's own bundled std include directory('<prefix>/include/ymir/<ver>/'), the
- * one '-iprefix' redirects when a '[std]' resolves a version other than the one bundled with the
- * compiler: rather than turning the compiler's implicit prelude import off entirely('-nostdinc'
- * has no way to redirect it to a custom '-I' - every source file would need its own explicit
- * 'use core::_;'/'use etc::_;' just to get back what it already has for free by default), a
- * synthetic directory shaped exactly like this one, but pointing at the resolved std lib, is
- * built and passed as '-iprefix' instead - keeping 'Hashable', 'AssertError',
- * 'etc::c::process::_yrt_exit', etc. available exactly as they are without '[std]' at all.
  * @params:
- *    - compiler: the name of the compiler binary
- * @returns: '[<the compiler's own include/ymir/<ver> directory>]', or '[]' if it could not be
- *    found(a compiler too old to support '-print-prog-name', or a non-standard install layout)
- * @info: the directory next to the 'ymir1' the compiler names, the layout of gyc
+ *    - line: a single line of a compiler's '--version' output
+ * @returns: the version of the std lib on 'line': the one of midgard on gyc's "Midgard version
+ *    <version> ...", the one of brokkr on a line of brokkr(see 'brokkrVersionOfLine'), midgard
+ *    being released with it, "" otherwise
  * */
-fn progNameCoreVersionDir(compiler: [c8])-> [Path] {
-    let mut empty: [Path] = [];
+pub fn stdVersionOfLine(line: [c8])-> [c8] {
+    let midgard = midgardVersionOfLine(line);
+    if (midgard != "") return midgard;
 
-    let progPath = Path(progName(compiler, "ymir1"));
-    if (!progPath.isAbsolute())
-        return empty; // 'gcc -print-prog-name' echoes the bare name back when it can't locate the program
-
-    let includeRoot = progPath.parent().push("include"s8).push("ymir"s8);
-    if (!isDir(includeRoot)) return empty;
-
-    for entry in readDir(includeRoot) {
-        match entry {
-            FsEntry(path-> p, kind-> FsEntryKind::DIR) => {
-                if (isFile(p.push("core.yr"s8)) && isFile(p.push("etc.yr"s8)) && isFile(p.push("std.yr"s8))) {
-                    return copy [p];
-                }
-            }
-            _ => {}
-        }
-    }
-
-    empty
-} catch {
-    _ => []
+    brokkrVersionOfLine(line)
 }
 
 /**
- * @returns: the 'major.minor' of the version `version`("4.4.3" gives "4.4"), `version` when it has no minor
- * */
-pub fn majorMinor(version: [c8])-> [c8] {
-    let mut dots = 0us;
-    for i, c in version {
-        if (c == '.') {
-            dots += 1us;
-            if (dots == 2us) { return version[0us .. i]; }
-        }
-    }
-
-    version
-}
-
-/**
- * Locates the std include directory of a compiler that does not drive a 'ymir1' (a compiler other
- * than gyc, which does not answer '-print-prog-name=ymir1'): the one of the midgard its '--version'
- * names, in '<prefix>/include/ymir/<major.minor>/'
  * @params:
- *    - compiler: the name of the compiler binary
- *    - prefix: the prefix of the 'include/ymir' directory
- * @returns: '[<the include/ymir/<ver> directory>]', or '[]' if the compiler names no midgard, or its directory is missing
+ *    - line: a single line of a compiler's '--version' output
+ * @returns: the version of brokkr on 'line' if it reads "brokkr <version> (<commit> <date>)", or
+ *    "Ymir version <major.minor> brokkr-<version>", the line of its earlier releases, "" otherwise
  * */
-pub fn installedCoreVersionDir(compiler: [c8], prefix: [c8] = "/usr")-> [Path] {
-    let mut empty: [Path] = [];
-    let version = compilerStdVersion(compiler-> compiler);
-    if (version == "") return empty;
+pub fn brokkrVersionOfLine(line: [c8])-> [c8] {
+    let dmut tzer = Tokenizer!c8();
+    tzer:.insert(" ", isSkip-> true);
+    let parts = tzer.tokenizeWithoutSkips(line);
 
-    let dir = Path(prefix).push("include"s8).push("ymir"s8).push(majorMinor(version));
-    if (isFile(dir.push("core.yr"s8)) && isFile(dir.push("etc.yr"s8)) && isFile(dir.push("std.yr"s8))) {
-        return copy [dir];
+    if (parts.len >= 2us && parts[0] == "brokkr") {
+        return parts[1];
     }
 
-    empty
-}
-
-/**
- * Locates the compiler's own bundled std include directory('<prefix>/include/ymir/<ver>/'), the
- * one '-iprefix' redirects when a '[std]' resolves a version other than the one bundled with the
- * compiler (see 'progNameCoreVersionDir' for why)
- * @params:
- *    - compiler: the name of the compiler binary
- * @returns: '[<the compiler's own include/ymir/<ver> directory>]', next to its 'ymir1' when it names
- *    one, for the midgard of its '--version' otherwise: in the prefix of a compiler named by its
- *    path('<prefix>/bin/<compiler>', a release of the gyllir cache), else in '/usr/include/ymir',
- *    '[]' if none is found
- * */
-pub fn compilerCoreVersionDir(compiler: [c8] = __DEFAULT_COMPILER__)-> [Path] {
-    let found = progNameCoreVersionDir(compiler);
-    if (found.len != 0us) return found;
-
-    let mut slash = false;
-    for c in compiler if c == '/' { slash = true; }
-    if (slash) {
-        let own = installedCoreVersionDir(compiler, prefix-> Path(compiler).parent().parent().toStr());
-        if (own.len != 0us) return own;
+    let prefix = "brokkr-";
+    if (parts.len >= 4us && parts[0] == "Ymir" && parts[1] == "version"
+        && parts[3].len > prefix.len && parts[3][0us .. prefix.len] == prefix) {
+        return parts[3][prefix.len .. $];
     }
 
-    installedCoreVersionDir(compiler)
+    ""
 }
 
 /**
@@ -281,15 +216,6 @@ pub fn compilerCoreVersionDir(compiler: [c8] = __DEFAULT_COMPILER__)-> [Path] {
  * */
 pub fn midgardVersionOfLine(line: [c8])-> [c8] {
     versionOfLine(line, "Midgard", "version")
-}
-
-/**
- * @params:
- *    - line: a single line of a compiler's '--version' output
- * @returns: the version on 'line' if it reads "Ymir version <version> ...", "" otherwise
- * */
-pub fn ymirVersionOfLine(line: [c8])-> [c8] {
-    versionOfLine(line, "Ymir", "version")
 }
 
 /**
@@ -899,15 +825,14 @@ pub class GyllirArgumentParser {
     prv fn parseUpdate(self, args: [[c8]])-> (&Config)? {
         let parser = (copy ArgumentParser)
             :.help("help", short-> "h", comments-> "print this help and exit")
-            :.flag("verbose", short-> "v", comments-> "verbose mode")
-            :.flag("std", comments-> "update the std lib resolved by '[std]', ambiguous with no other name");
+            :.flag("verbose", short-> "v", comments-> "verbose mode");
 
         let (rest, packages) = self.extractPackages(args);
         return ({
             self.withPackages(parser.parse(rest), packages)
         } catch {
             err: &std::config::args::HelpRequestError => {
-                std::io::eprintln(parser.explain(err, usage-> "gyllir update [--std] [dependency...]"));
+                std::io::eprintln(parser.explain(err, usage-> "gyllir update [dependency...]"));
                 etc::c::process::_yrt_exit(-1);
                 panic;
             }
