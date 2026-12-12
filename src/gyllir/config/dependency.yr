@@ -156,9 +156,8 @@ pub class DependencyList {
     /**
      * Insert the dependencies from a configuration dictionnary
      * @throws:
-     *    - AssertError: one of the entries is named "std", which is reserved for the std lib
-     *      resolved by '[std]'('gyllir::repo::defaults::__STD_DEP_NAME__') - a dependency sharing
-     *      that name would collide with it in the lock file and in '.deps/' - or "compiler", the
+     *    - AssertError: one of the entries is named "std", which is reserved for the std lib, whose
+     *      entries an older lock file holds are dropped(see 'LockFile') - or "compiler", the
      *      link to the compiler installed for '[compiler]'('gyllir::repo::defaults::__COMPILER_DEP_NAME__')
      * */
     prv fn insert(mut self, cfg: &Dict)
@@ -166,8 +165,8 @@ pub class DependencyList {
     {
         for k, v in cfg[] {
             if (k == "std") {
-                throw copy AssertError("'[dependencies.std]', 'std' is reserved for the std lib resolved by '[std]', "
-                                       ~ "name this dependency differently");
+                throw copy AssertError("'[dependencies.std]', 'std' is reserved for the std lib, name this dependency "
+                                       ~ "differently");
             }
 
             if (k == "compiler") {
