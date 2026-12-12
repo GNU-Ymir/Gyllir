@@ -28,6 +28,13 @@ pub def __DEFAULT_COMPILER__ = "brokkr";
 pub def __COMPILER_NAMES__ = ["brokkr", "gyc"];
 
 /**
+ * The first release of brokkr: a '[compiler]' table pinning an older one without a 'name' was
+ * written when the default was gyc, and pins a release of gyc
+ * */
+pub def __FIRST_BROKKR_RELEASE__ = "1.18.0";
+pub def __PREVIOUS_DEFAULT_COMPILER__ = "gyc";
+
+/**
  * The fields of a target a templated value can read, through '{{target.<field>}}' for the target
  * being built and '{{targets.<name>.<field>}}' for any target of the package
  * */
@@ -886,7 +893,8 @@ pub record GyllirPackageConfiguration {
 
     /**
      * Parse the optional '[compiler]' table: the release the package is built with('version', of
-     * the compiler 'name' names, brokkr by default), or the binary it is built with('bin')
+     * the compiler 'name' names, brokkr by default, gyc for a release older than the first one of
+     * brokkr), or the binary it is built with('bin')
      * @params:
      *    - d: the content of the '[compiler]' table
      * @throws:
@@ -941,6 +949,8 @@ pub record GyllirPackageConfiguration {
                 stream:.write(", not '", self._compilerName, "'");
                 throw copy AssertError(stream[]);
             }
+        } else if (self._compilerVersion.isNumbered() && self._compilerVersion < Version(__FIRST_BROKKR_RELEASE__)) {
+            self._compilerName = __PREVIOUS_DEFAULT_COMPILER__;
         }
 
         // it names a directory of the cache, and a release to download
