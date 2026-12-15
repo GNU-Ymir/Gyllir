@@ -191,7 +191,12 @@ pub record RepoBuilder {
 
             // Create the compile options according to the current configuration
             let options = self.createCompileOptions(srcPath, cacheDir, includes);
-            let success = self.compileFilesToYIL(alias context, options, sources, changed, yilDir);
+            let success = self.compileFilesToYIL(alias context,
+                                                 options,
+                                                 self._cwd.push(self._target.sourceDir),
+                                                 sources,
+                                                 changed,
+                                                 yilDir);
 
             if (!success) {
                 self.reportCompilerFailure("failed to compile target");
@@ -255,7 +260,12 @@ pub record RepoBuilder {
 
             // Create the compile options according to the current configuration
             let options = self.createCompileOptions(srcTest, cacheDir, includes ~ [srcPath]);
-            let success = self.compileFilesToYIL(alias context, options, unitSources, unitChanged, yilDir);
+            let success = self.compileFilesToYIL(alias context,
+                                                 options,
+                                                 self._cwd.push(self._target.testDir),
+                                                 unitSources,
+                                                 unitChanged,
+                                                 yilDir);
 
             if (!success) {
                 self.reportCompilerFailure("failed to compile the unittests of target");
@@ -302,13 +312,17 @@ pub record RepoBuilder {
 
     /**
      * Launch the compile commands to generate the YIL bytecode files
+     * @params:
+     *    - sourceDir: the directory 'sources' and 'changed' are relative to
      * */
     prv fn compileFilesToYIL(self,
                              dmut context: &GyllirManager,
                              options: [[c8]],
+                             sourceDir: Path,
                              sources: [Path],
                              changed: [Path],
                              yilDir: Path)-> bool {
+        let start            = self.buildStartDate(yilDir.parent());
         let parallel_changed = self.cutModuleList(changed, self._nbThreads);
 
         // one thread per block of modules: 'cutModuleList' already cut them in '_nbThreads' blocks,
@@ -332,7 +346,56 @@ pub record RepoBuilder {
             }
         }
 
+        self.dropModulesChangedSince(yilDir.parent(), sourceDir, changed, start);
         success
+    }
+
+    /**
+     * @returns: the date a compilation starting now starts at, read from the file system clock the
+     *    sources are dated by, 'NO_DATE' when it cannot be read
+     * @params:
+     *    - cacheDir: the build cache the date is read in
+     * */
+    pub fn buildStartDate(self, cacheDir: Path)-> u64 {
+        let marker = cacheDir.push(defaults::__BUILD_START_FILENAME__);
+        {
+            let dmut f = File::create(marker, write-> true);
+            f:.close();
+        } catch {
+            _ => { return NO_DATE; }
+        }
+
+        let date = fileDateOf(marker);
+        fs::removeFile(marker)?;
+        date
+    }
+
+    /**
+     * Remove the dependency file of each module among 'modules' whose source, or a source it
+     * depends on, was modified after 'start'. The compilation may have read it before the change,
+     * and the dependency file, written once it was over, would hide it from the next build
+     * @params:
+     *    - cacheDir: the build cache holding the dependency files
+     *    - sourceDir: the directory 'modules' are relative to
+     *    - start: the date the compilation of 'modules' started, see 'buildStartDate'
+     * */
+    pub fn dropModulesChangedSince(self, cacheDir: Path, sourceDir: Path, modules: [Path], start: u64) {
+        let dmut dates: [Path => u64] = copy [];
+        for m in modules {
+            let depFile = self.depFileOf(cacheDir, m);
+            if !fs::isFile(depFile) { continue; }
+
+            let mut changed = self.modificationDate(sourceDir.push(m), alias dates) >= start;
+            for p in self.readDepFile(depFile) {
+                if changed { break; }
+                changed = self.modificationDate(p, alias dates) >= start;
+            }
+
+            if changed {
+                utils::log::info("Outdated", "module ", m.toStr(), " changed during the build, it is recompiled by the next one");
+                fs::removeFile(depFile)?;
+            }
+        }
     }
 
     /**
