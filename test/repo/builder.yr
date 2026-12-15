@@ -386,6 +386,33 @@ __test lookup_dependencies_recompiles_a_module_depending_on_a_deleted_source {
            "a module depending on a deleted source should be recompiled");
 }
 
+__test drop_modules_changed_since_drops_a_module_edited_during_its_compilation {
+    // A module whose source, or a source it depends on, was modified while it was being compiled
+    // loses its dependency file, so that the next build recompiles it; the others keep theirs
+    let (dir, cacheDir) = mkCacheDir(copy ["main", "x", "y"]);
+    let src             = dir.push(defaults::__SRC_DIR__);
+    let builder         = mkBuilder(dir);
+    for m in ["main.yr", "x.yr", "y.yr"] {
+        writeSource(src.push(m), "");
+    }
+
+    tick();
+    let start = builder.buildStartDate(cacheDir);
+    tick();
+    writeSource(src.push("x.yr"), "pub fn changed() {}\n");
+    tick();
+    writeModuleCache(cacheDir, "main", copy [src.push("main.yr").toStr(), src.push("x.yr").toStr()]);
+    writeModuleCache(cacheDir, "x", copy [src.push("x.yr").toStr()]);
+    writeModuleCache(cacheDir, "y", copy [src.push("y.yr").toStr()]);
+
+    builder.dropModulesChangedSince(cacheDir, src, copy [Path("main.yr"), Path("x.yr"), Path("y.yr")], start);
+
+    assert(!hasDeps(cacheDir, "x"), "a module edited during its compilation should lose its dependency file");
+    assert(!hasDeps(cacheDir, "main"), "a module depending on a source edited during its compilation should lose its dependency file");
+    assert(hasDeps(cacheDir, "y"), "a module left alone during its compilation should keep its dependency file");
+    assert(!fs::isFile(cacheDir.push(defaults::__BUILD_START_FILENAME__)), "the start marker should not be left behind");
+}
+
 /*!
  * ====================================================================================================
  * ====================================================================================================
