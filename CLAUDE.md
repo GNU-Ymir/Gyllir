@@ -193,8 +193,13 @@ calls `run()`; every sub-command is dispatched and implemented from there.
   - `init.yr` — `RepoInitializer`: interactively prompts for project metadata and writes
     `gyllir.toml`, `src/`, `test/`, `.gitignore`, then `git init`+commit.
   - `builder.yr` — `RepoBuilder`: the largest file in the repo: resolves dependencies, invokes
-    `gyc`, and manages the `.target/{debug,release,unit_debug,unit_coverage,unit_release}` build cache
-    (including the YIL-based incremental-recompilation tracking mentioned in recent commits). Each
+    `brokkr`, and manages the `.target/{debug,release,unit_debug,unit_coverage,unit_release}` build cache.
+    A module is recompiled when a source its `.deps` lists (written by `brokkr -fdump-deps`, every
+    module it depends on, of its target or of another: a linked target, the `-I` of a flag, a relative
+    one resolved against the package directory) is at least as new as that `.deps`, dated to the
+    microsecond (`readCacheDependencies`, `fileDateOf`); one whose sources change while it compiles
+    loses its `.deps` (`dropModulesChangedSince`, against the date `buildStartDate` reads off the file
+    system), so that a failed build or an edit made during one is never hidden from the next. Each
     cache directory holds a `toolchain.stamp` (the compiler's `--version` line, its `ymir1` path
     and mtime — of the compiler binary itself, links followed, when it drives no `ymir1`: brokkr
     printed the same version for every build before it named its commit, `args.yr`'s `compilerFingerprint`, computed by `manager.yr`'s `toolchainOf`,
