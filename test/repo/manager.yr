@@ -849,6 +849,44 @@ __test build_targets_produces_artifact_per_target {
            "every target should cache under its own name");
 }
 
+__test build_targets_recompiles_a_module_when_a_linked_target_changes {
+    // A module of a target is recompiled when a source of a target it links changes, the two
+    // targets having source directories of their own
+    let dir = fs::tempDirectory(prefix-> "gyllir_it_linked_");
+    writeSource(dir.push("lib").push("mylib").addExtension(defaults::__YMIR_EXTENSION__),
+                "pub fn root()-> i32 {\n    42\n}\n");
+    writeSource(dir.push("app").push("cli").addExtension(defaults::__YMIR_EXTENSION__),
+                "use std::io;\nuse mylib;\n\nfn main() {\n    println(mylib::root());\n}\n");
+
+    let cfg = GyllirPackageConfiguration(json #{
+        "name" : "linked",
+        "license" : "MIT",
+        "description" : "an integration test project",
+        "version" : "1.0.0",
+        "registry" : {"local" : "some/registry"},
+        "targets" : {
+            "mylib" : {"type" : "library", "source-dir" : "lib"},
+            "cli" : {"type" : "executable", "source-dir" : "app", "targets" : ["mylib"]}
+        }
+    });
+
+    let dmut mgr = copy GyllirManager(copy ["gyllir", "build"]);
+    let selected = mgr.selectTargets(cfg, copy Dict());
+    mgr:.buildTargets(dir, mkBuildArgs(), cfg, selected);
+
+    let yil = defaults::targetCacheDir(dir, "cli", defaults::__CACHE_DEBUG_DIR__)
+        .push(defaults::__YIL_DIR__)
+        .push("cli")
+        .addExtension(defaults::__YIL_EXTENSION__);
+    let fstDate = builder::fileDateOf(yil);
+
+    writeSource(dir.push("lib").push("mylib").addExtension(defaults::__YMIR_EXTENSION__),
+                "pub fn root()-> i32 {\n    43\n}\n");
+    mgr:.buildTargets(dir, mkBuildArgs(), cfg, selected);
+
+    assert(builder::fileDateOf(yil) != fstDate, "the module using the linked target should be recompiled");
+}
+
 __test build_targets_single_target_builds_links_only {
     // Building a single target builds the targets it links, and nothing else
     let dir      = mkMultiTargetProject();
