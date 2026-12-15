@@ -43,9 +43,10 @@ can be used to look up the item this branch's work is tracked against.
 
 ## What this is
 
-Gyllir is the build system and package manager for GNU-Ymir (`gyc`) projects — the `cargo`/`dub`
-equivalent for Ymir. It is itself written in Ymir (`.yr`), compiled by an already-installed `gyc`
-toolchain, and it drives that same `gyc` to build the projects it manages: resolving/fetching
+Gyllir is the build system and package manager for GNU-Ymir projects — the `cargo`/`dub`
+equivalent for Ymir. It is itself written in Ymir (`.yr`), compiled by an already-installed
+toolchain, and it drives `brokkr` (the default compiler, `__DEFAULT_COMPILER__`) to build the
+projects it manages: resolving/fetching
 dependencies (local paths or git repos, version-filtered), compiling, running unit tests,
 generating HTML docs, and bumping package versions. It is a sibling of the
 `gyc`/`gcc` compiler checkout and of `midgard` (the Ymir standard library) — unlike `midgard`,
@@ -226,14 +227,14 @@ calls `run()`; every sub-command is dispatched and implemented from there.
     names it. Parallel compilation spawns one thread per
     block of modules (`compileModulesToYIL`, and `csources.yr`'s `compileSources`): std 4's
     `TaskPool` only polls `async` values, and the work here is a blocking subprocess. The YILs are
-    then compiled into the object of the target (`buildObject`) by one gyc over all of them in a
-    release build, where a module inlines the others'. Any other build first has gyc clean them
+    then compiled into the object of the target (`buildObject`) by one brokkr over all of them in a
+    release build, where a module inlines the others'. Any other build first has brokkr clean them
     (`cleanYILFiles`: `-fyil <dir>` over YIL inputs writes a copy of each without the definitions
     the YIL importer would drop, a template instance being in the file of every module using it,
     so each symbol is left in one file, the importer's choice of the newest one kept), then runs
-    one gyc per block of the cleaned files of about the same size (`cutYILList`), the blocks merged
+    one brokkr per block of the cleaned files of about the same size (`cutYILList`), the blocks merged
     by `ld -r` into the single relocatable object a target is: the linker never chooses between
-    two definitions. A gyc without the clean phase writes nothing, and the build falls back to the
+    two definitions. A compiler without the clean phase writes nothing, and the build falls back to the
     single process.
   - `runner.yr` — `RepoRunner`: executes the built executable or test binary, from the target's
     `output-dir`, as a subprocess whose working directory stays the package directory.
