@@ -2,7 +2,7 @@ use ::repo::fixture;
 use gyllir::config::_;
 use gyllir::repo::{builder, defaults, manager};
 
-use std::{config, config::json, fs};
+use std::{config, config::json, fs, time};
 use std::concurrency;
 
 /**
@@ -269,6 +269,148 @@ __test prune_removed_modules_orphan_deps_file {
     assert(pruned, "an orphan deps file should report the cache as pruned");
     assert(!hasDeps(cacheDir, "orphan"), "an orphan deps file should be removed");
     assert(hasDeps(cacheDir, "main"), "the deps of a live module should be kept");
+}
+
+/**
+ * Write the YIL and the dependency file of a module, the dependency file listing 'deps'
+ * */
+fn writeModuleCache(cacheDir: Path, name: [c8], deps: [[c8]])
+    throws FsError
+{
+    writeSource(cacheDir.push(defaults::__YIL_DIR__).push(name).addExtension(defaults::__YIL_EXTENSION__), "yil");
+
+    let mut content = "";
+    for d in deps {
+        content = content ~ d ~ "\n";
+    }
+
+    writeSource(cacheDir.push(name).addExtension(defaults::__DEPS_EXTENSION__), content);
+}
+
+/**
+ * Wait long enough for the files written next to be dated after the ones written before
+ * */
+fn tick() {
+    sleep(time::millis(50u64));
+}
+
+__test lookup_dependencies_keeps_an_up_to_date_module {
+    // A module whose dependency file is newer than every source it lists is not recompiled, an
+    // entry relative to the package and one naming no module included
+    let (dir, cacheDir) = mkCacheDir(copy ["main", "x"]);
+    let src             = dir.push(defaults::__SRC_DIR__);
+    writeSource(src.push("main.yr"), "");
+    writeSource(src.push("x.yr"), "");
+    tick();
+    writeModuleCache(cacheDir, "main", copy [src.push("main.yr").toStr(), "./src/x.yr", ".yr"]);
+    writeModuleCache(cacheDir, "x", copy [src.push("x.yr").toStr()]);
+
+    let changed = mkBuilder(dir).lookupDependencies(src, cacheDir, copy [Path("main.yr"), Path("x.yr")], false, []);
+
+    assert(changed.len == 0us, "an up to date module should not be recompiled");
+    assert(hasDeps(cacheDir, "main") && hasYIL(cacheDir, "main"), "an up to date module should keep its cache");
+}
+
+__test lookup_dependencies_sees_a_source_changed_within_the_second {
+    // A source modified a fraction of a second after its module was compiled is recompiled
+    let (dir, cacheDir) = mkCacheDir(copy ["main"]);
+    let src             = dir.push(defaults::__SRC_DIR__);
+    writeSource(src.push("main.yr"), "");
+    tick();
+    writeModuleCache(cacheDir, "main", copy [src.push("main.yr").toStr()]);
+    tick();
+    writeSource(src.push("main.yr"), "pub fn changed() {}\n");
+
+    let changed = mkBuilder(dir).lookupDependencies(src, cacheDir, copy [Path("main.yr")], false, []);
+
+    assert(changed.len == 1us && changed[0] == Path("main.yr"), "the modified module should be recompiled");
+    assert(!hasDeps(cacheDir, "main"), "the dependency file of an outdated module should be removed");
+}
+
+__test lookup_dependencies_recompiles_a_module_depending_on_another_target {
+    // A module listing a source out of the source directory of its target, one of a target it
+    // links, is recompiled when that source changes
+    let (dir, cacheDir) = mkCacheDir(copy ["main"]);
+    let src             = dir.push(defaults::__SRC_DIR__);
+    let other           = dir.push("lib").push("r.yr");
+    writeSource(src.push("main.yr"), "");
+    writeSource(other, "");
+    tick();
+    writeModuleCache(cacheDir, "main", copy [src.push("main.yr").toStr(), other.toStr()]);
+
+    let builder = mkBuilder(dir);
+    assert(builder.lookupDependencies(src, cacheDir, copy [Path("main.yr")], false, []).len == 0us,
+           "sanity: the module should be up to date before the other target changes");
+
+    tick();
+    writeSource(other, "pub fn changed() {}\n");
+    let changed = builder.lookupDependencies(src, cacheDir, copy [Path("main.yr")], false, []);
+
+    assert(changed.len == 1us && changed[0] == Path("main.yr"),
+           "a module depending on a modified source of another target should be recompiled");
+}
+
+__test lookup_dependencies_recompiles_a_module_compiled_before_its_dependency {
+    // A module compiled before a source it depends on changed is recompiled, even once that
+    // source is compiled again: what a failed build leaves behind when the module shared the
+    // compiler process of a module that did not compile
+    let (dir, cacheDir) = mkCacheDir(copy ["main", "x"]);
+    let src             = dir.push(defaults::__SRC_DIR__);
+    writeSource(src.push("main.yr"), "");
+    writeSource(src.push("x.yr"), "");
+    tick();
+    writeModuleCache(cacheDir, "main", copy [src.push("main.yr").toStr(), src.push("x.yr").toStr()]);
+    tick();
+    writeSource(src.push("x.yr"), "pub fn changed() {}\n");
+    tick();
+    writeModuleCache(cacheDir, "x", copy [src.push("x.yr").toStr()]);
+
+    let changed = mkBuilder(dir).lookupDependencies(src, cacheDir, copy [Path("main.yr"), Path("x.yr")], false, []);
+
+    assert(changed.len == 1us && changed[0] == Path("main.yr"),
+           "a module compiled against an older version of its dependency should be recompiled");
+    assert(hasDeps(cacheDir, "x"), "the dependency, compiled since it changed, should be up to date");
+}
+
+__test lookup_dependencies_recompiles_a_module_depending_on_a_deleted_source {
+    // A module listing a source that does not exist anymore is recompiled
+    let (dir, cacheDir) = mkCacheDir(copy ["main"]);
+    let src             = dir.push(defaults::__SRC_DIR__);
+    writeSource(src.push("main.yr"), "");
+    tick();
+    writeModuleCache(cacheDir, "main", copy [src.push("main.yr").toStr(), dir.push("lib").push("gone.yr").toStr()]);
+
+    let changed = mkBuilder(dir).lookupDependencies(src, cacheDir, copy [Path("main.yr")], false, []);
+
+    assert(changed.len == 1us && changed[0] == Path("main.yr"),
+           "a module depending on a deleted source should be recompiled");
+}
+
+__test drop_modules_changed_since_drops_a_module_edited_during_its_compilation {
+    // A module whose source, or a source it depends on, was modified while it was being compiled
+    // loses its dependency file, so that the next build recompiles it; the others keep theirs
+    let (dir, cacheDir) = mkCacheDir(copy ["main", "x", "y"]);
+    let src             = dir.push(defaults::__SRC_DIR__);
+    let builder         = mkBuilder(dir);
+    for m in ["main.yr", "x.yr", "y.yr"] {
+        writeSource(src.push(m), "");
+    }
+
+    tick();
+    let start = builder.buildStartDate(cacheDir);
+    tick();
+    writeSource(src.push("x.yr"), "pub fn changed() {}\n");
+    tick();
+    writeModuleCache(cacheDir, "main", copy [src.push("main.yr").toStr(), src.push("x.yr").toStr()]);
+    writeModuleCache(cacheDir, "x", copy [src.push("x.yr").toStr()]);
+    writeModuleCache(cacheDir, "y", copy [src.push("y.yr").toStr()]);
+
+    builder.dropModulesChangedSince(cacheDir, src, copy [Path("main.yr"), Path("x.yr"), Path("y.yr")], start);
+
+    assert(!hasDeps(cacheDir, "x"), "a module edited during its compilation should lose its dependency file");
+    assert(!hasDeps(cacheDir, "main"), "a module depending on a source edited during its compilation should lose its dependency file");
+    assert(hasDeps(cacheDir, "y"), "a module left alone during its compilation should keep its dependency file");
+    assert(!fs::isFile(cacheDir.push(defaults::__BUILD_START_FILENAME__)), "the start marker should not be left behind");
 }
 
 /*!
