@@ -81,8 +81,8 @@ RUN gyllir build --release
 FROM build AS test
 RUN ./gyllir.test -sf
 
-# Depends on `test` (not `build`) so a .deb can never be produced from a tree whose tests fail.
-FROM test AS package
+# On `build`, not `test`: the release packages a commit whose CI already ran the tests.
+FROM build AS package
 ARG GYLLIR_VERSION_NUMBER
 
 RUN test -n "$GYLLIR_VERSION_NUMBER" || \

@@ -85,7 +85,8 @@ description, and the end to end tests build their fixtures with the `brokkr` on 
   `YMIR_VERSION` (`GYLLIR_BOOTSTRAP_VERSION` / `BROKKR_VERSION` / `LLVM_VERSION`; no gyc: brokkr is
   the compiler gyllir itself is built with, the release `[compiler] version` of `gyllir.toml`
   pins, and the one the end to end tests build their fixtures with), `build` runs `gyllir test --dry` + `gyllir build --release`, `test` runs
-  `./gyllir.test -sf`, `package` produces the `.deb`. Build the whole thing locally with the
+  `./gyllir.test -sf`, `package` produces the `.deb` from `build`. `release.yml` (manual, input
+  `bump`: auto/major/minor/patch) releases a commit whose CI is green without testing it again. Build the whole thing locally with the
   `docker build` snippet in the Dockerfile header.
 - Manual smoke test: build `gyllir`, then in a scratch directory run `gyllir init`, `gyllir
   build`, `gyllir test`, `gyllir run`, `gyllir doc`, `gyllir clean --all` and check the expected

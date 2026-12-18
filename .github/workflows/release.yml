@@ -1,22 +1,26 @@
 name: Release
 
-# Manual. The version comes from the pull requests merged since the last release tag
-# (next-version.sh): a minor for a feature or a breaking change, a patch for fixes only, a major
-# when asked. It is written into gyllir.toml (and by tools/set-version.sh into
-# src/gyllir/args.yr), the `package` stage of the Dockerfile builds, tests and packages
-# gyllir_<version>_amd64.deb from that tree, then the `chore: release <version>` commit and its
+# Manual, on a commit whose CI run is green, so it does not run the tests again. The version comes
+# from the pull requests merged since the last release tag (next-version.sh): a minor for a
+# feature or a breaking change, a patch for fixes only, unless the `bump` input names the part. It
+# is written into gyllir.toml (and by tools/set-version.sh into src/gyllir/args.yr), the
+# `package` stage of the Dockerfile builds and packages gyllir_<version>_amd64.deb from that tree,
+# then the `chore: release <version>` commit and its
 # tag (a bare <version>, no leading `v`) are pushed onto the commit released, and the .deb is
 # published. Fails instead of overwriting if that version is already tagged or released.
 on:
   workflow_dispatch:
     inputs:
-      major:
-        description: "Release a new major version"
-        type: boolean
-        default: false
+      bump:
+        description: "The part of the version bumped: auto deduces it from the pull requests merged since the last release"
+        type: choice
+        options: [auto, major, minor, patch]
+        default: auto
 
 permissions:
   contents: write
+  actions: read
+  pull-requests: read
 
 jobs:
   release:
@@ -30,15 +34,29 @@ jobs:
       # The self-hosted runners have no gh CLI of their own; the release steps below need one.
       - uses: ./.github/actions/setup-gh
 
+      - name: Ensure the CI of this commit is green
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          # The last CI run of the commit: a run attempted again after a failure counts by its
+          # latest attempt.
+          CONCLUSION="$(gh run list --workflow ci.yml --commit "$GITHUB_SHA" --event push --limit 1 \
+                            --json conclusion --jq '.[0].conclusion // ""')"
+          if [ "$CONCLUSION" != "success" ]; then
+            echo "::error::the CI of ${GITHUB_SHA} on ${GITHUB_REF_NAME} is '${CONCLUSION:-missing}', not green: release a commit whose CI passed"
+            exit 1
+          fi
+
       - name: Compute the version
         id: version
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          MAJOR: ${{ inputs.major }}
+          BUMP: ${{ inputs.bump }}
         run: |
           set -euo pipefail
           . ./YMIR_VERSION
-          GYLLIR_VERSION="$(bash .github/scripts/next-version.sh $([ "$MAJOR" = true ] && echo --major))"
+          GYLLIR_VERSION="$(bash .github/scripts/next-version.sh $([ "$BUMP" != auto ] && echo --bump "$BUMP"))"
           if [ -z "$GYLLIR_VERSION" ]; then
             echo "::error::nothing to release: no [feat], [breaking] or [fix] pull request merged since $(bash .github/scripts/changelog.sh --print-base)"
             exit 1
@@ -62,6 +80,7 @@ jobs:
       # since the previous release (grouped by the `[kind]` of its title), then a compare link.
       - name: Build release notes
         env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TAG: ${{ steps.version.outputs.tag_name }}
           GYLLIR_VERSION: ${{ steps.version.outputs.gyllir_version }}
           BROKKR_VERSION: ${{ steps.version.outputs.brokkr_version }}
@@ -116,10 +135,9 @@ jobs:
 
       - uses: docker/setup-buildx-action@v4
 
-      # Same `package` stage the CI workflow builds on top of `test`: compiles gyllir with a
-      # released gyllir, runs ./gyllir.test -sf (failing the job if anything regressed), then
-      # stages the install + DEBIAN/control into a .deb.
-      - name: Build, test, and package
+      # The `package` stage: compiles gyllir with a released gyllir, then stages the install and
+      # DEBIAN/control into a .deb.
+      - name: Build and package
         uses: docker/build-push-action@v7
         with:
           context: .
