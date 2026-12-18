@@ -1,11 +1,11 @@
 # syntax=docker/dockerfile:1
 
 # Neither brokkr nor gyllir is built from source here: both are downloaded as prebuilt .deb release
-# assets - brokkr from its own repo (github.com/GNU-Ymir/brokkr/releases), gyllir from this repo's
-# own releases (github.com/GNU-Ymir/Gyllir/releases). The tree is then built by that released
-# gyllir, not by CMake. The build-args have no default here on purpose - YMIR_VERSION at the repo
-# root is the single source of truth for these, and every CI workflow computes them from it. To
-# build locally:
+# assets - brokkr from the bootstrap releases (github.com/GNU-Ymir/bootstrap/releases), gyllir
+# from this repo's own releases (github.com/GNU-Ymir/Gyllir/releases). The tree is then built by
+# that released gyllir, not by CMake. The build-args have no default here on purpose - YMIR_VERSION
+# at the repo root is the single source of truth for these, and every CI workflow computes them
+# from it. To build locally:
 #   . ./YMIR_VERSION
 #   docker build \
 #     --build-arg GYLLIR_RELEASE_TAG="$GYLLIR_BOOTSTRAP_VERSION" \
@@ -47,7 +47,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 # std lib and midgard live in /usr/include/ymir and /usr/lib. `apt-get install ./file.deb` resolves
 # its dependencies (gcc, libgc-dev, libdwarf-dev, ...) from the archive.
 RUN curl -fsSL -o /tmp/brokkr.deb \
-        "https://github.com/GNU-Ymir/brokkr/releases/download/${BROKKR_RELEASE_TAG}/${BROKKR_ASSET}" \
+        "https://github.com/GNU-Ymir/bootstrap/releases/download/${BROKKR_RELEASE_TAG}/${BROKKR_ASSET}" \
     && apt-get update \
     && apt-get install -y --no-install-recommends /tmp/brokkr.deb \
     && rm -f /tmp/brokkr.deb \
