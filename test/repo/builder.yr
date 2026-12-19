@@ -903,9 +903,69 @@ __test target_flags_reach_the_object_step {
 
     assert(options.len > 2us && options[$ - 2us] == "-ftrivial-auto-var-init=zero" && options[$ - 1us] == "-O1",
            "the flags of the target should come last");
-    assert(indexOf(options, "-O3") < options.len - 2us, "the optimization gyllir picked should come before the flags");
+    assert(indexOf(options, "-O3") == options.len, "the optimization level of the target should replace the -O3 of gyllir");
     assert(indexOf(options, "/project/.target/app/release/yil/main.yil") < options.len, "the YILs should be compiled");
     assert(indexOf(options, "/project/.target/app/release/app.a") < options.len, "the object file should be written");
+}
+
+/**
+ * @returns: the command lines of every compiler invocation building the target 'app' of a
+ *    package whose flags are 'flags': the compilation to YIL, the clean phase of the YILs, the
+ *    object step and the link
+ * */
+fn mkTargetCommandLines(flags: [[c8]], release: bool)-> [[[c8]]]
+    throws AssertError
+{
+    let dmut app = copy Dict();
+    app["flags"] = copy Array(copy [copy Str(f) for f in flags]);
+    let dmut targets = copy Dict();
+    targets["app"] = app;
+
+    let cfg     = mkTargetsConfig("myapp", targets);
+    let args    = if (release) { mkBuildArgs(flags-> copy ["release"]) } else { mkBuildArgs() };
+    let builder = RepoBuilder(Path("/project"), args, cfg, namedTarget(cfg, "app"), forUnitTest-> false);
+    let yils    = copy [Path("/project/.target/app/debug/yil/main.yil")];
+
+    copy [builder.createCompileOptions(Path("/project/src/app.yr"), Path("/project/.target/app/debug"), []),
+          builder.createCleanOptions(yils, Path("/project/.target/app/debug/yils-clean")),
+          builder.createObjectOptions(yils, Path("/project/.target/app/debug/app.o")),
+          builder.createLinkOptions(copy ["/project/.target/app/debug/app.o"], "app", [], [])]
+}
+
+__test release_adds_no_o3_to_a_target_setting_its_optimization_level {
+    // brokkr refuses an option taking a value given twice: a target whose flags set the optimization
+    // level gets no -O3 of gyllir under --release, in any of its compiler invocations, its own
+    // level coming last as it is written
+    for flags in [copy ["-O2"], copy ["-O", "1"], copy ["--opt", "2"], copy ["--opt=2"], copy ["-Os"], copy ["-Ofast"]] {
+        for options in mkTargetCommandLines(flags, release-> true) {
+            assert(indexOf(options, "-O3") == options.len, "a target setting its optimization level should get no -O3: " ~ flags[0]);
+            assert(indexOf(options, "-g") == options.len, "a release build should pass no -g: " ~ flags[0]);
+            assert(options.len >= flags.len && options[$ - flags.len .. $] == flags,
+                   "the flags of the target should come last: " ~ flags[0]);
+        }
+    }
+}
+
+__test release_adds_o3_to_a_target_leaving_its_optimization_level {
+    // a target whose flags set no optimization level is compiled -O3 under --release, an option
+    // merely starting with an O elsewhere(-Wl,-O1 is the linker's) changing nothing
+    for flags in [copy ["-fno-omit-frame-pointer"], copy ["-Wl,-O1"], []] {
+        for options in mkTargetCommandLines(flags, release-> true) {
+            assert(indexOf(options, "-O3") < options.len, "a release build should be compiled -O3");
+            assert(indexOf(options, "-g") == options.len, "a release build should pass no -g");
+        }
+    }
+}
+
+__test debug_build_passes_g_whatever_the_optimization_level {
+    // brokkr takes a flag given twice: a debug build passes -g with or without an -O of the target,
+    // and never an -O3 of its own
+    for flags in [copy ["-O2"], copy ["-g"], []] {
+        for options in mkTargetCommandLines(flags, release-> false) {
+            assert(indexOf(options, "-g") < options.len, "a debug build should pass -g");
+            assert(indexOf(options, "-O3") == options.len, "a debug build should pass no -O3");
+        }
+    }
 }
 
 __test yil_command_lines_have_no_c_nor_o {

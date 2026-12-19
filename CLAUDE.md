@@ -215,7 +215,9 @@ calls `run()`; every sub-command is dispatched and implemented from there.
     unittest build is compiled `-fno-coverage` unless it is a debug run asking a report the coverage
     instrumentation feeds (`-cov`, `-m`, `-ct`: `withCoverage`, `args::instrumentationRequested`),
     which gets the `unit_coverage` and `test_coverage` caches of its own, so switching between the
-    two rebuilds nothing; `gyllir test --release` refuses those options. The `finalize*` functions
+    two rebuilds nothing; `gyllir test --release` refuses those options. A release build passes `-O3`, a
+    debug one `-g` (`buildModeOptions`), ahead of the target's `flags`, no `-O3` when those set the
+    optimization level (`-O<n>`, `-O <n>`, `--opt`): brokkr refuses an option with a value given twice. The `finalize*` functions
     write the artifacts
     into the target's `output-dir` (created when missing, `artifactFile`), and `finalizeLibrary`
     returns that path, which is what dependents link. `finalizeShared` links `lib<output>.so`
