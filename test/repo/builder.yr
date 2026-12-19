@@ -908,6 +908,35 @@ __test target_flags_reach_the_object_step {
     assert(indexOf(options, "/project/.target/app/release/app.a") < options.len, "the object file should be written");
 }
 
+__test yil_command_lines_have_no_c_nor_o {
+    // brokkr refuses '-c' and '-o' next to '-fyil', which writes YIL and no object file: neither the
+    // compilation of the modules to YIL nor the clean phase of the YILs passes them
+    let cfg     = mkTargetsConfig("myapp", json #{"app" : {"flags" : ["-O1"]}});
+    let builder = RepoBuilder(Path("/project"), mkBuildArgs(), cfg, namedTarget(cfg, "app"), forUnitTest-> false);
+
+    let compile = builder.createCompileOptions(Path("/project/src/app.yr"), Path("/project/.target/app/debug"), []);
+    assert(indexOf(compile, "-c") == compile.len && indexOf(compile, "-o") == compile.len,
+           "the compilation to YIL should pass neither -c nor -o");
+    assert(indexOf(compile, "-fPIC") < compile.len && indexOf(compile, "-g") < compile.len,
+           "the other options of the compilation to YIL should stay");
+
+    let clean = builder.createCleanOptions(copy [Path("/project/.target/app/debug/yil/main.yil")],
+                                           Path("/project/.target/app/debug/yils-clean"));
+    assert(indexOf(clean, "-c") == clean.len && indexOf(clean, "-o") == clean.len,
+           "the clean phase of the YILs should pass neither -c nor -o");
+    let fyil = indexOf(clean, "-fyil");
+    assert(fyil + 1us < clean.len && clean[fyil + 1us] == "/project/.target/app/debug/yils-clean",
+           "the YILs should be cleaned into the clean directory");
+    assert(indexOf(clean, "/project/.target/app/debug/yil/main.yil") < clean.len, "the YILs should be read");
+    assert(indexOf(clean, "-fPIC") < clean.len && indexOf(clean, "-g") < clean.len && clean[$ - 1us] == "-O1",
+           "the other options of the object step should stay, the flags of the target last");
+
+    let object = builder.createObjectOptions(copy [Path("/project/.target/app/debug/yil/main.yil")],
+                                             Path("/project/.target/app/debug/app.o"));
+    assert(indexOf(object, "-c") < object.len && indexOf(object, "-fyil") == object.len,
+           "the object step still compiles an object file");
+}
+
 __test doc_build_command_line_of_its_own {
     // The same holds for a documentation build, which has a command line of its own
     let cfg = mkTargetsConfig("myapp", json #{"app" : {"flags" : ["-O0"]}});

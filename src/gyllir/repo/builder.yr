@@ -584,13 +584,16 @@ pub record RepoBuilder {
      */
 
     /**
-     * Create the command line used to
-     * @returns:
-     *   - .0: relink, or full link
-     *   - .1: the options to pass to the compiler
+     * Create the command line compiling the modules of a target to YIL, the modules and the
+     * '-fyil' being appended by 'compileModulesToYIL': it has no '-c' (nor '-o'), which brokkr
+     * refuses next to '-fyil', that option writing no object file
+     * @params:
+     *    - srcPath: the source directory of the target
+     *    - cacheDir: the cache directory the dependency files are dumped into
+     *    - depPaths: the include directories
      * */
     pub fn createCompileOptions(self, srcPath: Path, cacheDir: Path, depPaths: [Path])-> [[c8]] {
-        let mut options: [[c8]] = copy [srcPath.toStr(), "-fPIC", "-c", "-fdump-deps", cacheDir.toStr()];
+        let mut options: [[c8]] = copy [srcPath.toStr(), "-fPIC", "-fdump-deps", cacheDir.toStr()];
         options ~= self.unittestOptions();
 
         if (self._verbose) {
@@ -623,9 +626,32 @@ pub record RepoBuilder {
      *    - dstFile: the object file to write
      * */
     pub fn createObjectOptions(self, yilFiles: [Path], dstFile: Path)-> [[c8]] {
+        self.createYILInputOptions(yilFiles, copy ["-c", "-o", dstFile.toStr()])
+    }
+
+    /**
+     * Build the command line cleaning the YILs of a target(see 'cleanYILFiles'): the one of the
+     * object step, writing YIL instead of an object file, so without the '-c -o' brokkr refuses
+     * next to '-fyil'
+     * @params:
+     *    - yilFiles: the YIL files of the target
+     *    - cleanDir: the directory to write the cleaned files to
+     * */
+    pub fn createCleanOptions(self, yilFiles: [Path], cleanDir: Path)-> [[c8]] {
+        self.createYILInputOptions(yilFiles, copy ["-fyil", cleanDir.toStr()])
+    }
+
+    /**
+     * The command line of a compiler invocation reading the YILs of a target
+     * @params:
+     *    - yilFiles: the YIL files of the target
+     *    - output: the options telling what it writes
+     * */
+    prv fn createYILInputOptions(self, yilFiles: [Path], output: [[c8]])-> [[c8]] {
         let mut options = copy [f.toStr() for f in yilFiles];
 
-        options ~= ["-fPIC", "-c", "-o", dstFile.toStr()];
+        options ~= ["-fPIC"];
+        options ~= output;
         options ~= self.unittestOptions();
 
         if (self._verbose) {
@@ -936,8 +962,7 @@ pub record RepoBuilder {
     prv fn cleanYILFiles(self, dmut context: &GyllirManager, yilFiles: [Path], cleanDir: Path)-> ([Path])? {
         self.removeCleanDir(cleanDir);
 
-        let options = self.createObjectOptions(yilFiles, cleanDir.push("clean").addExtension(defaults::__OBJECT_EXTENSION__))
-            ~ ["-fyil", cleanDir.toStr()];
+        let options = self.createCleanOptions(yilFiles, cleanDir);
         if (!context.runProcess(self._cfg.compiler, options, cwd-> self._cwd, verbose-> self._verbose)) {
             return none;
         }
