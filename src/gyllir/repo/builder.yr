@@ -604,15 +604,12 @@ pub record RepoBuilder {
             options ~= ["-I", p.toStr()];
         }
 
-        if let Ok(Bool(value-> _ = true)) = self._args["release"]? {
-            options ~= ["-O3"];
-        } else {
-            options ~= ["-g"];
-        }
+        options ~= self.buildModeOptions();
 
         options ~= self.versionOptions();
 
-        // last, so that a target can override the options gyllir picked for it(-g, -O3, ...)
+        // last, after the options gyllir picked for it(an optimization level of the target replaces
+        // the -O3 of a release build, see 'buildModeOptions')
         options ~ self._target.flags
     }
 
@@ -658,13 +655,10 @@ pub record RepoBuilder {
             options ~= ["-fv"];
         }
 
-        if let Ok(Bool(value-> _ = true)) = self._args["release"]? {
-            options ~= ["-O3"];
-        } else {
-            options ~= ["-g"];
-        }
+        options ~= self.buildModeOptions();
 
-        // last, so that a target can override the options gyllir picked for it(-g, -O3, ...)
+        // last, after the options gyllir picked for it(an optimization level of the target replaces
+        // the -O3 of a release build, see 'buildModeOptions')
         options ~ self._target.flags
     }
 
@@ -779,13 +773,10 @@ pub record RepoBuilder {
         }
 
         let release = if let Ok(Bool(value-> _ = true)) = self._args["release"]? { true } else { false };
-        if (release) {
-            options ~= ["-O3"];
-        } else {
-            options ~= ["-g"];
-        }
+        options ~= self.buildModeOptions();
 
-        // last, so that a target can override the options gyllir picked for it(-g, -O3, ...)
+        // last, after the options gyllir picked for it(an optimization level of the target replaces
+        // the -O3 of a release build, see 'buildModeOptions')
         options ~= self._target.flags;
 
         if (exports) {
@@ -793,6 +784,34 @@ pub record RepoBuilder {
         }
 
         options
+    }
+
+    /**
+     * @returns: the options of the build mode, ahead of the flags of the target: '-g' for a debug
+     *    build, '-O3' for a release one, unless the flags of the target set the optimization level
+     *    themselves. brokkr refuses an option taking a value given twice(the flags of the target
+     *    cannot override a '-O3' gyllir would have put before them), a flag given twice is fine
+     * */
+    pub fn buildModeOptions(self)-> [[c8]] {
+        if let Ok(Bool(value-> _ = true)) = self._args["release"]? {
+            if (self.setsOptimizationLevel()) { return []; }
+            return copy ["-O3"];
+        }
+
+        copy ["-g"]
+    }
+
+    /**
+     * @returns: true iif the flags of the target hold an optimization option: '-O<n>', '-O <n>',
+     *    '--opt <n>' or '--opt=<n>'
+     * */
+    prv fn setsOptimizationLevel(self)-> bool {
+        for o in self._target.flags {
+            if (o.len >= 2us && o[0us .. 2us] == "-O") { return true; }
+            if (o == "--opt" || (o.len > 6us && o[0us .. 6us] == "--opt=")) { return true; }
+        }
+
+        false
     }
 
     /**
