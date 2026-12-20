@@ -3,7 +3,7 @@ name: Release
 # Manual, on a commit whose CI run is green, so it does not run the tests again. The version comes
 # from the pull requests merged since the last release tag (next-version.sh): a minor for a
 # feature or a breaking change, a patch for fixes only, unless the `bump` input names the part. It
-# is written into gyllir.toml (and by tools/set-version.sh into src/gyllir/args.yr), the
+# is written into gyllir.toml (and by tools/set-version.sh into its GYLLIR_VERSION), the
 # `package` stage of the Dockerfile builds and packages gyllir_<version>_amd64.deb from that tree,
 # then the `chore: release <version>` commit and its
 # tag (a bare <version>, no leading `v`) are pushed onto the commit released, and the .deb is
@@ -119,8 +119,8 @@ jobs:
             echo "::error::failed to write ${VERSION} into gyllir.toml (still reads ${WRITTEN})"
             exit 1
           fi
-          # A pre build command, run again by the build below, but committed here so the sources
-          # of the tag report the version they are released as.
+          # The GYLLIR_VERSION of the gyllir target, which `gyllir --version` prints, a copy of the
+          # version written above.
           sh tools/set-version.sh
 
           git config user.name "github-actions[bot]"

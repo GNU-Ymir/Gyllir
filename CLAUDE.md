@@ -68,9 +68,13 @@ description, and the end to end tests build their fixtures with the `brokkr` on 
 - Build: `gyllir build --release` → `./gyllir` (drop `--release` for a `-g` debug build). Output
   caches live in `.target/<target>/{debug,release,unit_debug,unit_coverage,unit_release}` (plus
   `test_{debug,coverage,release}` for the test sources).
-- `package-root = "main"` in `gyllir.toml` is load-bearing: without it `src/gyllir.yr` (matching
-  the package name) is picked as the package root, `src/main.yr` is left unattached, and the
-  executable fails to link with `undefined reference to 'main'`.
+- `package-root = "main"` in the `[targets.gyllir]` table of `gyllir.toml` is load-bearing: a
+  declared target roots at the module of its name, `src/gyllir.yr`, `src/main.yr` is then left
+  unattached, and the executable fails to link with `undefined reference to 'main'`. The target
+  declares the version `GYLLIR_VERSION`, a copy of the package `version` that
+  `__GYLLIR_VERSION__` reads (`__pragma!version_value`), written by `tools/set-version.sh`, which
+  the release workflow runs (not a pre build command: gyllir reads `gyllir.toml` before running
+  those); `args::version_constant_is_the_version_of_the_package` fails when they differ.
 - Tests: `gyllir test`, which passes the test runner options (`-f`, `-sf`, `-cov`, `--resume`,
   `-j N` test workers, ..., and anything after `--`) to `./gyllir.test` — compilation threads are
   `--build-jobs` there — and `--env-file` sets a dotenv file in its environment. `gyllir test
