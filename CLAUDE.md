@@ -141,6 +141,8 @@ calls `run()`; every sub-command is dispatched and implemented from there.
     `targets()`, and a package declaring nothing but path targets synthesizes no target. It is named
     like a target: `targets = ["core"]` links every library of the sub-package,
     `"core.lib"` one target of it (`splitTargetRef`; a target name holding a `.` is refused).
+    `triple()` is the `--target <t>`/`--target=<t>` of a target's `flags` (`tripleOf`, the last one
+    winning, "" for the host), `isWasm()` a `wasm32-`/`wasm64-` one, built with a wasi-sdk.
   - `dependency.yr` — `Dependency` (a `VersionFilter` + `Url`) and `DependencyList`, the
     `[dependencies.<name>]` tables in `gyllir.toml`.
   - `url.yr` — `Url`/`UrlType`: `local:<path>` or `git:<remote>`, used for both dependency
@@ -167,7 +169,8 @@ calls `run()`; every sub-command is dispatched and implemented from there.
     touches `[dependencies]`, which makes the run leave `gyllir.lock` alone.
   - `cache.yr` — `CachedItem`/`CacheIndex`: the `cache.toml` index of the gyllir cache
     (`cache-version`, one `[[item]]` per installed item: `path` relative to the cache, also its id
-    for `gyllir cache --rm`, `kind`, `name`, `version`, `source`, `installed`).
+    for `gyllir cache --rm`, `kind` — `compiler` or `wasi-sdk` —, `name`, `version`, `source`,
+    `installed`).
   - `lock.yr` — `LockedPackage`/`LockFile`: the `gyllir.lock` schema (`lock-version`, one
     `[[package]]` array-of-tables entry per resolved package: `name`, `url`, `version`, `sha` for
     a `git:` source, `dependencies`; the `std` and `<dependency>/std` entries an older gyllir
@@ -250,7 +253,11 @@ calls `run()`; every sub-command is dispatched and implemented from there.
     so each symbol is left in one file, the importer's choice of the newest one kept), then runs
     one brokkr per block of the cleaned files of about the same size (`cutYILList`), the blocks merged
     by `ld -r` into the single relocatable object a target is: the linker never chooses between
-    two definitions. A compiler without the clean phase writes nothing, and the build falls back to the
+    two definitions. A WebAssembly target (`Target::isWasm`, in a build generating code:
+    `usesWasiSdk`) runs the `wasm-ld` and the `llvm-ar` of the wasi-sdk of the run (`linker`,
+    `archiver`, `manager.yr`'s `wasiSdk`, resolved by `run` before anything compiles) where the others
+    run the host's `ld`/`ar`, so one build mixes both; brokkr links its program through the sdk's
+    clang, and `csources.yr` compiles its C sources for its triple (unless `c-flags` name one). A compiler without the clean phase writes nothing, and the build falls back to the
     single process.
     With a brokkr from `__FIRST_YLIB_RELEASE__` (`config.yr`) on (`args.yr`'s `writesLibraryOfYILOfLine`,
     asked once per compiler by `manager.yr`'s `writesLibraryOfYIL`), a static library target built as
@@ -324,6 +331,15 @@ calls `run()`; every sub-command is dispatched and implemented from there.
     `lib/gcc/.../include/ymir` to the release's std lib (run from outside `/usr`, ymir1 otherwise
     falls back to the system one in silence). Built in a hidden temp dir, renamed into place, so
     an interrupted install never looks complete. Same recipe as `ymir-dev`'s `relocate_gyc`.
+    `downloadFile` and `runCaptured` are shared with `wasi.yr`.
+  - `wasi.yr` — `WasiSdkInstaller`: the wasi-sdk of the WebAssembly targets when the user sets no
+    `$WASI_SDK_PATH` (which always wins, `manager.yr`'s `wasiSdk`, refused when it lacks `bin/clang`,
+    `bin/llvm-ar` or `bin/wasm-ld`). Downloads the pinned release (`__WASI_SDK_VERSION__`, the
+    archive and sha256 for the host's `uname -m` in `defaults.yr`'s `wasiSdkAsset`,
+    `$GYLLIR_WASI_SDK_RELEASE_URL` for a mirror), checks its sha256 (`sha256Of`, a block at a time),
+    `tar --strip-components=1` into a hidden temp dir renamed to `<cache>/wasi-sdk/<version>/`,
+    indexed as a `wasi-sdk` item. The manager then sets `WASI_SDK_PATH` in its own environment, which
+    every brokkr it runs inherits (`SubProcess` takes no environment).
   - `cache.yr` — `GyllirCache` (the cache root, `$GYLLIR_CACHE_DIR` or `~/.local/gyllir`, and the
     read/write of its index) and `RepoCache`, `gyllir cache` (list, `--rm <item>`, `--prune`, with
     a confirmation unless `-y`). Only indexed items are ever removed: the cache directory also

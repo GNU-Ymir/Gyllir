@@ -252,7 +252,9 @@ c-flags = ["-Ic/include", "-DWITH_GLUE=1"]</code></pre>
 <p>Object files land in <code>.target/&lt;target&gt;/&lt;kind&gt;/c-objs/</code> and are
 recompiled only when the source is newer than the object. They are compiled with the same
 <code>compiler</code> binary as the Ymir sources, with <code>-g</code> or <code>-O3</code> to match
-the build mode, and <code>c-flags</code> appended last.</p>
+the build mode, the <code>--target</code> of the target's <code>flags</code> when it names one (so
+that every object of a <a href="#wasm">WebAssembly target</a> is one, unless <code>c-flags</code>
+names a triple of its own), and <code>c-flags</code> appended last.</p>
 
 <h2 id="shared">Shared libraries</h2>
 
@@ -374,6 +376,40 @@ after the path target when its sub-package documents a single target), <code>gyl
 installs every package that has something to install and <code>gyllir clean</code> cleans them all.
 A package declaring nothing but path targets compiles nothing itself: no target is synthesized from
 its top level.</p>
+
+<h2 id="wasm">WebAssembly targets</h2>
+
+<p>A target whose <code>flags</code> name a WebAssembly triple is compiled for it, with the tools of a
+<a href="https://github.com/WebAssembly/wasi-sdk">wasi-sdk</a>, and only that target: the other
+targets of the same build keep the tools of the host, so a single <code>gyllir build</code> builds a
+native executable and its WebAssembly sibling side by side.</p>
+
+<pre><code>[targets.cli]
+type = "executable"
+
+[targets.web]
+type = "executable"
+package-root = "main"
+output = "web.wasm"
+flags = ["--target", "wasm32-wasip1"]</code></pre>
+
+<ul>
+    <li><code>--target wasm32-…</code> or <code>--target=wasm32-…</code> (or <code>wasm64-…</code>)
+    makes it a WebAssembly target. Its archives are written by the <code>llvm-ar</code> of the sdk, the
+    objects of its blocks of modules merged by its <code>wasm-ld</code>, and brokkr links its program
+    through the sdk's <code>clang</code>; its <a href="#c-sources-section">C sources</a> are compiled
+    for the same triple.</li>
+    <li>The sdk is the one <code>$WASI_SDK_PATH</code> names when it is set. Otherwise the first build
+    of a WebAssembly target downloads wasi-sdk 35.0 for the host (x86_64 or arm64 Linux), checks it
+    against the sha256 Gyllir pins for it, and installs it into the Gyllir cache, as
+    <code>wasi-sdk/35.0</code>, shared by every package of the machine. Gyllir hands it to brokkr
+    itself, nothing has to be exported.</li>
+    <li>With <code>--offline</code>, an sdk that is not installed yet is an error.
+    <code>$GYLLIR_WASI_SDK_RELEASE_URL</code> replaces the address it is downloaded from, for a mirror;
+    the archive still has to match the pinned sha256.</li>
+    <li>The compiler has to know the triple, and a midgard built for it: a brokkr built with
+    WebAssembly support.</li>
+</ul>
 
 <h2>Working with several targets</h2>
 
