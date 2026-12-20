@@ -124,6 +124,13 @@ pub class GyllirManager {
     // Installs the release pinned by '[compiler]'
     let _installer: CompilerInstaller;
 
+    // Installs the wasi-sdk the WebAssembly targets are built with, when the user sets none
+    let _wasiInstaller: WasiSdkInstaller;
+
+    // The root of the wasi-sdk the WebAssembly targets of the run are built with, "" until one of
+    // them is built(see 'wasiSdk')
+    let mut _wasiSdk: [c8] = "";
+
     // The warnings already reported about the configuration files of the run, so that a package
     // loaded more than once reports them once
     let dmut _warned: [[c8] => ()] = copy [];
@@ -152,10 +159,14 @@ pub class GyllirManager {
      * @params:
      *    - args: the command line
      *    - installer: installs the release pinned by '[compiler]'
+     *    - wasiInstaller: installs the wasi-sdk of the WebAssembly targets, when the user sets none
      */
-    pub self (args: [[c8]], installer: CompilerInstaller = CompilerInstaller())
+    pub self (args: [[c8]],
+              installer: CompilerInstaller = CompilerInstaller(),
+              wasiInstaller: WasiSdkInstaller = WasiSdkInstaller())
         with _args = (copy GyllirArgumentParser()).parse(args)
         , _installer = installer
+        , _wasiInstaller = wasiInstaller
     {}
 
     /**
@@ -1371,6 +1382,47 @@ pub class GyllirManager {
         let mut res = cfg;
         res:.setCompiler(self._compiler);
         res
+    }
+
+    /**
+     * The wasi-sdk the WebAssembly targets of the run are built with, resolved when the first of them
+     * is: the one '$WASI_SDK_PATH' names when the user sets it, otherwise the release of the gyllir
+     * cache, installed when it is not there yet, which the brokkr gyllir runs is handed through that
+     * same variable, set in the environment of gyllir
+     * @returns: the root of the wasi-sdk
+     * @throws:
+     *    - AssertError: the release could not be installed, or the user's sdk lacks a tool gyllir runs
+     * */
+    pub fn wasiSdk(mut self)-> Path
+        throws AssertError
+    {
+        if (self._wasiSdk == "") {
+            let user = unsafe { env::getVar(defaults::__WASI_SDK_ENV_VAR__) };
+            if (user != "") {
+                if (!gyllir::repo::wasi::isComplete(Path(user))) {
+                    throw copy AssertError(defaults::__WASI_SDK_ENV_VAR__ ~ " names '" ~ user ~ "', which is not a wasi-sdk: it lacks one of "
+                                           ~ defaults::__WASI_SDK_CLANG__ ~ ", " ~ defaults::__WASI_SDK_AR__ ~ " and "
+                                           ~ defaults::__WASI_SDK_LD__ ~ " (unset it to let gyllir install one)");
+                }
+
+                self._wasiSdk = user;
+            } else {
+                let dir = self._wasiInstaller.install(offline-> self._offline).toStr();
+                env::setVar(defaults::__WASI_SDK_ENV_VAR__, dir);
+                self._wasiSdk = dir;
+            }
+        }
+
+        Path(self._wasiSdk)
+    }
+
+    /**
+     * @params:
+     *    - tool: a tool of the wasi-sdk, relative to its root(e.g. '__WASI_SDK_AR__')
+     * @returns: the tool of the wasi-sdk of the run, which 'wasiSdk' has resolved
+     * */
+    pub fn wasiSdkTool(self, tool: [c8])-> [c8] {
+        Path(self._wasiSdk).push(tool).toStr()
     }
 
     /**

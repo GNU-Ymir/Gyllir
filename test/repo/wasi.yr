@@ -1,0 +1,238 @@
+use ::repo::fixture;
+
+use gyllir::config::cache;
+use gyllir::repo::{builder, cache, defaults, manager, toolchain, wasi};
+use gyllir::config::_;
+
+use std::{env, fs};
+
+/**
+ * @returns: the archive of a fake release of the wasi-sdk, its entries in a directory of their own
+ *    like the ones of a real release, holding the tools gyllir runs unless 'without' names one
+ * */
+fn mkFakeWasiSdk(without: [c8] = "")-> Path
+    throws FsError, AssertError
+{
+    let dir  = fs::tempDirectory(prefix-> "gyllir_wasi_");
+    let root = dir.push("wasi-sdk-35.0-fake");
+    for t in [defaults::__WASI_SDK_CLANG__, defaults::__WASI_SDK_AR__, defaults::__WASI_SDK_LD__] if t != without {
+        writeSource(root.push(t), "#!/bin/sh\n");
+    }
+
+    let archive = dir.push("wasi-sdk-35.0-fake.tar.gz");
+    let (code, _) = runCaptured("tar", copy ["-czf", archive.toStr(), "-C", dir.toStr(), "wasi-sdk-35.0-fake"]);
+    assert(code == 0, "the fake release should be archived");
+    archive
+}
+
+/**
+ * @returns: an installer of the fake release 'archive', into a cache of its own
+ * */
+fn fakeWasiInstaller(archive: Path, sha256: [c8])-> WasiSdkInstaller {
+    WasiSdkInstaller(cache-> GyllirCache(root-> archive.parent().push("cache")),
+                     release-> "file://" ~ archive.parent().toStr(),
+                     asset-> archive.file(),
+                     sha256-> sha256)
+}
+
+__test wasi_sdk_asset_of_host {
+    // The release is the one built for the machine of the host, with the sha256 it is published with
+    if let Ok((asset, sha)) = defaults::wasiSdkAsset("x86_64") {
+        assert(asset == "wasi-sdk-35.0-x86_64-linux.tar.gz", "unexpected asset: " ~ asset);
+        assert(sha == "92848e3c1e3ba924d88489232ab916af7e7ff143ae9dd5f0e437ee0ba4e88d72", "unexpected sha256: " ~ sha);
+    } else assert(false, "there is a release for x86_64");
+
+    for m in ["aarch64", "arm64"] {
+        if let Ok((asset, _)) = defaults::wasiSdkAsset(m) {
+            assert(asset == "wasi-sdk-35.0-arm64-linux.tar.gz", "unexpected asset: " ~ asset);
+        } else assert(false, "there is a release for " ~ m);
+    }
+
+    if let Ok(_) = defaults::wasiSdkAsset("riscv32") {
+        assert(false, "there is no release for riscv32");
+    }
+}
+
+__test sha256_of_file {
+    // A file is hashed whole, however many blocks it takes
+    let dir = fs::tempDirectory(prefix-> "gyllir_sha_");
+    writeSource(dir.push("hello"), "hello");
+    assert(sha256Of(dir.push("hello")) == "2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824",
+           "unexpected sha256 of 'hello'");
+
+    writeSource(dir.push("empty"), "");
+    assert(sha256Of(dir.push("empty")) == "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+           "unexpected sha256 of an empty file");
+
+    checkSha256("hello", dir.push("hello"), "2CF24DBA5FB0A30E26E83B2AC5B9E29E1B161E5C1FA7425E73043362938B9824");
+
+    let mut msg = "";
+    {
+        checkSha256("hello", dir.push("hello"), "00");
+    } catch {
+        a: &AssertError => { msg = a.msg; }
+    }
+
+    assert(msg == "the archive of hello is not the one expected, its sha256 is "
+           ~ "2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824 instead of 00",
+           "unexpected error: " ~ msg);
+}
+
+__test wasi_sdk_installed_into_the_cache {
+    // The release is downloaded, checked, extracted without its top directory, and indexed; a second
+    // install finds it there
+    let archive   = mkFakeWasiSdk();
+    let installer = fakeWasiInstaller(archive, sha256Of(archive));
+    let dir       = installer.install();
+
+    assert(dir == archive.parent().push("cache").push("wasi-sdk").push(defaults::__WASI_SDK_VERSION__), "unexpected directory: " ~ dir.toStr());
+    assert(isComplete(dir), "the tools of the sdk should be at its root");
+
+    let cache = GyllirCache(root-> archive.parent().push("cache"));
+    if let Ok(item) = cache.load().find("wasi-sdk/" ~ defaults::__WASI_SDK_VERSION__) {
+        assert(item.kind == __WASI_SDK_ITEM_KIND__ && item.version == defaults::__WASI_SDK_VERSION__, "unexpected item");
+        assert(item.source == "file://" ~ archive.toStr(), "unexpected source: " ~ item.source);
+    } else assert(false, "the release should be indexed");
+
+    assert(cache.partialInstalls().len == 0us, "the temporary directory of the installation should be gone");
+
+    fs::removeFile(archive);
+    assert(installer.install(offline-> true) == dir, "an installed release is reused, even offline");
+}
+
+__test wasi_sdk_refused_when_its_archive_differs {
+    // An archive whose sha256 is not the pinned one installs nothing
+    let archive   = mkFakeWasiSdk();
+    let installer = fakeWasiInstaller(archive, "92848e3c1e3ba924d88489232ab916af7e7ff143ae9dd5f0e437ee0ba4e88d72");
+
+    let mut msg = "";
+    {
+        installer.install();
+    } catch {
+        a: &AssertError => { msg = a.msg; }
+    }
+
+    assert(msg == "the archive of wasi-sdk " ~ defaults::__WASI_SDK_VERSION__ ~ " is not the one expected, its sha256 is "
+           ~ sha256Of(archive) ~ " instead of 92848e3c1e3ba924d88489232ab916af7e7ff143ae9dd5f0e437ee0ba4e88d72",
+           "unexpected error: " ~ msg);
+    assert(!fs::exists(installer.dir()), "nothing should be installed");
+    assert(GyllirCache(root-> archive.parent().push("cache")).partialInstalls().len == 0us,
+           "the temporary directory of the installation should be gone");
+}
+
+__test wasi_sdk_refused_without_its_tools {
+    // An archive lacking a tool gyllir runs is not a wasi-sdk
+    let archive   = mkFakeWasiSdk(without-> defaults::__WASI_SDK_LD__);
+    let installer = fakeWasiInstaller(archive, sha256Of(archive));
+
+    let mut msg = "";
+    {
+        installer.install();
+    } catch {
+        a: &AssertError => { msg = a.msg; }
+    }
+
+    assert(msg == "the archive of wasi-sdk " ~ defaults::__WASI_SDK_VERSION__ ~ " has no " ~ defaults::__WASI_SDK_LD__,
+           "unexpected error: " ~ msg);
+    assert(!fs::exists(installer.dir()), "nothing should be installed");
+}
+
+__test wasi_sdk_not_downloaded_offline {
+    let archive   = mkFakeWasiSdk();
+    let installer = fakeWasiInstaller(archive, sha256Of(archive));
+    let mut msg = "";
+    {
+        installer.install(offline-> true);
+    } catch {
+        a: &AssertError => { msg = a.msg; }
+    }
+
+    assert(msg == "wasi-sdk " ~ defaults::__WASI_SDK_VERSION__ ~ " is not installed in the gyllir cache, it cannot be "
+           ~ "downloaded offline (set WASI_SDK_PATH to the root of a wasi-sdk)",
+           "unexpected error: " ~ msg);
+}
+
+__test wasi_sdk_refused_on_an_unknown_host {
+    let installer = WasiSdkInstaller(cache-> GyllirCache(root-> fs::tempDirectory(prefix-> "gyllir_wasi_")), machine-> "riscv32");
+    let mut msg = "";
+    {
+        installer.install();
+    } catch {
+        a: &AssertError => { msg = a.msg; }
+    }
+
+    assert(msg == "there is no release of the wasi-sdk for a 'riscv32' host, set WASI_SDK_PATH to the root of one",
+           "unexpected error: " ~ msg);
+}
+
+__test wasi_sdk_partial_install_is_pruned {
+    let cache = GyllirCache(root-> fs::tempDirectory(prefix-> "gyllir_cache_"));
+    fs::createDir(cache.root.push("wasi-sdk/.35.0.abc"), recursive-> true);
+    fs::createDir(cache.root.push("wasi-sdk/35.0"), recursive-> true);
+
+    let partial = cache.partialInstalls();
+    assert(partial.len == 1us && partial[0].file() == ".35.0.abc", "unexpected partial installs");
+}
+
+__test wasi_sdk_of_the_run {
+    // The sdk of the user wins, gyllir's own release being installed, and handed to brokkr through
+    // the environment, only when the user sets none. The tools of a WebAssembly target are the ones
+    // of that sdk, the host's for the others. One test, as it changes the environment of the process
+    let previous = unsafe { env::getVar(defaults::__WASI_SDK_ENV_VAR__) };
+    {
+        let archive = mkFakeWasiSdk();
+        let cfg     = mkConfig("web", "executable");
+        let wasm    = Target("web", BuildType("executable"), flags-> copy ["--target", "wasm32-wasip1"]);
+        let host    = Target("cli", BuildType("executable"));
+
+        // the user's, left untouched
+        let user = fs::tempDirectory(prefix-> "gyllir_user_sdk_");
+        for t in [defaults::__WASI_SDK_CLANG__, defaults::__WASI_SDK_AR__, defaults::__WASI_SDK_LD__] {
+            writeSource(user.push(t), "#!/bin/sh\n");
+        }
+
+        env::setVar(defaults::__WASI_SDK_ENV_VAR__, user.toStr());
+        let dmut mgr = copy GyllirManager(copy ["gyllir", "build"], wasiInstaller-> fakeWasiInstaller(archive, sha256Of(archive)));
+        assert(mgr:.wasiSdk() == user, "the sdk of the user should be used");
+        assert(!fs::exists(archive.parent().push("cache")), "no sdk should be installed when the user sets one");
+
+        let wasmBuilder = RepoBuilder(Path("."), mkBuildArgs(), cfg, wasm, forUnitTest-> false);
+        let hostBuilder = RepoBuilder(Path("."), mkBuildArgs(), cfg, host, forUnitTest-> false);
+        assert(wasmBuilder.archiver(mgr) == user.push(defaults::__WASI_SDK_AR__).toStr(), "a WebAssembly target archives with llvm-ar");
+        assert(wasmBuilder.linker(mgr) == user.push(defaults::__WASI_SDK_LD__).toStr(), "a WebAssembly target merges with wasm-ld");
+        assert(hostBuilder.archiver(mgr) == "ar" && hostBuilder.linker(mgr) == "ld", "a host target keeps the tools of the host");
+
+        let docBuilder = RepoBuilder(Path("."), mkBuildArgs(), cfg, wasm, forUnitTest-> false, forDoc-> true);
+        assert(!docBuilder.usesWasiSdk(), "a doc build generates no code, it needs no sdk");
+
+        // a user's sdk lacking a tool is refused
+        fs::removeFile(user.push(defaults::__WASI_SDK_LD__));
+        let dmut broken = copy GyllirManager(copy ["gyllir", "build"]);
+        let mut msg = "";
+        {
+            broken:.wasiSdk();
+        } catch {
+            a: &AssertError => { msg = a.msg; }
+        }
+
+        assert(msg == "WASI_SDK_PATH names '" ~ user.toStr() ~ "', which is not a wasi-sdk: it lacks one of bin/clang, bin/llvm-ar "
+               ~ "and bin/wasm-ld (unset it to let gyllir install one)",
+               "unexpected error: " ~ msg);
+
+        // none set by the user: gyllir's release
+        env::removeVar(defaults::__WASI_SDK_ENV_VAR__);
+        let dmut own = copy GyllirManager(copy ["gyllir", "build"], wasiInstaller-> fakeWasiInstaller(archive, sha256Of(archive)));
+        let installed = own:.wasiSdk();
+        assert(installed == archive.parent().push("cache/wasi-sdk").push(defaults::__WASI_SDK_VERSION__),
+               "unexpected sdk: " ~ installed.toStr());
+        assert(unsafe { env::getVar(defaults::__WASI_SDK_ENV_VAR__) } == installed.toStr(),
+               "the installed sdk should be handed to brokkr through the environment");
+        assert(wasmBuilder.archiver(own) == installed.push(defaults::__WASI_SDK_AR__).toStr(), "unexpected archiver");
+    } exit {
+        if (previous != "") {
+            env::setVar(defaults::__WASI_SDK_ENV_VAR__, previous);
+        } else {
+            env::removeVar(defaults::__WASI_SDK_ENV_VAR__);
+        }
+    }
+}

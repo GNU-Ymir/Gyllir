@@ -114,6 +114,17 @@ pub record RepoBuilder {
 
         // a doc build or a dry run generates no code, the compiler is not even asked
         let ylib = !self._forDoc && !self._dry && context:.writesLibraryOfYIL(self._cfg.compiler);
+        if (self.usesWasiSdk()) {
+            {
+                context:.wasiSdk();
+            } catch {
+                err: &AssertError => {
+                    utils::log::error("Error", "target '", self._target.name, "' is built for ", self._target.triple(), ": ", err.msg);
+                    etc::c::process::_yrt_exit(-1);
+                }
+            }
+        }
+
         self.runCommands(alias context, post-> false);
         let (srcPath, cacheDir) = {
             if (self._forDoc) {
@@ -144,6 +155,30 @@ pub record RepoBuilder {
         self.runCommands(alias context, post-> true);
 
         return (context.uniquePaths(includes ~ [srcPath]), context.uniquePaths(finalLinks));
+    }
+
+    /**
+     * @returns: true iif the build runs the tools of a wasi-sdk: the target is compiled for
+     *    WebAssembly, and the build generates code(not a doc build nor a dry run)
+     * */
+    pub fn usesWasiSdk(self)-> bool {
+        self._target.isWasm() && !self._forDoc && !self._dry
+    }
+
+    /**
+     * @returns: the archiver of the libraries of the target: the 'llvm-ar' of the wasi-sdk of the run
+     *    for a WebAssembly target, the 'ar' of the host for the others
+     * */
+    pub fn archiver(self, context: &GyllirManager)-> [c8] {
+        if (self.usesWasiSdk()) { context.wasiSdkTool(defaults::__WASI_SDK_AR__) } else { defaults::__AR_COMMAND__ }
+    }
+
+    /**
+     * @returns: the linker merging the objects of the blocks of YIL of the target: the 'wasm-ld' of the
+     *    wasi-sdk of the run for a WebAssembly target, the 'ld' of the host for the others
+     * */
+    pub fn linker(self, context: &GyllirManager)-> [c8] {
+        if (self.usesWasiSdk()) { context.wasiSdkTool(defaults::__WASI_SDK_LD__) } else { defaults::__LD_COMMAND__ }
     }
 
     /**
@@ -1213,7 +1248,7 @@ pub record RepoBuilder {
 
         if (success) {
             let options = copy ["-r", "-o", dstFile.toStr()] ~ copy [p.toStr() for p in parts];
-            success = context.runProcess(defaults::__LD_COMMAND__, options, cwd-> self._cwd, verbose-> self._verbose);
+            success = context.runProcess(self.linker(context), options, cwd-> self._cwd, verbose-> self._verbose);
         }
 
         for p in parts if fs::isFile(p) {
@@ -1453,7 +1488,7 @@ pub record RepoBuilder {
             let mut arOptions = copy ["rcs", resultFile.toStr(), createdTmp];
             arOptions ~= copy [o.toStr() for o in cObjects];
 
-            if (!context.runProcess(defaults::__AR_COMMAND__, arOptions, cwd-> self._cwd, verbose-> self._verbose)) {
+            if (!context.runProcess(self.archiver(context), arOptions, cwd-> self._cwd, verbose-> self._verbose)) {
                 utils::log::error("Error", "failed to archive C sources into '", resultFile.toStr(), "'");
                 etc::c::process::_yrt_exit(-1);
             }
@@ -1482,7 +1517,7 @@ pub record RepoBuilder {
 
         let mut arOptions = copy ["rcs", archive.toStr(), object.toStr()];
         arOptions ~= copy [o.toStr() for o in cObjects];
-        if (!context.runProcess(defaults::__AR_COMMAND__, arOptions, cwd-> self._cwd, verbose-> self._verbose)) {
+        if (!context.runProcess(self.archiver(context), arOptions, cwd-> self._cwd, verbose-> self._verbose)) {
             utils::log::error("Error", "failed to archive the static library into '", archive.toStr(), "'");
             etc::c::process::_yrt_exit(-1);
         }
@@ -1532,7 +1567,7 @@ pub record RepoBuilder {
 
         let mut arOptions = copy ["rcs", cArchive.toStr()];
         arOptions ~= copy [o.toStr() for o in cObjects];
-        if (!context.runProcess(defaults::__AR_COMMAND__, arOptions, cwd-> self._cwd, verbose-> self._verbose)) {
+        if (!context.runProcess(self.archiver(context), arOptions, cwd-> self._cwd, verbose-> self._verbose)) {
             utils::log::error("Error", "failed to archive C sources into '", cArchive.toStr(), "'");
             etc::c::process::_yrt_exit(-1);
         }

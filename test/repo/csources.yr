@@ -211,6 +211,32 @@ __test target_cflags_appended_last {
            "the c-flags of the target should come last, after the debug/release flag");
 }
 
+/**
+ * @returns: the options compiling a C source of a library target declaring 'flags' and 'cFlags'
+ * */
+fn compileOptionsOf(flags: [[c8]], cFlags: [[c8]])-> [[c8]]
+    throws AssertError
+{
+    let target = Target("web", BuildType("library"), flags-> flags, cFlags-> cFlags);
+    CSourceBuilder(GyllirPackageConfiguration::empty(), Path("/project"), copy Dict(), target, false, 1u32)
+        .createCompileOptions(Path("/project/csrc/one.c"), Path("/project/one.o"))
+}
+
+__test c_sources_compiled_for_the_triple_of_their_target {
+    // The C sources of a target compiled for another triple are compiled for it too, unless its
+    // "c-flags" name a triple of their own
+
+    assert(compileOptionsOf(copy ["-O2", "--target", "wasm32-wasip1"], copy ["-DFOO"])
+           == copy ["-c", "-fPIC", "-o", "/project/one.o", "/project/csrc/one.c", "-g", "--target", "wasm32-wasip1", "-DFOO"],
+           "the C sources should be compiled for the triple of the target");
+    assert(compileOptionsOf(copy ["--target=wasm32-wasip1"], copy ["--target=wasm32-wasip2"])
+           == copy ["-c", "-fPIC", "-o", "/project/one.o", "/project/csrc/one.c", "-g", "--target=wasm32-wasip2"],
+           "the triple of the c-flags should be the only one");
+    assert(compileOptionsOf(copy ["-O2"], [])
+           == copy ["-c", "-fPIC", "-o", "/project/one.o", "/project/csrc/one.c", "-g"],
+           "the C sources of a host target name no triple");
+}
+
 /*!
  * ====================================================================================================
  * ====================================================================================================
