@@ -114,8 +114,14 @@ calls `run()`; every sub-command is dispatched and implemented from there.
     `__FIRST_BROKKR_RELEASE__` — or names a binary, `bin`, exclusive with both; the top level
     `compiler = "..."` string and a `[std]` table are refused with a hint on the root package, and
     ignored on another one (`GyllirPackageConfiguration(cfg, root-> false)`, a dependency or a
-    sub-package), which lists them in `ignored` for the manager to warn of once; `setCompiler` being what the manager points at the installed
-    driver, never serialized), `package-root`/`test-root`, `BuildType` (`type.yr`, executable/library/shared/static: a `static` target is the `.a` of what gyllir
+    sub-package), which lists them in `ignored` for the manager to warn of once, with the `warnings`; `setCompiler` being what the manager points at the installed
+    driver, never serialized), the `[gyllir]` table (`version`, the release of gyllir the package is
+    written for, the oldest one reading it, `hasGyllirVersion`/`gyllirVersion`: read before every
+    other entry and compared against `__GYLLIR_VERSION__`, which lives here, the constructor's
+    `gyllir` parameter in the tests — a later one is refused on the root package, so that a manifest
+    of a later gyllir is refused for that reason rather than for an entry this one does not know, and
+    only listed in `warnings` on another one, unless its manifest does not read; an earlier major is a
+    warning; written by `gyllir init`), `package-root`/`test-root`, `BuildType` (`type.yr`, executable/library/shared/static: a `static` target is the `.a` of what gyllir
     does not build, never linked by a package), the optional `registry`
     `Url` (the repository the doc pages link their sources to, invalid when undeclared), `Version`, authors, C `libraries`, `DependencyList`, `CustomCommandList`.
     The top level `output-dir` is not exclusive with `[targets.*]`: `targets()` hands each target
@@ -199,7 +205,8 @@ calls `run()`; every sub-command is dispatched and implemented from there.
     entry that still holds is honored without contacting any remote: a pinned commit already in
     `.deps/<name>` is checked out. The std lib is the one the compiler ships, nothing resolves it.
   - `init.yr` — `RepoInitializer`: interactively prompts for project metadata and writes
-    `gyllir.toml`, `src/`, `test/`, `.gitignore`, then `git init`+commit.
+    `gyllir.toml` (with a `[gyllir]` table naming the running release), `src/`, `test/`,
+    `.gitignore`, then `git init`+commit.
   - `builder.yr` — `RepoBuilder`: the largest file in the repo: resolves dependencies, invokes
     `brokkr`, and manages the `.target/{debug,release,unit_debug,unit_coverage,unit_release}` build cache.
     A module is recompiled when a source its `.deps` lists (written by `brokkr -fdump-deps`, every

@@ -54,7 +54,10 @@ version = "&gt;=1.2.0"
 url = "git:https://github.com/example/somelib"
 
 [commands]
-set-version = { cmd = "./tools/set-version.sh", post = false }</code></pre>
+set-version = { cmd = "./tools/set-version.sh", post = false }
+
+[gyllir]
+version = "1.21.0"</code></pre>
 
 <h2>Package identity</h2>
 
@@ -69,6 +72,7 @@ set-version = { cmd = "./tools/set-version.sh", post = false }</code></pre>
     <tr id="authors"><td><code>authors</code></td><td>array of strings</td><td>no</td><td>The authors of the package.</td></tr>
     <tr id="output-dir"><td><code>output-dir</code></td><td>string</td><td>no</td><td>The directory the artifacts of every target are written to — executables, <code>lib&lt;output&gt;.a</code> archives and <code>&lt;output&gt;.test</code> binaries — relative to the package directory unless absolute, and created when missing. Defaults to <code>"."</code>, the package directory itself. Unlike the keys <a href="#exclusivity">below</a>, it sits next to <a href="targets.html"><code>[targets.*]</code></a> tables: a target declaring its own <a href="targets.html#output-dir"><code>output-dir</code></a> takes precedence, and <a href="cli.html#output-dir"><code>--output-dir</code></a> overrides both for one invocation.</td></tr>
     <tr id="compiler"><td><code>compiler</code></td><td>string or table</td><td>no</td><td>The compiler binary Gyllir drives, looked up on <code>PATH</code>. Defaults to <code>"gyc"</code>. A <a href="#compiler-release"><code>[compiler]</code></a> table pins a release of gyc instead, which Gyllir installs itself.</td></tr>
+    <tr id="gyllir"><td><code>gyllir</code></td><td>table</td><td>no</td><td>The release of Gyllir the package is written for, an older Gyllir refusing it — see <a href="#gyllir-release"><code>[gyllir]</code></a>.</td></tr>
 </table>
 </div>
 
@@ -232,6 +236,26 @@ fails stops the install. There is no <code>post</code>: everything runs after th
 <code>{{prefix}}</code>, the absolute directory the package is installed under
 (<code>--prefix</code>, <code>/usr/local</code> by default). Without any <code>[install]</code>
 table, the executables of the package are installed into <code>&lt;prefix&gt;/bin</code>.</p>
+
+<h2 id="gyllir-release">[gyllir]</h2>
+
+<p>The release of Gyllir the package is written for, the oldest one that reads its manifest.
+<a href="getting-started.html"><code>gyllir init</code></a> writes the one that created the
+package:</p>
+
+<pre><code>[gyllir]
+version = "1.21.0"</code></pre>
+
+<ul>
+    <li><code>version</code> is a numbered release, not a filter.</li>
+    <li>A Gyllir older than that release refuses the package being built, telling which release to
+    install — even when the manifest also holds an entry it does not know, which is what a later
+    Gyllir may have added. A dependency or a sub-package requiring a later release only gets a
+    warning, as long as its manifest still reads.</li>
+    <li>A Gyllir of a later major release warns that it may read the manifest differently.</li>
+    <li>It is also the release a CI installs to build the package, read from the manifest rather than
+    from a file of its own.</li>
+</ul>
 
 <h2 id="compiler-release">[compiler]</h2>
 
