@@ -117,6 +117,10 @@ pub class GyllirManager {
     // "" until it is first needed
     let mut _compilerFingerprint: [c8] = "";
 
+    // Whether each compiler asked about so far writes and reads libraries of YIL, by compiler(see
+    // 'writesLibraryOfYIL')
+    let dmut _ylibCompilers: [[c8] => bool] = copy [];
+
     // Installs the release pinned by '[compiler]'
     let _installer: CompilerInstaller;
 
@@ -1304,6 +1308,21 @@ pub class GyllirManager {
         if (self._compilerFingerprint == "") { return ""; }
 
         "compiler = " ~ self._compilerFingerprint ~ "\n"
+    }
+
+    /**
+     * @params:
+     *    - compiler: the compiler a target is built with
+     * @returns: true iif 'compiler' writes and reads libraries of YIL(a brokkr from
+     *    '__FIRST_YLIB_RELEASE__' on): a static library target is then stored as a '.ylib', which a
+     *    dependent compiles with its own YIL. The compiler is asked once per run
+     * */
+    pub fn writesLibraryOfYIL(mut self, compiler: [c8])-> bool {
+        if let Ok(known) = self._ylibCompilers[compiler] { return known; }
+
+        let res = gyllir::args::compilerWritesLibraryOfYIL(compiler-> compiler);
+        self._ylibCompilers[compiler] = res;
+        res
     }
 
     /*!
