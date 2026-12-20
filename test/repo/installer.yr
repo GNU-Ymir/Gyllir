@@ -118,7 +118,8 @@ __test library_without_install_table_refused {
     let cfg = mkConfig("mylib", "library");
     let msg = installError(RepoInstaller(Path("/project"), mkInstallArgs(prefix-> "/tmp"), cfg, allTargets(cfg)));
 
-    assert(msg == "nothing to install: 'mylib' is a library, and the package declares no '[install.<name>]' table "
+    assert(msg == "nothing to install: 'mylib' is a library, only linked by the packages depending on it, and the "
+           ~ "package declares no '[install.<name>]' table "
            ~ "saying what installing it means",
            "unexpected error: " ~ msg);
 }
@@ -273,4 +274,28 @@ __test default_install_reads_executables_from_output_dir {
     assert(lines == copy [copy ["install", "-D", "-m", "755", "/project/bin/cli", "/opt/tool/bin/cli"],
                           copy ["install", "-D", "-m", "755", "/project/daemon", "/opt/tool/bin/daemon"]],
            "unexpected default install steps: " ~ displayed(inst));
+}
+
+__test default_install_steps_of_shared_and_static_libraries {
+    // A shared library is installed into '<prefix>/lib' like an executable, a static one without the
+    // execution bits; a library, only ever linked by the packages depending on it, is left alone
+    let cfg  = mkTargetsConfig("kit", json #{
+        "core" : {"type" : "library"},
+        "plugin" : {"type" : "shared"},
+        "bundle" : {"type" : "static"}
+    });
+    let inst = RepoInstaller(Path("/project"), mkInstallArgs(prefix-> "/opt/kit"), cfg, allTargets(cfg));
+
+    let mut lines: [[[c8]]] = [];
+    for s in inst.steps() {
+        lines ~= [s.argv];
+    }
+
+    let shared  = copy ["install", "-D", "-m", "755", "/project/libplugin.so", "/opt/kit/lib/libplugin.so"];
+    let archive = copy ["install", "-D", "-m", "644", "/project/libbundle.a", "/opt/kit/lib/libbundle.a"];
+    assert(lines.len == 2us && shared in lines && archive in lines, "unexpected default install steps: " ~ displayed(inst));
+
+    let files = copy [f.toStr() for f in inst.installedFiles()];
+    assert(files.len == 2us && "/opt/kit/lib/libplugin.so" in files && "/opt/kit/lib/libbundle.a" in files,
+           "unexpected installed files");
 }

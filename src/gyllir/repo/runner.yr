@@ -65,7 +65,11 @@ pub record RepoRunner {
             subProc:.waitBlocking()
         } else {
             if !self._target.type.isExecutable() {
-                let kind = if (self._target.type.isShared()) { "a shared library" } else { "a library" };
+                let kind = if (self._target.type.isShared()) {
+                    "a shared library"
+                } else if (self._target.type.isStatic()) {
+                    "a static library"
+                } else { "a library" };
                 throw copy AssertError("target '" ~ self._target.name
                                        ~ "' is " ~ kind ~ ", 'gyllir run' only runs an executable target");
             }

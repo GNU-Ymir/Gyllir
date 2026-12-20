@@ -15,7 +15,7 @@ use std::concurrency;
  * */
 fn libTargetsOf(cfg: GyllirPackageConfiguration)-> [[c8] => ()] {
     let dmut res: [[c8] => ()] = copy [];
-    for k, t in cfg.targets() if !t.type.isExecutable() {
+    for k, t in cfg.targets() if t.type.isLibrary() || t.type.isShared() {
         res[k] = ();
     }
 
@@ -85,14 +85,14 @@ __test local_dependency_symlinked_built_and_exported {
 
     assert(fs::isLink(app.push(defaults::__DEPENCY_DIR__).push("mylib")),
            "a local dependency should be symlinked into .deps");
-    assert(hasFile(lib, "libmylib.a"), "the dependency should have been built");
+    assert(hasFile(lib, libFile("mylib")), "the dependency should have been built");
 
     assert(includes.len == 2us, "both the dependency root file and the project's own should be exported");
     // the dependency is built through its symlink, so it exports paths rooted in ".deps"
     let depPath = app.push(defaults::__DEPENCY_DIR__).push("mylib");
     assert(includes[0] == depPath.push(defaults::__SRC_DIR__).push(defaults::__LIB_FILE__),
            "unexpected dependency root file");
-    assert(links.len == 1us && links[0] == depPath.push("libmylib.a"), "the dependency archive should be linked");
+    assert(links.len == 1us && links[0] == depPath.push(libFile("mylib")), "the dependency archive should be linked");
     assert(hasFile(app, "myapp"), "the executable should be produced");
 }
 
@@ -146,7 +146,7 @@ __test clean_all_removes_dependencies_recursively {
     let dmut mgr = copy GyllirManager(copy ["gyllir", "build"]);
 
     RepoBuilder(app, mkBuildArgs(), cfg, soleTarget(cfg), forUnitTest-> false).run(alias mgr);
-    assert(hasFile(lib, "libmylib.a"), "sanity: the dependency should have been built");
+    assert(hasFile(lib, libFile("mylib")), "sanity: the dependency should have been built");
 
     RepoCleaner(app, mkArgs(copy ["all"]), cfg).run(alias mgr);
 
@@ -155,7 +155,7 @@ __test clean_all_removes_dependencies_recursively {
     assert(!hasFile(app, "myapp"), "the executable should be removed");
 
     assert(!fs::isDir(lib.push(defaults::__CACHE_ALL_DIR__)), "the cache of the dependency should be cleaned as well");
-    assert(!hasFile(lib, "libmylib.a"), "the outputs of the dependency should be cleaned as well");
+    assert(!hasFile(lib, libFile("mylib")), "the outputs of the dependency should be cleaned as well");
 }
 
 __test run_process_verbose_logs_command {
@@ -206,7 +206,7 @@ __test dependency_resolved_through_fetched_tags {
     RepoBuilder(app, mkBuildArgs(), cfg, soleTarget(cfg), forUnitTest-> false).run(alias mgr);
 
     assert(hasFile(app, "myapp"), "the executable should be produced");
-    assert(hasFile(lib, "libmylib.a"), "the dependency should have been built");
+    assert(hasFile(lib, libFile("mylib")), "the dependency should have been built");
 }
 
 /*!
@@ -841,11 +841,11 @@ __test build_targets_produces_artifact_per_target {
     assert(built.len == 3us, "every selected target should be reported as built");
     assert(built[0].name == "mylib", "a linked target should be built before the one linking it");
 
-    assert(hasFile(dir, "libmylib.a"), "the library target should produce its archive");
+    assert(hasFile(dir, libFile("mylib")), "the library target should produce its archive");
     assert(hasFile(dir, "cli") && hasFile(dir, "tool"), "both executable targets should produce their binary");
     assert(hasCacheFile(dir, "cli", defaults::__CACHE_DEBUG_DIR__, "cli.a"),
            "every target should cache under its own name");
-    assert(hasCacheFile(dir, "mylib", defaults::__CACHE_DEBUG_DIR__, "mylib.a"),
+    assert(hasCacheFile(dir, "mylib", defaults::__CACHE_DEBUG_DIR__, cachedLibFile("mylib")),
            "every target should cache under its own name");
 }
 
@@ -902,7 +902,7 @@ __test build_targets_single_target_builds_links_only {
 
     assert(built.len == 1us && built[0].name == "cli", "only the named target should be reported as built");
     assert(hasFile(dir, "cli"), "the named target should be built");
-    assert(hasFile(dir, "libmylib.a"), "the target it links should be built first");
+    assert(hasFile(dir, libFile("mylib")), "the target it links should be built first");
     assert(!hasFile(dir, "tool"), "an unrelated target should be left alone");
 }
 
@@ -939,10 +939,10 @@ __test build_targets_dependency_skips_executable_targets {
     let (includes, links) = RepoBuilder(app, mkBuildArgs(), cfg, soleTarget(cfg), forUnitTest-> false).run(alias mgr);
 
     let depPath = app.push(defaults::__DEPENCY_DIR__).push("multi");
-    assert(fs::isFile(depPath.push("libmylib.a")), "the library target of the dependency should be built");
+    assert(fs::isFile(depPath.push(libFile("mylib"))), "the library target of the dependency should be built");
     assert(!fs::isFile(depPath.push("cli")), "an executable target of a dependency should not be built");
 
-    assert(links.len == 1us && links[0] == depPath.push("libmylib.a"), "only the library archive should be linked");
+    assert(links.len == 1us && links[0] == depPath.push(libFile("mylib")), "only the library archive should be linked");
     assert(includes.len == 2us, "the root file of the library target and the one of the project should be exported");
     assert(hasFile(app, "myapp"), "the executable should be produced");
 }
@@ -970,8 +970,8 @@ __test link_targets_absent_links_every_library {
     let (_, links) = RepoBuilder(app, mkBuildArgs(), cfg, soleTarget(cfg), forUnitTest-> false).run(alias mgr);
 
     let depPath = app.push(defaults::__DEPENCY_DIR__).push("multilib");
-    assert(fs::isFile(depPath.push("libfoo.a")), "libfoo should be built");
-    assert(fs::isFile(depPath.push("libbar.a")), "libbar should be built");
+    assert(fs::isFile(depPath.push(libFile("foo"))), "libfoo should be built");
+    assert(fs::isFile(depPath.push(libFile("bar"))), "libbar should be built");
     assert(links.len == 2us, "both archives should be linked");
 }
 
@@ -989,10 +989,10 @@ __test link_targets_narrows_to_named_subtargets {
     let (includes, links) = RepoBuilder(app, mkBuildArgs(), cfg, soleTarget(cfg), forUnitTest-> false).run(alias mgr);
 
     let depPath = app.push(defaults::__DEPENCY_DIR__).push("multilib");
-    assert(fs::isFile(depPath.push("libfoo.a")), "the selected target should be built");
-    assert(!fs::isFile(depPath.push("libbar.a")), "the target left out of \"link-targets\" should not be built");
+    assert(fs::isFile(depPath.push(libFile("foo"))), "the selected target should be built");
+    assert(!fs::isFile(depPath.push(libFile("bar"))), "the target left out of \"link-targets\" should not be built");
 
-    assert(links.len == 1us && links[0] == depPath.push("libfoo.a"), "only the selected archive should be linked");
+    assert(links.len == 1us && links[0] == depPath.push(libFile("foo")), "only the selected archive should be linked");
     assert(includes.len == 2us, "only the selected target's root file and the project's own should be exported");
     assert(hasFile(app, "myapp"), "the executable should be produced");
 }
@@ -1067,7 +1067,7 @@ __test link_targets_names_synthesized_target {
     let (includes, links) = RepoBuilder(app, mkBuildArgs(), cfg, soleTarget(cfg), forUnitTest-> false).run(alias mgr);
 
     let depPath = app.push(defaults::__DEPENCY_DIR__).push("mylib");
-    assert(links.len == 1us && links[0] == depPath.push("libmylib.a"), "the synthesized target should still be linked");
+    assert(links.len == 1us && links[0] == depPath.push(libFile("mylib")), "the synthesized target should still be linked");
     assert(includes.len == 2us, "both root files should still be exported");
     assert(hasFile(app, "myapp"), "the executable should be produced");
 }
@@ -1129,7 +1129,7 @@ __test override_takes_a_git_dependency_from_a_local_checkout {
 
     let depPath = app.push(defaults::__DEPENCY_DIR__).push("mylib");
     assert(fs::isLink(depPath), "the clone should be replaced by a link to the local checkout");
-    assert(hasFile(checkout, "libmylib.a"), "the local checkout should be the one built");
+    assert(hasFile(checkout, libFile("mylib")), "the local checkout should be the one built");
 
     let locked = lockedPackage(app, "mylib");
     assert(locked.url.type == UrlType::GIT && locked.sha == pinned.sha,
@@ -1325,9 +1325,9 @@ __test library_built_into_output_dir_is_linked_by_its_dependent {
     let (_, links) = RepoBuilder(app, mkBuildArgs(), cfg, soleTarget(cfg), forUnitTest-> false).run(alias mgr);
 
     let depPath = app.push(defaults::__DEPENCY_DIR__).push("mylib");
-    assert(hasFile(lib, "out/lib/libmylib.a") && !hasFile(lib, "libmylib.a"),
+    assert(hasFile(lib, "out/lib/" ~ libFile("mylib")) && !hasFile(lib, libFile("mylib")),
            "the dependency should write its archive to its output directory");
-    assert(links.len == 1us && links[0] == depPath.push("out").push("lib").push("libmylib.a"),
+    assert(links.len == 1us && links[0] == depPath.push("out").push("lib").push(libFile("mylib")),
            "the archive should be linked from the output directory of the dependency");
     assert(hasFile(app, "myapp"), "the dependent, declaring no output directory, should be produced in its root");
 }
@@ -1341,9 +1341,9 @@ __test output_dir_override_moves_every_target {
     let dmut mgr = copy GyllirManager(copy ["gyllir", "build"]);
     mgr:.buildTargets(multi, mkBuildArgs(), cfg, copy ["cli" => ()]);
 
-    assert(hasFile(multi, "build/out/libmylib.a") && hasFile(multi, "build/out/cli"),
+    assert(hasFile(multi, "build/out/" ~ libFile("mylib")) && hasFile(multi, "build/out/cli"),
            "every target should write to the overridden directory, the linked library included");
-    assert(!hasFile(multi, "libmylib.a") && !hasFile(multi, "cli"), "nothing should be produced in the root");
+    assert(!hasFile(multi, libFile("mylib")) && !hasFile(multi, "cli"), "nothing should be produced in the root");
     assert(RepoRunner(multi, copy Dict(), cfg, namedTarget(cfg, "cli"), false).run() == 0,
            "the executable linking the library of the output directory should run");
 }
@@ -1434,7 +1434,7 @@ __test shared_target_leaves_host_provided_out {
     let dmut mgr = copy GyllirManager(copy ["gyllir", "build"]);
     let (_, _, links) = mgr:.buildTargets(dir, mkBuildArgs(), cfg, copy ["game" => ()]);
 
-    assert(links.len == 2us && links[0] == dir.push("libgame.so") && links[1] == dir.push("libengine.a"),
+    assert(links.len == 2us && links[0] == dir.push("libgame.so") && links[1] == dir.push(libFile("engine")),
            "the shared library and what it leaves to its host should be handed on");
 
     let dmut nm = copy SubProcess("nm", copy ["--defined-only", "-D", dir.push("libgame.so").toStr()]);
@@ -1454,4 +1454,42 @@ __test shared_target_leaves_host_provided_out {
     let dmut proc = copy SubProcess(dir.push("host").toStr(), [], cwd-> dir);
     proc:.start();
     assert(proc:.waitBlocking() == 0, "the executable should define what the shared library left to it");
+}
+
+fn mkStaticTargetConfig()-> GyllirPackageConfiguration
+    throws AssertError
+{
+    mkTargetsConfig("kit", json #{
+        "core" : {"type" : "library"},
+        "bundle" : {"type" : "static", "targets" : ["core"]}
+    })
+}
+
+__test select_dependency_targets_leaves_static_out {
+    // A dependency linking every library of a package links none of its static libraries, which are
+    // only meant for what gyllir does not build
+    let mgr = copy GyllirManager(copy ["gyllir", "build"]);
+    let cfg = mkStaticTargetConfig();
+    let dep = Dependency(VersionFilter(copy ["*"]), Url("local:some/dir"));
+
+    let selected = mgr.selectDependencyTargets("kit", dep, cfg.targets(), libTargetsOf(cfg));
+    assert(selected.len == 1us && "core" in selected, "only the library should be linked");
+}
+
+__test select_dependency_targets_static_rejected {
+    // A "link-targets" naming a static target of the dependency is rejected, saying why
+    let mgr = copy GyllirManager(copy ["gyllir", "build"]);
+    let cfg = mkStaticTargetConfig();
+    let dep = Dependency(VersionFilter(copy ["*"]), Url("local:some/dir"), targets-> copy ["bundle"]);
+
+    let mut msg = "";
+    {
+        mgr.selectDependencyTargets("kit", dep, cfg.targets(), libTargetsOf(cfg));
+    } catch {
+        a: &AssertError => { msg = a.msg; }
+    }
+
+    assert(msg == "dependency 'kit' links target 'bundle', which is not a library, a static library is only meant "
+           ~ "for what gyllir does not build",
+           "unexpected error: " ~ msg);
 }

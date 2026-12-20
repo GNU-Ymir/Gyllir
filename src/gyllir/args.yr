@@ -211,6 +211,30 @@ pub fn brokkrVersionOfLine(line: [c8])-> [c8] {
 
 /**
  * @params:
+ *    - line: the first line of a compiler's '--version' output
+ * @returns: true iif the compiler is a brokkr writing and reading libraries of YIL('.ylib'), a
+ *    release from '__FIRST_YLIB_RELEASE__' on
+ * */
+pub fn writesLibraryOfYILOfLine(line: [c8])-> bool {
+    let version = brokkrVersionOfLine(line);
+    if (version == "") { return false; }
+
+    let v = gyllir::config::version::Version(version);
+    v.isNumbered() && v >= gyllir::config::version::Version(__FIRST_YLIB_RELEASE__)
+}
+
+/**
+ * @params:
+ *    - compiler: the name of the compiler binary
+ * @returns: true iif the compiler writes and reads libraries of YIL(see 'writesLibraryOfYILOfLine'),
+ *    false when it cannot be run
+ * */
+pub fn compilerWritesLibraryOfYIL(compiler: [c8] = __DEFAULT_COMPILER__)-> bool {
+    writesLibraryOfYILOfLine(compilerVersion(compiler-> compiler))
+}
+
+/**
+ * @params:
  *    - line: a single line of a compiler's '--version' output
  * @returns: the version on 'line' if it reads "Midgard version <version> ...", "" otherwise
  * */

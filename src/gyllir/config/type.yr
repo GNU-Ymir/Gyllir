@@ -3,13 +3,15 @@ in type;
 use std::{config, stream};
 
 /**
- * Enum defining the type of the target: an executable, a static library linked into the packages
- * depending on it, or a shared library loaded by a host at run time
+ * Enum defining the type of the target: an executable, a library linked into the packages depending
+ * on it, a shared library loaded by a host at run time, or a static library for whatever is not built
+ * by gyllir
  * */
 enum BuildTypeEnum
 | EXECUTABLE = (0u8, "executable")
 | LIBRARY    = (1u8, "library")
-| SHARED     = (2u8, "shared");
+| SHARED     = (2u8, "shared")
+| STATIC     = (3u8, "static");
 
 /**
  * Record used to transform configuration into a build type
@@ -62,7 +64,8 @@ pub record BuildType {
     }
 
     /**
-     * @returns: true iif the target is a static library, 'lib<output>.a'
+     * @returns: true iif the target is a library linked into the packages depending on it,
+     *    'lib<output>.ylib'('lib<output>.a' with a compiler writing no library of YIL)
      * */
     pub fn isLibrary(self)-> bool {
         self._type == BuildTypeEnum::LIBRARY.0
@@ -77,7 +80,17 @@ pub record BuildType {
     }
 
     /**
-     * @returns: the name the type is declared with in a gyllir.toml("executable", "library", "shared")
+     * @returns: true iif the target is a static library, 'lib<output>.a', holding its code and the
+     *    code of the libraries it links: an artifact for what gyllir does not build, which no package
+     *    links
+     * */
+    pub fn isStatic(self)-> bool {
+        self._type == BuildTypeEnum::STATIC.0
+    }
+
+    /**
+     * @returns: the name the type is declared with in a gyllir.toml("executable", "library", "shared",
+     *    "static")
      * */
     pub fn name(self)-> [c8] {
         for i in BuildTypeEnum::__members__ {

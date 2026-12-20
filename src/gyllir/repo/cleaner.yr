@@ -96,12 +96,15 @@ pub record RepoCleaner {
      * */
     prv fn cleanTargetOutputs(self, target: Target) {
         let output = target.outputName();
-        let outFile = target.artifactPath(self._cwd, defaults::artifactFileName(target.type, output));
+        for name in defaults::artifactFileNames(target.type, output) {
+            let outFile = target.artifactPath(self._cwd, name);
+            if (!fs::isFile(outFile)) { continue; }
 
-        utils::log::info("Removing", "output file ", outFile.toStr());
-        {
-            fs::removeFile(outFile);
-        }?;
+            utils::log::info("Removing", "output file ", outFile.toStr());
+            {
+                fs::removeFile(outFile);
+            }?;
+        }
 
         let testFile = target.artifactPath(self._cwd, output ~ defaults::__TEST_EXECUTABLE_SUFFIX__);
         utils::log::info("Removing", "test file ", testFile.toStr());

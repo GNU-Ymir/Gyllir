@@ -117,6 +117,10 @@ pub class GyllirManager {
     // "" until it is first needed
     let mut _compilerFingerprint: [c8] = "";
 
+    // Whether each compiler asked about so far writes and reads libraries of YIL, by compiler(see
+    // 'writesLibraryOfYIL')
+    let dmut _ylibCompilers: [[c8] => bool] = copy [];
+
     // Installs the release pinned by '[compiler]'
     let _installer: CompilerInstaller;
 
@@ -967,7 +971,7 @@ pub class GyllirManager {
      *    - args: the configuration of the sub command
      *    - p: the path target
      *    - sub: the target of the sub-package the link names('lib' of 'core.lib'), "" to link every
-     *      static library of the sub-package. It is itself qualified when it names a path target of
+     *      library of the sub-package. It is itself qualified when it names a path target of
      *      the sub-package('sub.lib' of 'core.sub.lib')
      *    - dry: true to resolve the dependencies without compiling anything
      * @returns:
@@ -975,7 +979,7 @@ pub class GyllirManager {
      *    - .1: the archives to link against them
      * @throws:
      *    - AssertError: the sub-package does not declare the named target, the named target is an
-     *      executable, or nothing is named and the sub-package declares no static library
+     *      executable or a static library, or nothing is named and the sub-package declares no library
      * */
     prv fn linkPathTarget(mut self, cwd: Path, args: &Config, p: PathTarget, sub: [c8], dry: bool)-> ([Path], [Path])
         throws AssertError, RecursiveDependency
@@ -991,18 +995,21 @@ pub class GyllirManager {
 
         let dmut selection: [[c8] => ()] = copy [];
         if (sub == "") {
-            for k, t in targets if !t.type.isExecutable() && !t.type.isShared() {
+            for k, t in targets if t.type.isLibrary() {
                 selection[k] = ();
             }
 
             if (selection.len == 0us) {
                 throw copy AssertError("target '" ~ p.name ~ "' is linked, but its sub-package in '" ~ p.path
-                                       ~ "' declares no static library, " ~ self.allTargetNames(conf));
+                                       ~ "' declares no library, " ~ self.allTargetNames(conf));
             }
         } else if let Ok(t) = targets[head] {
-            if (rest != "" || t.type.isExecutable()) {
+            if (rest != "" || !(t.type.isLibrary() || t.type.isShared())) {
+                let why = if (t.type.isStatic()) {
+                    ", a static library is only meant for what gyllir does not build"
+                } else { "" };
                 throw copy AssertError("target '" ~ p.name ~ "." ~ sub ~ "' is linked, but '" ~ head
-                                       ~ "' of the sub-package in '" ~ p.path ~ "' is not a library");
+                                       ~ "' of the sub-package in '" ~ p.path ~ "' is not a library" ~ why);
             }
 
             selection[head] = ();
@@ -1304,6 +1311,21 @@ pub class GyllirManager {
         if (self._compilerFingerprint == "") { return ""; }
 
         "compiler = " ~ self._compilerFingerprint ~ "\n"
+    }
+
+    /**
+     * @params:
+     *    - compiler: the compiler a target is built with
+     * @returns: true iif 'compiler' writes and reads libraries of YIL(a brokkr from
+     *    '__FIRST_YLIB_RELEASE__' on): a static library target is then stored as a '.ylib', which a
+     *    dependent compiles with its own YIL. The compiler is asked once per run
+     * */
+    pub fn writesLibraryOfYIL(mut self, compiler: [c8])-> bool {
+        if let Ok(known) = self._ylibCompilers[compiler] { return known; }
+
+        let res = gyllir::args::compilerWritesLibraryOfYIL(compiler-> compiler);
+        self._ylibCompilers[compiler] = res;
+        res
     }
 
     /*!
@@ -1783,8 +1805,8 @@ pub class GyllirManager {
      *    - name: the name of the dependency, for error reporting
      *    - dependency: the dependency declaration, carrying the optional 'link-targets' selection
      *    - targets: every target the dependency package declares, by name
-     *    - libTargets: the non-executable ones among them, by name
-     * @returns: 'libTargets' narrowed down to 'dependency's selection, or the static libraries among
+     *    - libTargets: the libraries and shared libraries among them, by name
+     * @returns: 'libTargets' narrowed down to 'dependency's selection, or the libraries among
      *    'libTargets' when it selects none in particular (absent 'link-targets' links every one of
      *    them, a shared target being only ever linked when it is named)
      * @throws:
@@ -1811,9 +1833,12 @@ pub class GyllirManager {
 
         for t in dependency.targets {
             if (t !in libTargets) {
-                if (t in targets) {
+                if let Ok(target) = targets[t] {
+                    let why = if (target.type.isStatic()) {
+                        ", a static library is only meant for what gyllir does not build"
+                    } else { "" };
                     throw copy AssertError("dependency '" ~ name ~ "' links target '" ~ t
-                                           ~ "', which is not a library");
+                                           ~ "', which is not a library" ~ why);
                 }
 
                 throw copy AssertError("dependency '" ~ name ~ "' links the unknown target '" ~ t ~ "', "
@@ -1894,10 +1919,10 @@ pub class GyllirManager {
             conf:.setVersion(version);
             self:.recordResolution(name, dependency, version, sha, conf);
 
-            // only the library targets of a dependency are of any use here, an executable it also
-            // declares is never linked into the package that depends on it
+            // only the library targets of a dependency are of any use here, an executable or a static
+            // library it also declares is never linked into the package that depends on it
             let dmut libTargets: [[c8] => ()] = copy [];
-            for k, t in conf.targets() if !t.type.isExecutable() {
+            for k, t in conf.targets() if t.type.isLibrary() || t.type.isShared() {
                 libTargets[k] = ();
             }
 
@@ -1941,7 +1966,7 @@ pub class GyllirManager {
                                   name,
                                   "' at '",
                                   dependency.url.path.toStr(),
-                                  "' declares no static library target, its shared ones are only linked when its "
+                                  "' declares no library target, its shared ones are only linked when its "
                                   ~ "'link-targets' names them");
                 etc::c::process::_yrt_exit(-1);
                 panic;

@@ -75,9 +75,9 @@ __test path_target_built_and_linked {
     let (built, _, _) = mgr:.buildTargets(root, mkBuildArgs(), cfg, copy ["app" => ()]);
 
     assert(built.len == 1us && built[0].name == "app", "only the selected target should be reported as built");
-    assert(hasFile(root.push("engine"), "libalpha.a") && hasFile(root.push("engine"), "libbeta.a"),
+    assert(hasFile(root.push("engine"), libFile("alpha")) && hasFile(root.push("engine"), libFile("beta")),
            "the libraries of the sub-package should be built in its own directory");
-    assert(hasCacheFile(root.push("engine"), "alpha", defaults::__CACHE_DEBUG_DIR__, "alpha.a"),
+    assert(hasCacheFile(root.push("engine"), "alpha", defaults::__CACHE_DEBUG_DIR__, cachedLibFile("alpha")),
            "the sub-package should keep its own build cache");
     assert(runIn(root, "app") == 0, "the executable should link the libraries of the sub-package");
 }
@@ -89,8 +89,8 @@ __test qualified_path_target_links_one_target {
 
     mgr:.buildTargets(root, mkBuildArgs(), cfg, copy ["app" => ()]);
 
-    assert(hasFile(root.push("engine"), "libbeta.a"), "the named target should be built");
-    assert(!hasFile(root.push("engine"), "libalpha.a"), "the other targets of the sub-package should be left alone");
+    assert(hasFile(root.push("engine"), libFile("beta")), "the named target should be built");
+    assert(!hasFile(root.push("engine"), libFile("alpha")), "the other targets of the sub-package should be left alone");
     assert(runIn(root, "app") == 0, "the executable should link the named target");
 }
 
@@ -111,7 +111,7 @@ __test selected_path_target_builds_whole_sub_package {
         assert(b.cfg.name == "engine", "a target of the sub-package should carry its configuration");
     }
 
-    assert(hasFile(root.push("engine"), "libbeta.a"), "a target nothing links should be built as well");
+    assert(hasFile(root.push("engine"), libFile("beta")), "a target nothing links should be built as well");
 }
 
 __test unknown_target_of_path_target_rejected {
@@ -353,8 +353,8 @@ __test dependency_links_path_target_named_by_link_targets {
     mgr:.buildTargets(app, mkBuildArgs(), cfg, copy ["myapp" => ()]);
 
     let engine = app.push(defaults::__DEPENCY_DIR__).push("tree").push("engine");
-    assert(hasFile(engine, "libbeta.a"), "the named target of the sub-package should be built");
-    assert(!hasFile(engine, "libalpha.a"), "the other targets of the sub-package should be left alone");
+    assert(hasFile(engine, libFile("beta")), "the named target of the sub-package should be built");
+    assert(!hasFile(engine, libFile("alpha")), "the other targets of the sub-package should be left alone");
     assert(runIn(app, "myapp") == 0, "the package should link the target of the sub-package of its dependency");
 }
 
