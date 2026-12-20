@@ -228,6 +228,29 @@ would otherwise keep the blocks it was first compiled with.</p>
 <p><code>version</code> exists only in a <code>[targets.&lt;name&gt;]</code> table: at the top level
 of the manifest, <code>version</code> is the version of the package.</p>
 
+<h3 id="package-version">The version of the package</h3>
+
+<p>Every target is also compiled with <code>-fversion=PACKAGE_VERSION=&lt;version&gt;</code>, the
+<code>version</code> of the package declaring it, as it is written (a named version too). A program
+can print its own version without keeping a copy of it in a source file:</p>
+
+<pre><code>use std::io;
+
+fn main() {
+    println("mytool ", __pragma!version_value(PACKAGE_VERSION));
+}</code></pre>
+
+<p>Each package gets its own version: a dependency is compiled with the version it was resolved at,
+the one the <code>Compiling</code> line and <a href="dependencies.html#lock">gyllir.lock</a> report,
+the sub-package of a <a href="#path-targets">path target</a> with the one of its own manifest. It
+comes after the versions the target declares, and goes wherever they go: the sources, the unittest
+build, the documentation build.</p>
+
+<p>A target declaring a version named <code>PACKAGE_VERSION</code> itself (in any case) is compiled
+with that one instead, and with none when it declares it <code>false</code>. Like the other
+versions, the version of the package is recorded with the build cache: a new version rebuilds the
+target.</p>
+
 <h2 id="c-sources-section">C sources</h2>
 
 <p>A target can compile C files and fold them into its artifact — for a library, they are archived

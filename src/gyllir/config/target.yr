@@ -370,6 +370,35 @@ pub record Target {
         self._versionTable
     }
 
+    /**
+     * @params:
+     *    - packageVersion: the version of the package declaring the target, as it is written
+     * @returns: the versions the target is compiled with, the ones declared 'false' left out: the
+     *    ones it declares, in their order, then '__PACKAGE_VERSION_IDENT__' set to 'packageVersion',
+     *    which '__pragma!version_value(PACKAGE_VERSION)' reads, unless the target declares a version
+     *    of that name itself(in any case, the compiler does not tell it apart), which wins, 'false'
+     *    turning it off
+     * */
+    pub fn compiledVersions(self, packageVersion: [c8])-> [VersionDecl] {
+        let mut res: [VersionDecl] = [];
+        let mut declared = false;
+        for v in self._version {
+            if (copy [std::char::toUpper(c) for c in v.name] == __PACKAGE_VERSION_IDENT__) {
+                declared = true;
+            }
+
+            if (v.isSet()) {
+                res ~= [v];
+            }
+        }
+
+        if (!declared) {
+            res ~= [VersionDecl(__PACKAGE_VERSION_IDENT__, kind-> VersionKind::STRING, value-> packageVersion)];
+        }
+
+        res
+    }
+
     @field
     pub fn dependencies(self)-> [[c8]] {
         self._dependencies
@@ -546,6 +575,13 @@ pub record Target {
  * sub-package ('core.lib'), which no target name can hold for that reason
  * */
 pub def __PATH_TARGET_SEPARATOR__ = '.'c8;
+
+/**
+ * The version every target is compiled with, set to the version of the package declaring it(see
+ * 'Target::compiledVersions'), so that a package reads its own version with
+ * '__pragma!version_value(PACKAGE_VERSION)' rather than keeping a copy of it in a source file
+ * */
+pub def __PACKAGE_VERSION_IDENT__ = "PACKAGE_VERSION";
 
 /**
  * A path target, declared by a '[targets.<name>]' table holding a 'path': a sub-folder of the

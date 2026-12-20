@@ -781,12 +781,21 @@ pub record RepoBuilder {
     }
 
     /**
+     * @returns: the versions the target is compiled with, the ones it sets and 'PACKAGE_VERSION',
+     *    the version of the package declaring it(see 'Target::compiledVersions')
+     * */
+    pub fn compiledVersions(self)-> [VersionDecl] {
+        self._target.compiledVersions(self._cfg.version[])
+    }
+
+    /**
      * @returns: one '-fversion=<ident>'(or '-fversion=<ident>=<value>') option per version the
-     *    target sets. They only matter to the compilation of the sources, by the time of the YIL
-     *    assembly and the link the '__pragma!has_version' blocks are long resolved
+     *    target is compiled with(see 'compiledVersions'). They only matter to the compilation of the
+     *    sources, by the time of the YIL assembly and the link the '__pragma!has_version' blocks
+     *    are long resolved
      * */
     pub fn versionOptions(self)-> [[c8]] {
-        copy ["-fversion=" ~ v for v in self._target.version]
+        copy ["-fversion=" ~ v.option() for v in self.compiledVersions()]
     }
 
     /**
@@ -1310,16 +1319,19 @@ pub record RepoBuilder {
 
     /**
      * @returns: what the build cache of the target records it was built with: the toolchain, the
-     *    versions of the target when it sets some, and its flags when it has some, in their order
-     *    since a later flag overrides an earlier one(a target setting neither keeps the stamp of
-     *    the caches written before they were recorded). A version given a value is recorded as
-     *    'NAME="VALUE"', and a flag as '"FLAG"', quoted since they can hold anything, a space included
+     *    versions it is compiled with(see 'compiledVersions': 'PACKAGE_VERSION' among them, unless
+     *    the target turns it off, so a new version of the package rebuilds the target, any module
+     *    may read it), and its flags when it has some, in their order since a later flag overrides
+     *    an earlier one(a target without flags keeps the stamp of the caches written before they
+     *    were recorded). A version given a value is recorded as 'NAME="VALUE"', and a flag as
+     *    '"FLAG"', quoted since they can hold anything, a space included
      * */
     pub fn cacheStamp(self)-> [c8] {
         let mut res = self._toolchain;
-        if (self._target.version.len != 0us) {
+        let versions = self.compiledVersions();
+        if (versions.len != 0us) {
             res = res ~ "version =";
-            for v in self._target.versionDecls if v.isSet() {
+            for v in versions {
                 res = res ~ " " ~ v.name;
                 if (v.hasValue()) {
                     res = res ~ "=" ~ quotedStamp(v.value);
