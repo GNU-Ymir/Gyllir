@@ -154,12 +154,12 @@ pub record RepoInstaller {
 
     /**
      * @returns: true iif there is something to install: the package declares '[install.<name>]'
-     *    tables, or one of the selected targets is an executable
+     *    tables, or one of the selected targets is installed by default(see 'isInstalled')
      * */
     pub fn hasSomething(self)-> bool {
         if (!self.isDefault()) { return true; }
 
-        for t in self._targets if t.type.isExecutable() {
+        for t in self._targets if isInstalled(t) {
             return true;
         }
 
@@ -217,8 +217,8 @@ pub record RepoInstaller {
         if (!self.isDefault()) { return []; }
 
         let mut res: [Path] = [];
-        for t in self._targets if t.type.isExecutable() {
-            res ~= [self.binDir().push(t.outputName())];
+        for t in self._targets if isInstalled(t) {
+            res ~= [self.installDir(t).push(installedFileName(t))];
         }
 
         res
@@ -251,7 +251,12 @@ pub record RepoInstaller {
         self.steps();
         if (!self.isDefault() || self.isDry()) { return; }
 
-        for dir in [self.binDir(), self.recordFile().parent()] {
+        let mut dirs: [Path] = [];
+        for t in self._targets if isInstalled(t) {
+            dirs ~= [self.installDir(t)];
+        }
+
+        for dir in dirs ~ [self.recordFile().parent()] {
             let existing = nearestDir(dir);
             if (!fs::isWritable(existing)) {
                 throw copy AssertError("cannot install into '" ~ dir.toStr() ~ "', '" ~ existing.toStr()
@@ -322,36 +327,44 @@ pub record RepoInstaller {
      */
 
     /**
-     * @returns: the directory the executables are installed into by default
+     * @returns: the directory the target is installed into by default: '<prefix>/bin' for an
+     *    executable, '<prefix>/lib' for a shared or a static library
      * */
-    prv fn binDir(self)-> Path {
-        self._prefix.push(defaults::__INSTALL_BIN_DIR__)
+    prv fn installDir(self, t: Target)-> Path {
+        if (t.type.isExecutable()) {
+            self._prefix.push(defaults::__INSTALL_BIN_DIR__)
+        } else {
+            self._prefix.push(defaults::__INSTALL_LIB_DIR__)
+        }
     }
 
     /**
-     * The command lines installing each selected executable into '<prefix>/bin'
+     * The command lines installing each selected target installed by default(see 'isInstalled') into
+     * its directory(see 'installDir')
      * @throws:
-     *    - AssertError: no selected target is an executable
+     *    - AssertError: no selected target is installed by default
      * */
     prv fn defaultSteps(self)-> [InstallStep]
         throws AssertError
     {
         let mut res: [InstallStep] = [];
-        for t in self._targets if t.type.isExecutable() {
+        for t in self._targets if isInstalled(t) {
+            let file = installedFileName(t);
+            let mode = if (t.type.isStatic()) { defaults::__INSTALL_DATA_MODE__ } else { defaults::__INSTALL_EXEC_MODE__ };
             let argv = copy [defaults::__INSTALL_COMMAND__,
                              "-D",
                              "-m",
-                             defaults::__INSTALL_EXEC_MODE__,
-                             t.artifactPath(self._cwd, t.outputName()).toStr(),
-                             self.binDir().push(t.outputName()).toStr()];
+                             mode,
+                             t.artifactPath(self._cwd, file).toStr(),
+                             self.installDir(t).push(file).toStr()];
 
             res ~= [InstallStep("target '" ~ t.name ~ "'", "", argv, self._cwd)];
         }
 
         if (res.len == 0us) {
             let what = if (self._targets.len == 1us) {
-                "'" ~ self._targets[0].name ~ "' is a library"
-            } else { "no selected target is an executable"s8 };
+                "'" ~ self._targets[0].name ~ "' is a library, only linked by the packages depending on it"
+            } else { "no selected target is an executable, a shared or a static library"s8 };
 
             throw copy AssertError("nothing to install: " ~ what ~ ", and the package declares no "
                                    ~ "'[install.<name>]' table saying what installing it means");
@@ -416,4 +429,22 @@ prv fn nearestDir(dir: Path)-> Path {
     }
 
     d
+}
+
+/**
+ * @returns: true iif a default install installs the target: an executable, a shared or a static
+ *    library. A library is only linked by the packages depending on it
+ * */
+fn isInstalled(t: Target)-> bool {
+    t.type.isExecutable() || t.type.isShared() || t.type.isStatic()
+}
+
+/**
+ * @returns: the artifact of the target a default install installs, under the same name
+ * */
+fn installedFileName(t: Target)-> [c8] {
+    if (t.type.isExecutable()) { return t.outputName(); }
+    if (t.type.isShared()) { return defaults::sharedLibraryFileName(t.outputName()); }
+
+    defaults::libraryFileName(t.outputName())
 }
