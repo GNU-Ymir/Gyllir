@@ -96,6 +96,32 @@ __test local_dependency_symlinked_built_and_exported {
     assert(hasFile(app, "myapp"), "the executable should be produced");
 }
 
+__test dependency_is_compiled_with_the_version_of_its_package {
+    // Each package is compiled with its own version, not the one of the package depending on it:
+    // the dependency with the version it is resolved at, here its tag, a cte assert failing to
+    // compile otherwise
+    let lib = mkLibraryProject();
+    writeSource(lib.push(defaults::__SRC_DIR__).push(defaults::__LIB_FILE__),
+                "pub mod .helper;\n\npub fn root()-> i32 {\n"
+                ~ "    cte assert(__pragma!version_value(PACKAGE_VERSION) == \"2.3.4\");\n    42\n}\n");
+    let dmut libCfg = mkConfig("mylib", "library");
+    libCfg:.setVersion(Version(2u32, 3u32, 4u32));
+    writeToml(lib, libCfg);
+    gitInit(lib);
+    GitManager(cwd-> lib).createTag("v2.3.4");
+
+    let app = mkExecutableProject("myapp");
+    writeSource(app.push(defaults::__SRC_DIR__).push(defaults::__MAIN_FILE__),
+                "fn main() {\n    cte assert(__pragma!version_value(PACKAGE_VERSION) == \"1.0.0\");\n}\n");
+    let cfg      = mkConfigWithDependency("myapp", "executable", "mylib", lib, version-> ">=2.0.0");
+    let dmut mgr = copy GyllirManager(copy ["gyllir", "build"]);
+
+    RepoBuilder(app, mkBuildArgs(), cfg, soleTarget(cfg), forUnitTest-> false).run(alias mgr);
+
+    assert(hasFile(lib, libFile("mylib")), "the dependency should be built with the version of its own package");
+    assert(hasFile(app, "myapp"), "the executable should be built with the version of its package");
+}
+
 __test resolving_dependency_twice_reuses_symlink {
     // Resolving the same dependency twice in a row reuses the symlink instead of failing on it
     let lib = mkLibraryProject();
