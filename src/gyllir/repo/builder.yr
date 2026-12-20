@@ -93,7 +93,9 @@ pub record RepoBuilder {
      *      host(its 'host-provided' ones)
      * @returns:
      *    - .0: the list of path to the root files of libraries to include for further dependency building
-     *    - .1: the list of path to the built libraries to link for further dependency building
+     *    - .1: the list of path to the built libraries to link for further dependency building: the
+     *      libraries of YIL('.ylib') among them are compiled with the YIL of what links them, the
+     *      others(C archives, shared libraries) are linked
      * */
     pub fn run(self,
                dmut context: &GyllirManager,
@@ -109,12 +111,18 @@ pub record RepoBuilder {
         let includes = context.uniquePaths(depIncludes ~ targetIncludes);
         let links    = context.uniquePaths(depLinks ~ targetLinks);
         let provided = context.uniquePaths(depHostLinks ~ hostLinks);
+
+        // a doc build or a dry run generates no code, the compiler is not even asked
+        let ylib = !self._forDoc && !self._dry && context:.writesLibraryOfYIL(self._cfg.compiler);
         self.runCommands(alias context, post-> false);
         let (srcPath, cacheDir) = {
             if (self._forDoc) {
                 self.buildSourceDoc(alias context, includes)
             } else {
-                let (srcPath, cacheDir, changedSources) = self.buildSourceDir(alias context, includes);
+                let (srcPath, cacheDir, changedSources) = self.buildSourceDir(alias context,
+                                                                              includes,
+                                                                              self.compiledLibraries(links, provided),
+                                                                              ylib-> ylib);
                 if (self._forUnitTest && !self._dry) {
                     self.buildUnitTest(alias context, srcPath, includes, changedSources);
                 }
@@ -132,23 +140,58 @@ pub record RepoBuilder {
         };
 
         let cObjects   = self.buildCSources(alias context, cacheDir);
-        let finalLinks = self.finalizeBuild(alias context, cacheDir, links, provided, cObjects);
+        let finalLinks = self.finalizeBuild(alias context, cacheDir, links, provided, cObjects, ylib-> ylib);
         self.runCommands(alias context, post-> true);
 
         return (context.uniquePaths(includes ~ [srcPath]), context.uniquePaths(finalLinks));
     }
 
     /**
+     * @returns: true iif the build stores the target as a library of YIL rather than an object: a
+     *    static library target, built as an artifact(not its unittests), with a compiler writing them
+     * @params:
+     *    - ylib: true iif the compiler writes and reads libraries of YIL
+     * */
+    pub fn writesLibraryOfYIL(self, ylib: bool)-> bool {
+        ylib && self._target.type.isLibrary() && !self._forUnitTest && !self._forDoc
+    }
+
+    /**
+     * @params:
+     *    - links: the libraries the target links
+     *    - provided: the ones among them a shared target leaves to its host
+     * @returns: the libraries of YIL among 'links' whose code is generated with the object of the
+     *    target: all of them for an executable or a unittest build, the ones it does not leave to its
+     *    host for a shared library(the executable loading it defines those). A static library holds its
+     *    own YIL only, what links it compiles the libraries it links as well
+     * */
+    pub fn compiledLibraries(self, links: [Path], provided: [Path])-> [Path] {
+        if (self._target.type.isLibrary() && !self._forUnitTest) { return []; }
+
+        let shared = self._target.type.isShared() && !self._forUnitTest;
+        let mut res: [Path] = [];
+        for l in links if defaults::isLibraryOfYIL(l) && !(shared && self.isLinkedIn(l, provided)) {
+            res ~= [l];
+        }
+
+        res
+    }
+
+    /**
      * Build the source files
      * @params:
      *    - context: the context of the compilation
-     *    - depRoots: the list of dependency root source files
+     *    - includes: the list of dependency root source files
+     *    - libraries: the libraries of YIL compiled with the YIL of the target(see 'compiledLibraries')
+     *    - ylib: true iif the compiler writes and reads libraries of YIL
      * @returns:
      *    - .0: the directory containing the result of the compilation
      *    - .1: the path to the root file
      *    - .2: the list of source files that have changed since last compilation
      * */
-    prv fn buildSourceDir(self, dmut context: &GyllirManager, includes: [Path])-> (Path, Path, [Path])
+    prv fn buildSourceDir(self, dmut context: &GyllirManager, includes: [Path], libraries: [Path], ylib: bool)-> (Path,
+                                                                                                                Path,
+                                                                                                                [Path])
         throws AssertError
     {
         let srcPath = self.findRootSourceFile();
@@ -161,7 +204,10 @@ pub record RepoBuilder {
         self.createCacheDirs(cacheDir);
 
         utils::log::info("Compiling", self._target.name, " of ", self._cfg.name, " v", self._cfg.version[]);
-        let objFile = cacheDir.push(self._target.outputName()).addExtension(defaults::__LIBRARY_EXTENSION__);
+        let writesYlib = self.writesLibraryOfYIL(ylib);
+        let objFile    = cacheDir.push(self._target.outputName()).addExtension(
+            if (writesYlib) { defaults::__YLIB_EXTENSION__ } else { defaults::__LIBRARY_EXTENSION__ }
+        );
 
         let yilDir = cacheDir.push(defaults::__YIL_DIR__);
         if !fs::isDir(yilDir) {
@@ -179,8 +225,9 @@ pub record RepoBuilder {
         // a deleted module produces no changed file, but the target still has to be relinked without it
         let pruned = self.pruneRemovedModules(cacheDir, sources);
 
-        // if something has to be compiled
-        if (changed.len != 0 || pruned || !fs::isFile(objFile)) {
+        // if something has to be compiled: the code of the libraries of YIL it links is generated
+        // with the object, which a change of one of them outdates as well
+        if (changed.len != 0 || pruned || !fs::isFile(objFile) || self.librariesChanged(objFile, libraries)) {
             utils::log::info("Compiling",
                              "target ",
                              self._target.name,
@@ -204,8 +251,15 @@ pub record RepoBuilder {
                 panic;
             }
 
-            // Create the final object file before finalization using the temporary object files created by the command
-            self.buildObject(alias context, objFile, yilDir);
+            // Create the final object file(or library of YIL) before finalization using the YIL files
+            // created by the command
+            if (writesYlib) {
+                self.buildLibraryOfYIL(alias context, objFile, yilDir);
+            } else {
+                self.buildObject(alias context, objFile, yilDir, libraries-> libraries);
+                self.recordLibraries(objFile, libraries);
+            }
+
             self.exportDepsFiles(cacheDir);
         }
 
@@ -492,6 +546,7 @@ pub record RepoBuilder {
      *    - cacheDir: the directory in which the building is done
      *    - links: the list of libraries to link
      *    - provided: the libraries, among 'links', a shared target leaves to its host
+     *    - ylib: true iif the compiler writes and reads libraries of YIL
      * @returns: the list of libraries to link for further dependencies
      * */
     prv fn finalizeBuild(self,
@@ -499,7 +554,8 @@ pub record RepoBuilder {
                          cacheDir: Path,
                          links: [Path],
                          provided: [Path],
-                         cObjects: [Path])-> [Path] {
+                         cObjects: [Path],
+                         ylib: bool = false)-> [Path] {
         // a dry run compiled nothing: there is no object to archive, and no artifact to produce out
         // of one
         if (self._forDoc || self._dry) {
@@ -525,6 +581,8 @@ pub record RepoBuilder {
             }
 
             [res] ~ dynamic ~ left
+        } else if self.writesLibraryOfYIL(ylib) {
+            links ~ self.finalizeLibraryOfYIL(alias context, cacheDir, cObjects)
         } else {
             let res = self.finalizeLibrary(alias context, cacheDir, links, cObjects);
             links ~ [res]
@@ -624,6 +682,18 @@ pub record RepoBuilder {
      * */
     pub fn createObjectOptions(self, yilFiles: [Path], dstFile: Path)-> [[c8]] {
         self.createYILInputOptions(yilFiles, copy ["-c", "-o", dstFile.toStr()])
+    }
+
+    /**
+     * Build the command line writing the library of YIL of a static library target(see
+     * 'buildLibraryOfYIL'): the one of the object step, writing a '.ylib' instead of an object file,
+     * so without the '-c -o' brokkr refuses next to '-fylib'
+     * @params:
+     *    - yilFiles: the YIL files of the target
+     *    - ylibFile: the library of YIL to write
+     * */
+    pub fn createLibraryOptions(self, yilFiles: [Path], ylibFile: Path)-> [[c8]] {
+        self.createYILInputOptions(yilFiles, copy ["-fylib", ylibFile.toStr()])
     }
 
     /**
@@ -747,7 +817,11 @@ pub record RepoBuilder {
             options ~= ["-rdynamic", "-Wl,--whole-archive"];
         }
 
-        options ~= copy [d.toStr() for d in dependencyLibs];
+        // a library of YIL is not linked, its code is in the object of the target already
+        for d in dependencyLibs if !defaults::isLibraryOfYIL(d) {
+            options ~= [d.toStr()];
+        }
+
         if (exports) {
             options ~= ["-Wl,--no-whole-archive"];
         }
@@ -936,17 +1010,21 @@ pub record RepoBuilder {
      * functions of the others. Any other build has them cleaned first, then compiles one block
      * of the cleaned files per thread into an object of its own, the blocks being merged into the
      * object file by a relocatable link; with a compiler that cannot clean them, in one process.
+     * A target linking libraries of YIL is compiled in one process with them as well(brokkr cleans
+     * no YIL next to a library of YIL): their code is generated in the object of the target, with its
+     * options, every definition the packages share being kept once.
      * @params:
      *    - dstFile: the object file to write
      *    - yilDir: the directory holding the YIL files of the target
+     *    - libraries: the libraries of YIL compiled with them(see 'compiledLibraries')
      * */
-    fn buildObject(self, dmut context: &GyllirManager, dstFile: Path, yilDir: Path) {
+    fn buildObject(self, dmut context: &GyllirManager, dstFile: Path, yilDir: Path, libraries: [Path] = []) {
         utils::log::info("Compiling", "object file ", dstFile.file(), " from YIL bytecodes");
         let yilFiles = copy [yilDir.push(f) for f in self.listFilesInDir(yilDir, yilDir, defaults::__YIL_EXTENSION__)];
         let release  = if let Ok(Bool(value-> _ = true)) = self._args["release"]? { true } else { false };
         let cleanDir = dstFile.parent().push(defaults::__YIL_CLEAN_DIR__);
 
-        let cleaned = if (release || self._nbThreads <= 1u32 || yilFiles.len <= 1us) {
+        let cleaned = if (release || self._nbThreads <= 1u32 || yilFiles.len <= 1us || libraries.len != 0us) {
             none
         } else {
             self.cleanYILFiles(alias context, yilFiles, cleanDir)
@@ -955,7 +1033,10 @@ pub record RepoBuilder {
         let success = if let Ok(files) = cleaned {
             self.buildObjectInBlocks(alias context, dstFile, self.cutYILList(files, self._nbThreads))
         } else {
-            context.runProcess(self._cfg.compiler, self.createObjectOptions(yilFiles, dstFile), cwd-> self._cwd, verbose-> self._verbose)
+            context.runProcess(self._cfg.compiler,
+                               self.createObjectOptions(yilFiles ~ libraries, dstFile),
+                               cwd-> self._cwd,
+                               verbose-> self._verbose)
         };
 
         self.removeCleanDir(cleanDir);
@@ -964,6 +1045,93 @@ pub record RepoBuilder {
             etc::c::process::_yrt_exit(-1);
             panic;
         }
+    }
+
+    /**
+     * Have the compiler write the YILs of a static library target into its library of YIL, cleaned of
+     * the definitions importing them together would drop. What it holds is the compiler's business,
+     * a dependent only hands it back to the compiler
+     * @params:
+     *    - ylibFile: the library of YIL to write
+     *    - yilDir: the directory holding the YIL files of the target
+     * */
+    prv fn buildLibraryOfYIL(self, dmut context: &GyllirManager, ylibFile: Path, yilDir: Path) {
+        utils::log::info("Compiling", "library of YIL ", ylibFile.file(), " from YIL bytecodes");
+        let yilFiles = copy [yilDir.push(f) for f in self.listFilesInDir(yilDir, yilDir, defaults::__YIL_EXTENSION__)];
+
+        // a failed compilation must not leave the previous library behind, the next build would
+        // take it for an up to date one
+        if (fs::isFile(ylibFile)) {
+            self.removeCacheFile(ylibFile);
+        }
+
+        if (!context.runProcess(self._cfg.compiler,
+                                self.createLibraryOptions(yilFiles, ylibFile),
+                                cwd-> self._cwd,
+                                verbose-> self._verbose)) {
+            self.reportCompilerFailure("failed to write the library of YIL of target");
+            etc::c::process::_yrt_exit(-1);
+            panic;
+        }
+    }
+
+    /**
+     * @params:
+     *    - objFile: the object file of the target, in its build cache
+     *    - libraries: the libraries of YIL compiled with its YIL(see 'compiledLibraries')
+     * @returns: true iif the object file has to be compiled again for its libraries of YIL: they are
+     *    not the ones it was compiled with(see 'recordLibraries'), or one of them is at least as new
+     *    as it is
+     * */
+    pub fn librariesChanged(self, objFile: Path, libraries: [Path])-> bool {
+        let recorded = {
+            let dmut f  = File::open(self.librariesFileOf(objFile), read-> true);
+            let content = f:.readAll();
+            f:.close();
+            content
+        } catch {
+            _ => ""
+        };
+
+        if (recorded != librariesStamp(libraries)) { return true; }
+        if (libraries.len == 0us) { return false; }
+
+        let objDate = fileDateOf(objFile);
+        for l in libraries if fileDateOf(l) >= objDate {
+            return true;
+        }
+
+        false
+    }
+
+    /**
+     * Record the libraries of YIL the object file of the target was compiled with, next to it, for
+     * 'librariesChanged'. A target compiled with none records nothing
+     * @params:
+     *    - objFile: the object file of the target, in its build cache
+     *    - libraries: the libraries of YIL compiled with its YIL
+     * */
+    prv fn recordLibraries(self, objFile: Path, libraries: [Path]) {
+        let file = self.librariesFileOf(objFile);
+        if (libraries.len == 0us) {
+            if (fs::isFile(file)) { self.removeCacheFile(file); }
+            return;
+        }
+
+        let dmut f = File::create(file, write-> true);
+        f:.write(librariesStamp(libraries));
+        f:.close();
+    } catch {
+        _ => {
+            utils::log::warn("Warning", "failed to record the libraries of ", objFile.toStr());
+        }
+    }
+
+    /**
+     * @returns: the file recording the libraries of YIL the object file 'objFile' was compiled with
+     * */
+    prv fn librariesFileOf(self, objFile: Path)-> Path {
+        Path(objFile.toStr() ~ "." ~ defaults::__YLIB_LIST_EXTENSION__)
     }
 
     /**
@@ -1239,6 +1407,12 @@ pub record RepoBuilder {
         let library    = defaults::libraryFileName(output);
         let resultFile = self.artifactFile(library);
 
+        // a library of YIL a compiler writing them left behind is not this library anymore
+        let staleYlib = self.artifactFile(defaults::ylibFileName(output));
+        if (fs::isFile(staleYlib)) {
+            fs::removeFile(staleYlib)?;
+        }
+
         // 'createdTmp' is a single relocatable object gathering every compiled module, not a real
         // 'ar' archive: a target with no C source just wears it under the 'lib*.a' name, one that
         // has some is combined with them into a real archive, which 'ar' refuses to append onto an
@@ -1271,6 +1445,57 @@ pub record RepoBuilder {
 
         utils::log::info("Produced", "library file ", self._target.artifactDisplay(library));
         resultFile
+    }
+
+    /**
+     * Finalize a library stored as a library of YIL: 'lib<output>.ylib', copied from the build cache
+     * when it changed(its date tells what links it whether to compile it again, see
+     * 'librariesChanged'), and 'lib<output>.a' archiving the objects of its C sources when it has some
+     * @returns: the library of YIL, then the archive of the C sources if any
+     * */
+    prv fn finalizeLibraryOfYIL(self, dmut context: &GyllirManager, cacheDir: Path, cObjects: [Path])-> [Path] {
+        let output   = self._target.outputName();
+        let cached   = cacheDir.push(output).addExtension(defaults::__YLIB_EXTENSION__);
+        let library  = defaults::ylibFileName(output);
+        let ylibFile = self.artifactFile(library);
+        let archive  = defaults::libraryFileName(output);
+        let cArchive = self.artifactFile(archive);
+
+        if (!fs::isFile(ylibFile) || fileDateOf(cached) >= fileDateOf(ylibFile)) {
+            if (!context.runProcess("cp", copy [cached.toStr(), ylibFile.toStr()],
+                                    cwd-> self._cwd,
+                                    verbose-> self._verbose)) {
+                utils::log::error("Error",
+                                  "failed to write the library of target '",
+                                  self._target.name,
+                                  "' to '",
+                                  ylibFile.toStr(),
+                                  "'");
+                etc::c::process::_yrt_exit(-1);
+            }
+        }
+
+        utils::log::info("Produced", "library file ", self._target.artifactDisplay(library));
+
+        // the archive is written again from scratch: 'ar' would keep the members of a C source that
+        // is gone, and an archive left by an older gyllir holds the whole library
+        if (fs::isFile(cArchive)) {
+            fs::removeFile(cArchive)?;
+        }
+
+        if (cObjects.len == 0us) {
+            return copy [ylibFile];
+        }
+
+        let mut arOptions = copy ["rcs", cArchive.toStr()];
+        arOptions ~= copy [o.toStr() for o in cObjects];
+        if (!context.runProcess(defaults::__AR_COMMAND__, arOptions, cwd-> self._cwd, verbose-> self._verbose)) {
+            utils::log::error("Error", "failed to archive C sources into '", cArchive.toStr(), "'");
+            etc::c::process::_yrt_exit(-1);
+        }
+
+        utils::log::info("Produced", "archive of the C sources ", self._target.artifactDisplay(archive));
+        copy [ylibFile, cArchive]
     }
 
     /**
@@ -1862,6 +2087,19 @@ pub fn relativeDir(from: Path, to: Path)-> [c8] {
 
     for i in common .. tParts.len {
         res = res ~ "/" ~ tParts[i];
+    }
+
+    res
+}
+
+/**
+ * @returns: what records the libraries of YIL an object file is compiled with: their paths, one per
+ *    line, "" for none
+ * */
+prv fn librariesStamp(libraries: [Path])-> [c8] {
+    let mut res: [c8] = [];
+    for l in libraries {
+        res = res ~ l.toStr() ~ "\n";
     }
 
     res
