@@ -111,6 +111,13 @@ pub record CSourceBuilder {
             options ~= ["-g"];
         }
 
+        // the objects of a target are all compiled for its triple, its C ones included(through the
+        // clang of the wasi-sdk for a WebAssembly one), unless its 'c-flags' name one of their own
+        let triple = self._target.triple();
+        if (triple != "" && tripleOf(self._target.cFlags) == "") {
+            options ~= copy [__TARGET_FLAG__, triple];
+        }
+
         // last, so that a target can override the options gyllir picked for it, and add its own
         // include directories or defines
         options ~ self._target.cFlags

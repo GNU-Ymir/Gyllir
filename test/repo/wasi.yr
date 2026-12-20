@@ -1,10 +1,10 @@
 use ::repo::fixture;
 
 use gyllir::config::cache;
-use gyllir::repo::{cache, defaults, toolchain, wasi};
+use gyllir::repo::{builder, cache, defaults, manager, toolchain, wasi};
 use gyllir::config::_;
 
-use std::fs;
+use std::{env, fs};
 
 /**
  * @returns: the archive of a fake release of the wasi-sdk, its entries in a directory of their own
@@ -172,4 +172,67 @@ __test wasi_sdk_partial_install_is_pruned {
 
     let partial = cache.partialInstalls();
     assert(partial.len == 1us && partial[0].file() == ".35.0.abc", "unexpected partial installs");
+}
+
+__test wasi_sdk_of_the_run {
+    // The sdk of the user wins, gyllir's own release being installed, and handed to brokkr through
+    // the environment, only when the user sets none. The tools of a WebAssembly target are the ones
+    // of that sdk, the host's for the others. One test, as it changes the environment of the process
+    let previous = unsafe { env::getVar(defaults::__WASI_SDK_ENV_VAR__) };
+    {
+        let archive = mkFakeWasiSdk();
+        let cfg     = mkConfig("web", "executable");
+        let wasm    = Target("web", BuildType("executable"), flags-> copy ["--target", "wasm32-wasip1"]);
+        let host    = Target("cli", BuildType("executable"));
+
+        // the user's, left untouched
+        let user = fs::tempDirectory(prefix-> "gyllir_user_sdk_");
+        for t in [defaults::__WASI_SDK_CLANG__, defaults::__WASI_SDK_AR__, defaults::__WASI_SDK_LD__] {
+            writeSource(user.push(t), "#!/bin/sh\n");
+        }
+
+        env::setVar(defaults::__WASI_SDK_ENV_VAR__, user.toStr());
+        let dmut mgr = copy GyllirManager(copy ["gyllir", "build"], wasiInstaller-> fakeWasiInstaller(archive, sha256Of(archive)));
+        assert(mgr:.wasiSdk() == user, "the sdk of the user should be used");
+        assert(!fs::exists(archive.parent().push("cache")), "no sdk should be installed when the user sets one");
+
+        let wasmBuilder = RepoBuilder(Path("."), mkBuildArgs(), cfg, wasm, forUnitTest-> false);
+        let hostBuilder = RepoBuilder(Path("."), mkBuildArgs(), cfg, host, forUnitTest-> false);
+        assert(wasmBuilder.archiver(mgr) == user.push(defaults::__WASI_SDK_AR__).toStr(), "a WebAssembly target archives with llvm-ar");
+        assert(wasmBuilder.linker(mgr) == user.push(defaults::__WASI_SDK_LD__).toStr(), "a WebAssembly target merges with wasm-ld");
+        assert(hostBuilder.archiver(mgr) == "ar" && hostBuilder.linker(mgr) == "ld", "a host target keeps the tools of the host");
+
+        let docBuilder = RepoBuilder(Path("."), mkBuildArgs(), cfg, wasm, forUnitTest-> false, forDoc-> true);
+        assert(!docBuilder.usesWasiSdk(), "a doc build generates no code, it needs no sdk");
+
+        // a user's sdk lacking a tool is refused
+        fs::removeFile(user.push(defaults::__WASI_SDK_LD__));
+        let dmut broken = copy GyllirManager(copy ["gyllir", "build"]);
+        let mut msg = "";
+        {
+            broken:.wasiSdk();
+        } catch {
+            a: &AssertError => { msg = a.msg; }
+        }
+
+        assert(msg == "WASI_SDK_PATH names '" ~ user.toStr() ~ "', which is not a wasi-sdk: it lacks one of bin/clang, bin/llvm-ar "
+               ~ "and bin/wasm-ld (unset it to let gyllir install one)",
+               "unexpected error: " ~ msg);
+
+        // none set by the user: gyllir's release
+        env::removeVar(defaults::__WASI_SDK_ENV_VAR__);
+        let dmut own = copy GyllirManager(copy ["gyllir", "build"], wasiInstaller-> fakeWasiInstaller(archive, sha256Of(archive)));
+        let installed = own:.wasiSdk();
+        assert(installed == archive.parent().push("cache/wasi-sdk").push(defaults::__WASI_SDK_VERSION__),
+               "unexpected sdk: " ~ installed.toStr());
+        assert(unsafe { env::getVar(defaults::__WASI_SDK_ENV_VAR__) } == installed.toStr(),
+               "the installed sdk should be handed to brokkr through the environment");
+        assert(wasmBuilder.archiver(own) == installed.push(defaults::__WASI_SDK_AR__).toStr(), "unexpected archiver");
+    } exit {
+        if (previous != "") {
+            env::setVar(defaults::__WASI_SDK_ENV_VAR__, previous);
+        } else {
+            env::removeVar(defaults::__WASI_SDK_ENV_VAR__);
+        }
+    }
 }
