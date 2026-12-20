@@ -54,7 +54,8 @@ __test clean_outputs_removes_target_and_executable {
 }
 
 __test clean_outputs_removes_library_archive {
-    // For a library config, cleanOutputs() removes "lib<name>.a" instead of a bare executable
+    // For a library config, cleanOutputs() removes "lib<name>.ylib" and "lib<name>.a" instead of a
+    // bare executable
     let dir = fs::tempDirectory(prefix-> "gyllir_cleaner_test_");
     let cfg = GyllirPackageConfiguration("mylib",
                                          "MIT",
@@ -63,15 +64,19 @@ __test clean_outputs_removes_library_archive {
                                          Version(1u32, 0u32, 0u32),
                                          []);
 
-    let libPath = dir.push("libmylib.a");
-    let dmut f  = File::create(libPath, write-> true);
-    f:.write("archive");
-    f:.close();
+    let libPath  = dir.push("libmylib.a");
+    let ylibPath = dir.push("libmylib.ylib");
+    for p in [libPath, ylibPath] {
+        let dmut f = File::create(p, write-> true);
+        f:.write("archive");
+        f:.close();
+    }
 
     let cleaner = RepoCleaner(dir, copy Dict(), cfg);
     cleaner.cleanOutputs();
 
     assert(!fs::isFile(libPath), "cleanOutputs() should remove the built library archive");
+    assert(!fs::isFile(ylibPath), "cleanOutputs() should remove the built library of YIL");
 }
 
 /*!
@@ -92,7 +97,7 @@ __test clean_outputs_removes_all_target_artifacts {
         "tool" : {"type" : "executable", "output" : "renamed"}
     });
 
-    for name in copy ["libmylib.a", "mylib.test", "cli", "cli.test", "renamed", "renamed.test"] {
+    for name in copy ["libmylib.ylib", "libmylib.a", "mylib.test", "cli", "cli.test", "renamed", "renamed.test"] {
         let dmut f = File::create(dir.push(name), write-> true);
         f:.write("an artifact");
         f:.close();
@@ -103,7 +108,7 @@ __test clean_outputs_removes_all_target_artifacts {
     RepoCleaner(dir, copy Dict(), cfg).cleanOutputs();
 
     assert(!fs::isDir(dir.push(".target")), "the build cache of every target should be removed");
-    for name in copy ["libmylib.a", "mylib.test", "cli", "cli.test", "renamed", "renamed.test"] {
+    for name in copy ["libmylib.ylib", "libmylib.a", "mylib.test", "cli", "cli.test", "renamed", "renamed.test"] {
         assert(!fs::isFile(dir.push(name)), "the artifact \"" ~ name ~ "\" should have been removed");
     }
 }
@@ -129,7 +134,7 @@ __test clean_outputs_removes_artifacts_of_output_dir {
 
     fs::createDir(dir.push("out").push("lib"), recursive-> true);
     fs::createDir(dir.push("bin"));
-    for name in copy ["out/lib/libmylib.a", "out/lib/mylib.test", "bin/cli", "bin/cli.test"] {
+    for name in copy ["out/lib/libmylib.ylib", "out/lib/libmylib.a", "out/lib/mylib.test", "bin/cli", "bin/cli.test"] {
         let dmut f = File::create(dir.push(name), write-> true);
         f:.write("an artifact");
         f:.close();

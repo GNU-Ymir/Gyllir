@@ -112,10 +112,8 @@ pub record RepoInitializer {
 
             // anchored, so that a package named like one of its own source directories does not
             // make git ignore that directory as well
-            if (cfg.type.isExecutable()) {
-                f:.write("/" ~ cfg.name ~ "\n");
-            } else {
-                f:.write("/lib" ~ cfg.name ~ ".a\n");
+            for name in defaults::artifactFileNames(cfg.type, cfg.name) {
+                f:.write("/" ~ name ~ "\n");
             }
 
             f:.write("/" ~ cfg.name ~ ".test\n");
