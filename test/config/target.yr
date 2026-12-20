@@ -853,3 +853,22 @@ __test split_target_ref_names_sub_target {
     assert(splitTargetRef("core.sub.lib") == ("core", "sub.lib"), "only the first '.' should split the name");
     assert(splitTargetRef("core") == ("core", ""), "a plain name should name no target of a sub-package");
 }
+
+__test triple_of_target_flag {
+    // The triple a target is compiled for is the one its flags name, in either form, the last one
+    // winning; none names the host
+    assert(Target("cli", BuildType("executable")).triple() == "", "a target without '--target' is built for the host");
+    assert(!Target("cli", BuildType("executable"), flags-> copy ["-O2"]).isWasm(), "a host target is not a WebAssembly one");
+
+    let spaced = Target("web", BuildType("executable"), flags-> copy ["-O2", "--target", "wasm32-wasip1"]);
+    assert(spaced.triple() == "wasm32-wasip1" && spaced.isWasm(), "unexpected triple: " ~ spaced.triple());
+
+    let joined = Target("web", BuildType("library"), flags-> copy ["--target=wasm64-wasip1"]);
+    assert(joined.triple() == "wasm64-wasip1" && joined.isWasm(), "unexpected triple: " ~ joined.triple());
+
+    let last = Target("web", BuildType("executable"), flags-> copy ["--target", "wasm32-wasip1", "--target=x86_64-linux-gnu"]);
+    assert(last.triple() == "x86_64-linux-gnu" && !last.isWasm(), "the last '--target' should win");
+
+    let dangling = Target("web", BuildType("executable"), flags-> copy ["--target"]);
+    assert(dangling.triple() == "", "a '--target' naming nothing names no triple");
+}

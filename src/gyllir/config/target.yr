@@ -22,6 +22,31 @@ pub def __DEFAULT_TEST_DIR__ = "test";
 pub def __DEFAULT_OUTPUT_DIR__ = ".";
 
 /**
+ * The option of the compiler naming the triple a target is compiled for, followed by the triple or
+ * joined to it by a '='
+ * */
+pub def __TARGET_FLAG__ = "--target";
+
+/**
+ * @params:
+ *    - flags: options of the compiler
+ * @returns: the triple they compile for('--target <triple>' or '--target=<triple>', the last one
+ *    winning like on brokkr's command line), "" when they name none
+ * */
+pub fn tripleOf(flags: [[c8]])-> [c8] {
+    let mut res: [c8] = "";
+    for i, f in flags {
+        if (f == __TARGET_FLAG__ && i + 1us < flags.len) {
+            res = flags[i + 1us];
+        } else if (f.len > __TARGET_FLAG__.len && f[0us .. __TARGET_FLAG__.len + 1us] == __TARGET_FLAG__ ~ "=") {
+            res = f[__TARGET_FLAG__.len + 1us .. $];
+        }
+    }
+
+    res
+}
+
+/**
  * How an entry of the 'version' of a target is declared
  * */
 pub enum VersionKind
@@ -340,6 +365,23 @@ pub record Target {
     @field
     pub fn flags(self)-> [[c8]] {
         self._flags
+    }
+
+    /**
+     * @returns: the triple the target is compiled for, as its 'flags' name it(see 'tripleOf'), "" for
+     *    the host
+     * */
+    pub fn triple(self)-> [c8] {
+        tripleOf(self._flags)
+    }
+
+    /**
+     * @returns: true iif the target is compiled for WebAssembly('wasm32-...' or 'wasm64-...'), with the
+     *    clang, the archiver and the linker of a wasi-sdk rather than the tools of the host
+     * */
+    pub fn isWasm(self)-> bool {
+        let t = self.triple();
+        t.len >= 4us && t[0us .. 4us] == "wasm"
     }
 
     @field
