@@ -218,13 +218,17 @@ calls `run()`; every sub-command is dispatched and implemented from there.
     cache directory holds a `toolchain.stamp` (the compiler's `--version` line, its `ymir1` path
     and mtime — of the compiler binary itself, links followed, when it drives no `ymir1`: brokkr
     printed the same version for every build before it named its commit, `args.yr`'s `compilerFingerprint`, computed by `manager.yr`'s `toolchainOf`,
-    plus the versions the target sets when it sets some, a value quoted, and its `flags` when it has
+    plus the versions the target is compiled with, a value quoted, and its `flags` when it has
     some, in their order, see `cacheStamp`): a cache
     stamped with anything else, or with nothing, is dropped before it is read. A target's `version`
     (`target.yr`'s `VersionDecl`s: an array of identifiers, or a table giving each a string or
     integer value, `true` for none, `false` to leave it unset, so an override can turn one off) is
-    passed as `-fversion=<ident>` / `-fversion=<ident>=<value>` (`Target::version`) to the
-    compilation of its sources and to its doc build, not to the link nor the YIL assembly. A
+    passed as `-fversion=<ident>` / `-fversion=<ident>=<value>` to the compilation of its sources
+    and to its doc build, not to the link nor the YIL assembly, followed by
+    `PACKAGE_VERSION=<version>` (`target.yr`'s `__PACKAGE_VERSION_IDENT__`), the version of the
+    package building it (a dependency's is the one it was resolved at), unless the target declares
+    a version of that name, in any case, which wins (`Target::compiledVersions`, the list the
+    options and the stamp are made of: a bump rebuilds the target). A
     unittest build is compiled `-fno-coverage` unless it is a debug run asking a report the coverage
     instrumentation feeds (`-cov`, `-m`, `-ct`: `withCoverage`, `args::instrumentationRequested`),
     which gets the `unit_coverage` and `test_coverage` caches of its own, so switching between the

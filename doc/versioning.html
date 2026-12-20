@@ -70,17 +70,16 @@ at the URL the dependent package declares.</p>
 <p>Tags may be written <code>1.2.0</code> or <code>v1.2.0</code> — <code>gyllir bump --tag</code>
 writes the <code>v</code> form.</p>
 
-<h2>Keeping a version constant in sync</h2>
+<h2 id="package-version">Reading the version from the code</h2>
 
-<p>If your code has to know its own version, do not maintain a second copy by hand — generate it
-from the manifest with a <a href="manifest.html#commands">pre-build command</a>. That is what
-Gyllir itself does:</p>
+<p>If your code has to know its own version, do not keep a second copy of it: every target is
+compiled with the <code>version</code> of its package as the
+<a href="targets.html#package-version"><code>PACKAGE_VERSION</code></a> version, which
+<code>__pragma!version_value</code> reads:</p>
 
-<pre><code>[commands]
-set-version = { cmd = "./tools/set-version.sh", post = false }</code></pre>
+<pre><code>pub def VERSION = __pragma!version_value(PACKAGE_VERSION);</code></pre>
 
-<p>The script reads <code>version</code> out of <code>gyllir.toml</code> and rewrites the constant
-in the sources, before every build.</p>
+<p>After a <code>gyllir bump</code>, the next build compiles the new version in.</p>
 
 <h2>Depending on a local checkout</h2>
 
