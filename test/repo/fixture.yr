@@ -12,6 +12,31 @@ use std::conv;
 use std::syntax;
 
 /**
+ * @params:
+ *    - output: the output name of a static library target
+ * @returns: the artifact the target is built into by the compiler on PATH, which the integration
+ *    tests build with: 'lib<output>.ylib' with a compiler writing libraries of YIL, 'lib<output>.a'
+ *    otherwise
+ * */
+pub fn libFile(output: [c8])-> [c8] {
+    if (gyllir::args::compilerWritesLibraryOfYIL()) { defaults::ylibFileName(output) } else { defaults::libraryFileName(output) }
+}
+
+/**
+ * @params:
+ *    - output: the output name of a static library target
+ * @returns: the file the target is compiled into in its build cache by the compiler on PATH (see
+ *    'libFile')
+ * */
+pub fn cachedLibFile(output: [c8])-> [c8] {
+    output ~ "." ~ if (gyllir::args::compilerWritesLibraryOfYIL()) {
+        defaults::__YLIB_EXTENSION__
+    } else {
+        defaults::__LIBRARY_EXTENSION__
+    }
+}
+
+/**
  * Write 'content' to 'path', creating the parent directory if needed
  * */
 pub fn writeSource(path: Path, content: [c8])

@@ -491,12 +491,12 @@ __test library_project_produces_exported_archive {
 
     let (includes, links) = RepoBuilder(dir, mkBuildArgs(), cfg, soleTarget(cfg), forUnitTest-> false).run(alias mgr);
 
-    assert(hasFile(dir, "libmylib.a"), "the library archive should be produced at the root of the project");
+    assert(hasFile(dir, libFile("mylib")), "the library archive should be produced at the root of the project");
     assert(hasCacheFile(dir, "mylib", defaults::__CACHE_DEBUG_DIR__, "yils/helper.yil"),
            "every module of the library should be compiled");
 
     assert(includes.len == 1us, "the root source file should be exported");
-    assert(links.len == 1us && links[0] == dir.push("libmylib.a"),
+    assert(links.len == 1us && links[0] == dir.push(libFile("mylib")),
            "the produced archive should be exported for linking");
 }
 
@@ -639,7 +639,7 @@ __test removed_module_dropped_and_target_relinked {
            "the YIL of the removed module should be pruned");
     assert(!hasCacheFile(dir, "mylib", defaults::__CACHE_DEBUG_DIR__, "helper.deps"),
            "the deps of the removed module should be pruned");
-    assert(hasFile(dir, "libmylib.a"), "the library should have been relinked");
+    assert(hasFile(dir, libFile("mylib")), "the library should have been relinked");
 }
 
 __test package_root_and_test_root_name_explicit_files {
@@ -713,9 +713,9 @@ __test two_targets_share_source_directory {
     RepoBuilder(dir, mkBuildArgs(), cfg, namedTarget(cfg, "mylib"), forUnitTest-> false).run(alias mgr);
     RepoBuilder(dir, mkBuildArgs(), cfg, namedTarget(cfg, "tool"), forUnitTest-> false).run(alias mgr);
 
-    assert(hasFile(dir, "libmylib.a"), "the library target should produce an archive");
+    assert(hasFile(dir, libFile("mylib")), "the library target should produce an archive");
     assert(hasFile(dir, "tool"), "the executable target should produce a binary");
-    assert(hasCacheFile(dir, "mylib", defaults::__CACHE_DEBUG_DIR__, "mylib.a"),
+    assert(hasCacheFile(dir, "mylib", defaults::__CACHE_DEBUG_DIR__, cachedLibFile("mylib")),
            "the library target should have a cache of its own");
     assert(hasCacheFile(dir, "tool", defaults::__CACHE_DEBUG_DIR__, "tool.a"),
            "the executable target should have a cache of its own");
