@@ -45,12 +45,13 @@ pub record RepoInitializer {
         let license = context.askUserFor("License", default-> "proprietary");
         let type    = context.askUserFor("Type (executable/library)", default-> "executable");
 
-        let cfg = GyllirPackageConfiguration(name-> name,
-                                             license-> license,
-                                             description-> descr,
-                                             authors-> copy [author],
-                                             type-> BuildType(type),
-                                             version-> Version(0, 1, 0));
+        let mut cfg = GyllirPackageConfiguration(name-> name,
+                                                 license-> license,
+                                                 description-> descr,
+                                                 authors-> copy [author],
+                                                 type-> BuildType(type),
+                                                 version-> Version(0, 1, 0));
+        cfg:.setGyllirVersion(Version(__GYLLIR_VERSION__));
 
         self.createEmptyRepo(cfg);
     } catch {

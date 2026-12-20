@@ -1,4 +1,5 @@
 use gyllir::args;
+use gyllir::config;
 use gyllir::config::version;
 
 use std::{config, fs};
@@ -34,12 +35,21 @@ fn flag(cfg: &Config, key: [c8])-> bool
 }
 
 __test version_constant_is_numbered {
-    // The version constant is kept in sync with gyllir.toml by tools/set-version.sh, so it must
-    // always be a numbered version and never be left at its "0.0.0" placeholder
+    // The version constant is the 'GYLLIR_VERSION' gyllir.toml declares, so it must always be a
+    // numbered version and never be left at a "0.0.0" placeholder
     let v = Version(__GYLLIR_VERSION__);
     assert(v.isNumbered(), "__GYLLIR_VERSION__ is not a numbered version: " ~ __GYLLIR_VERSION__);
     assert(v[] == __GYLLIR_VERSION__, "__GYLLIR_VERSION__ is not a canonical version: " ~ __GYLLIR_VERSION__);
     assert(v != Version(0u32, 0u32, 0u32), "__GYLLIR_VERSION__ was left at its placeholder value");
+}
+
+__test version_constant_is_the_version_of_the_package {
+    // 'GYLLIR_VERSION' is a copy of the 'version' of gyllir.toml, written by tools/set-version.sh
+    // when a release is made: a version changed by hand without running it would be reported wrong
+    let cfg = std::config::toml::parse(fs::readFile(Path("gyllir.toml")));
+    let version = to!{[c8]} (cfg["version"]);
+    assert(version == __GYLLIR_VERSION__, "gyllir.toml declares the version " ~ version ~ " but GYLLIR_VERSION is "
+           ~ __GYLLIR_VERSION__ ~ ": run tools/set-version.sh");
 }
 
 __test banner_without_compiler_version {
