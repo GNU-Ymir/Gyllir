@@ -374,11 +374,13 @@ pub fn sharedLibraryFileName(output: [c8])-> [c8] {
  *    - output: its output name
  * @returns: the names of the artifacts the target can produce: '<output>' for an executable,
  *    'lib<output>.ylib' and 'lib<output>.a' for a library(the second one alone with a compiler
- *    writing no library of YIL), 'lib<output>.so' for a shared library
+ *    writing no library of YIL), 'lib<output>.so' for a shared library, 'lib<output>.a' for a static
+ *    one
  * */
 pub fn artifactFileNames(type: BuildType, output: [c8])-> [[c8]] {
     if (type.isExecutable()) { return copy [output]; }
     if (type.isShared()) { return copy [sharedLibraryFileName(output)]; }
+    if (type.isStatic()) { return copy [libraryFileName(output)]; }
 
     copy [ylibFileName(output), libraryFileName(output)]
 }

@@ -29,7 +29,7 @@ __test unknown_string_rejected {
         a: &AssertError => { msg = a.msg; }
     }
 
-    assert(msg == "'type' is invalid: \"unknown\" is not a build type, expecting one of \"executable\", \"library\", \"shared\"",
+    assert(msg == "'type' is invalid: \"unknown\" is not a build type, expecting one of \"executable\", \"library\", \"shared\", \"static\"",
            "unexpected error: " ~ msg);
 }
 
@@ -45,7 +45,7 @@ __test unknown_type_error_names_entry {
 
     assert(
         msg
-        == "'[targets.cli]', 'type' is invalid: \"unknown\" is not a build type, expecting one of \"executable\", \"library\", \"shared\"",
+        == "'[targets.cli]', 'type' is invalid: \"unknown\" is not a build type, expecting one of \"executable\", \"library\", \"shared\", \"static\"",
         "unexpected error: " ~ msg
     );
 }
@@ -68,7 +68,7 @@ __test non_string_config_rejected {
         a: &AssertError => { msg = a.msg; }
     }
 
-    assert(msg == "'type' must be a string, one of \"executable\", \"library\", \"shared\"", "unexpected error: " ~ msg);
+    assert(msg == "'type' must be a string, one of \"executable\", \"library\", \"shared\", \"static\"", "unexpected error: " ~ msg);
 }
 
 __test serialize_round_trips_type {
@@ -86,4 +86,12 @@ __test shared_parses_as_its_own_type {
     assert(so.isShared(), "\"shared\" should parse as a shared build type");
     assert(!so.isLibrary() && !so.isExecutable(), "a shared target is neither a library nor an executable");
     assert(to!{[c8]} (so.serialize()) == "shared", "unexpected serialized shared type");
+}
+
+__test static_parses_as_its_own_type {
+    // "static" is a type of its own: the '.a' of what gyllir does not build, not a library
+    let a = BuildType("static");
+    assert(a.isStatic(), "\"static\" should parse as a static build type");
+    assert(!a.isLibrary() && !a.isShared() && !a.isExecutable(), "a static target is none of the other types");
+    assert(to!{[c8]} (a.serialize()) == "static", "unexpected serialized static type");
 }

@@ -161,9 +161,9 @@ pub record RepoBuilder {
      *    - links: the libraries the target links
      *    - provided: the ones among them a shared target leaves to its host
      * @returns: the libraries of YIL among 'links' whose code is generated with the object of the
-     *    target: all of them for an executable or a unittest build, the ones it does not leave to its
-     *    host for a shared library(the executable loading it defines those). A static library holds its
-     *    own YIL only, what links it compiles the libraries it links as well
+     *    target: all of them for an executable, a static library or a unittest build, the ones it does
+     *    not leave to its host for a shared library(the executable loading it defines those). A library
+     *    holds its own YIL only, what links it compiles the libraries it links as well
      * */
     pub fn compiledLibraries(self, links: [Path], provided: [Path])-> [Path] {
         if (self._target.type.isLibrary() && !self._forUnitTest) { return []; }
@@ -565,6 +565,10 @@ pub record RepoBuilder {
             links
         } else if self._target.type.isExecutable() {
             self.finalizeExecutable(alias context, cacheDir, links, cObjects);
+            links
+        } else if self._target.type.isStatic() {
+            // no package links a static library: like an executable, it hands what it links through
+            self.finalizeStatic(alias context, cacheDir, cObjects);
             links
         } else if self._target.type.isShared() {
             // what the shared library holds is not linked a second time into what links it, what
@@ -1445,6 +1449,33 @@ pub record RepoBuilder {
 
         utils::log::info("Produced", "library file ", self._target.artifactDisplay(library));
         resultFile
+    }
+
+    /**
+     * Finalize a static library: 'lib<output>.a', a real archive of the object of the target(its code
+     * and the one of the libraries of YIL it links, see 'compiledLibraries') and of the objects of its
+     * C sources, for a program gyllir does not build. The std lib and the C libraries it links are left
+     * to that program
+     * */
+    prv fn finalizeStatic(self, dmut context: &GyllirManager, cacheDir: Path, cObjects: [Path]) {
+        let output   = self._target.outputName();
+        let object   = cacheDir.push(output).addExtension(defaults::__LIBRARY_EXTENSION__);
+        let library  = defaults::libraryFileName(output);
+        let archive  = self.artifactFile(library);
+
+        // written again from scratch: 'ar' would keep the members of a C source that is gone
+        if (fs::isFile(archive)) {
+            fs::removeFile(archive)?;
+        }
+
+        let mut arOptions = copy ["rcs", archive.toStr(), object.toStr()];
+        arOptions ~= copy [o.toStr() for o in cObjects];
+        if (!context.runProcess(defaults::__AR_COMMAND__, arOptions, cwd-> self._cwd, verbose-> self._verbose)) {
+            utils::log::error("Error", "failed to archive the static library into '", archive.toStr(), "'");
+            etc::c::process::_yrt_exit(-1);
+        }
+
+        utils::log::info("Produced", "static library file ", self._target.artifactDisplay(library));
     }
 
     /**

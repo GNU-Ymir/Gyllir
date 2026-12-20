@@ -1337,6 +1337,7 @@ __test library_of_yil_written_by_a_static_library_artifact_only {
     assert(!typedBuilder("library", forUnitTest-> true).writesLibraryOfYIL(true), "not its unittest build");
     assert(!typedBuilder("executable").writesLibraryOfYIL(true), "not an executable");
     assert(!typedBuilder("shared").writesLibraryOfYIL(true), "not a shared library");
+    assert(!typedBuilder("static").writesLibraryOfYIL(true), "not a static library");
 }
 
 __test compiled_libraries_by_target_type {
@@ -1353,6 +1354,8 @@ __test compiled_libraries_by_target_type {
            "a unittest build should compile every library of YIL, and no C archive");
     assert(typedBuilder("executable").compiledLibraries(links, []) == copy [a, b],
            "an executable should compile every library of YIL, and no C archive");
+    assert(typedBuilder("static").compiledLibraries(links, []) == copy [a, b],
+           "a static library should compile every library of YIL, and no C archive");
     assert(typedBuilder("shared").compiledLibraries(links, copy [b]) == copy [a],
            "a shared library should leave the ones its host provides out");
 }
@@ -1396,8 +1399,66 @@ __test library_of_yil_file_names {
     assert(!defaults::isLibraryOfYIL(Path("/a/libcore.a")), "an archive should not be one");
     assert(defaults::artifactFileNames(BuildType("library"), "core") == copy ["libcore.ylib", "libcore.a"],
            "a static library should name both of its artifacts");
+    assert(defaults::artifactFileNames(BuildType("static"), "core") == copy ["libcore.a"],
+           "a static library should name its archive");
     assert(defaults::artifactFileNames(BuildType("shared"), "core") == copy ["libcore.so"],
            "a shared library should name its .so");
     assert(defaults::artifactFileNames(BuildType("executable"), "core") == copy ["core"],
            "an executable should name its binary");
+}
+
+/**
+ * Run a command
+ * @returns: its exit code, and what it wrote on its standard output
+ * */
+fn runOutput(cmd: [c8], args: [[c8]])-> (i32, [c8]) {
+    let dmut proc = copy SubProcess(cmd, args);
+    proc:.start();
+
+    let code = proc:.waitBlocking();
+    let dmut pipe = alias proc.stdout;
+    let mut out: [c8] = [];
+    while let Ok(c) = pipe:.readBlocking!c8()? { out ~= [c]; }
+
+    (code, out)
+} catch {
+    _ => { (-1, "") }
+}
+
+/**
+ * @returns: true iif 'needle' occurs in 'haystack'
+ * */
+fn contains(haystack: [c8], needle: [c8])-> bool {
+    if (needle.len > haystack.len) { return false; }
+    for i in 0us .. haystack.len - needle.len + 1us {
+        if haystack[i .. i + needle.len] == needle return true;
+    }
+
+    false
+}
+
+__test static_target_archives_the_code_of_what_it_links {
+    // A static target is a real archive holding its code and the one of the library it links, which
+    // is not handed to what would link the static target
+    let dir = mkMultiTargetProject();
+    writeSource(dir.push(defaults::__SRC_DIR__).push("bundle").addExtension(defaults::__YMIR_EXTENSION__),
+                "use mylib;\n\npub fn bundled()-> i32 {\n    mylib::root() + 1\n}\n");
+    let cfg = mkTargetsConfig("multi", json #{
+        "mylib" : {"type" : "library"},
+        "bundle" : {"type" : "static", "targets" : ["mylib"]}
+    });
+    let dmut mgr = copy GyllirManager(copy ["gyllir", "build"]);
+
+    mgr:.buildTargets(dir, mkBuildArgs(), cfg, copy ["bundle" => ()]);
+
+    let archive = dir.push("libbundle.a");
+    assert(fs::isFile(archive), "the static target should produce lib<output>.a");
+    assert(!hasFile(dir, "libbundle.ylib"), "a static target should write no library of YIL");
+
+    let (code, members) = runOutput("ar", copy ["t", archive.toStr()]);
+    assert(code == 0 && members != "", "the static library should be a real archive");
+
+    let (_, symbols) = runOutput("nm", copy [archive.toStr()]);
+    assert(contains(symbols, "_Y6bundle7bundled"), "the archive should hold its own code");
+    assert(contains(symbols, "_Y5mylib4root"), "the archive should hold the code of the library it links");
 }

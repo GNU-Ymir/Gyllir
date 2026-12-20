@@ -15,7 +15,7 @@ use std::concurrency;
  * */
 fn libTargetsOf(cfg: GyllirPackageConfiguration)-> [[c8] => ()] {
     let dmut res: [[c8] => ()] = copy [];
-    for k, t in cfg.targets() if !t.type.isExecutable() {
+    for k, t in cfg.targets() if t.type.isLibrary() || t.type.isShared() {
         res[k] = ();
     }
 
@@ -1454,4 +1454,42 @@ __test shared_target_leaves_host_provided_out {
     let dmut proc = copy SubProcess(dir.push("host").toStr(), [], cwd-> dir);
     proc:.start();
     assert(proc:.waitBlocking() == 0, "the executable should define what the shared library left to it");
+}
+
+fn mkStaticTargetConfig()-> GyllirPackageConfiguration
+    throws AssertError
+{
+    mkTargetsConfig("kit", json #{
+        "core" : {"type" : "library"},
+        "bundle" : {"type" : "static", "targets" : ["core"]}
+    })
+}
+
+__test select_dependency_targets_leaves_static_out {
+    // A dependency linking every library of a package links none of its static libraries, which are
+    // only meant for what gyllir does not build
+    let mgr = copy GyllirManager(copy ["gyllir", "build"]);
+    let cfg = mkStaticTargetConfig();
+    let dep = Dependency(VersionFilter(copy ["*"]), Url("local:some/dir"));
+
+    let selected = mgr.selectDependencyTargets("kit", dep, cfg.targets(), libTargetsOf(cfg));
+    assert(selected.len == 1us && "core" in selected, "only the library should be linked");
+}
+
+__test select_dependency_targets_static_rejected {
+    // A "link-targets" naming a static target of the dependency is rejected, saying why
+    let mgr = copy GyllirManager(copy ["gyllir", "build"]);
+    let cfg = mkStaticTargetConfig();
+    let dep = Dependency(VersionFilter(copy ["*"]), Url("local:some/dir"), targets-> copy ["bundle"]);
+
+    let mut msg = "";
+    {
+        mgr.selectDependencyTargets("kit", dep, cfg.targets(), libTargetsOf(cfg));
+    } catch {
+        a: &AssertError => { msg = a.msg; }
+    }
+
+    assert(msg == "dependency 'kit' links target 'bundle', which is not a library, a static library is only meant "
+           ~ "for what gyllir does not build",
+           "unexpected error: " ~ msg);
 }
