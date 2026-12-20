@@ -1,0 +1,275 @@
+in wasi;
+
+use gyllir::config::cache;
+use gyllir::repo::{cache, toolchain};
+
+use std::{fs, stream};
+use std::digest;
+use std::encoding::hex;
+use std::{time, time::date};
+
+/**
+ * Installs the release of the wasi-sdk a WebAssembly target is built with into the gyllir cache, as
+ * '<cache>/wasi-sdk/<version>/', shared by every package of the machine. The archive of the release
+ * is checked against the sha256 gyllir pins for it before anything of it is used.
+ * */
+pub record WasiSdkInstaller {
+
+    // The cache the release is installed into
+    let _cache: GyllirCache;
+
+    // Where the release is downloaded from, as '<release>/<asset>'
+    let _release: [c8];
+
+    // The release installed
+    let _version: [c8];
+
+    // The machine of the host, as 'uname -m' prints it, which picks the archive of the release, ""
+    // to ask 'uname -m' when it is needed
+    let _machine: [c8];
+
+    // The archive of the release and its sha256, "" for the ones of the release built for '_machine'
+    let _asset: [c8];
+    let _sha256: [c8];
+
+    /**
+     * @params:
+     *    - cache: the cache the release is installed into
+     *    - release: where the release is downloaded from
+     *    - version: the release installed
+     *    - machine: the machine of the host, "" to ask 'uname -m'
+     *    - asset: the archive of the release, "" for the one built for 'machine'
+     *    - sha256: the sha256 of 'asset', the pinned one of the release when 'asset' is ""
+     * */
+    pub self (cache: GyllirCache = GyllirCache(),
+              release: [c8] = wasiSdkReleaseUrl(),
+              version: [c8] = defaults::__WASI_SDK_VERSION__,
+              machine: [c8] = "",
+              asset: [c8] = "",
+              sha256: [c8] = "")
+        with _cache = cache
+        , _release = release
+        , _version = version
+        , _machine = machine
+        , _asset = asset
+        , _sha256 = sha256
+    {}
+
+    /**
+     * @returns: the directory the release is installed into
+     * */
+    pub fn dir(self)-> Path {
+        self._cache.root.push(self.itemPath())
+    }
+
+    /**
+     * @returns: the path of the cache item the release is installed as
+     * */
+    pub fn itemPath(self)-> [c8] {
+        defaults::__CACHE_WASI_SDK_DIR__ ~ "/" ~ self._version
+    }
+
+    /**
+     * Install the release, unless it already is
+     * @params:
+     *    - offline: true to refuse downloading it
+     * @returns: the root of the installed wasi-sdk
+     * @throws:
+     *    - AssertError: the release could not be downloaded, did not match its sha256, or could not
+     *      be installed
+     * */
+    pub fn install(self, offline: bool = false)-> Path
+        throws AssertError
+    {
+        let what = "wasi-sdk " ~ self._version;
+        let dir  = self.dir();
+        if (isComplete(dir)) {
+            let known = if let Ok(_) = self._cache.load().find(self.itemPath()) { true } else { false };
+            if (!known) {
+                self._cache.add(CachedItem(self.itemPath(), __WASI_SDK_ITEM_KIND__, "wasi-sdk", self._version));
+            }
+
+            return dir;
+        }
+
+        if (offline) {
+            throw copy AssertError(what ~ " is not installed in the gyllir cache, it cannot be downloaded offline (set "
+                                   ~ defaults::__WASI_SDK_ENV_VAR__ ~ " to the root of a wasi-sdk)");
+        }
+
+        let (asset, sha256) = self.asset();
+        let url = self._release ~ "/" ~ asset;
+        let (code, headers) = runCaptured("curl", copy ["-fsSIL", url]);
+        if (code != 0) {
+            throw copy AssertError(what ~ " could not be found at " ~ url);
+        }
+
+        let parent = dir.parent();
+        let tmp = {
+            fs::createDir(parent, recursive-> true)?;
+            fs::tempDirectory(root-> parent, prefix-> "." ~ self._version ~ ".")
+        } catch {
+            e: &FsError => {
+                throw copy AssertError("could not create a directory in '" ~ parent.toStr() ~ "': " ~ e.msg);
+            }
+        };
+
+        {
+            let archive = tmp.push(asset);
+            downloadFile(what, url, contentLength(headers), archive);
+            checkSha256(what, archive, sha256);
+            self.extract(what, archive, tmp.push("root"));
+
+            // an installation of the same release made meanwhile by another gyllir is just as good
+            if (!isComplete(dir)) {
+                {
+                    fs::rename(tmp.push("root"), dir);
+                } catch {
+                    e: &FsError => {
+                        throw copy AssertError("could not install " ~ what ~ " in '" ~ dir.toStr() ~ "': " ~ e.msg);
+                    }
+                }
+            }
+        } exit {
+            fs::removeDir(tmp, recursive-> true)?;
+        }
+
+        self._cache.add(CachedItem(self.itemPath(),
+                                   __WASI_SDK_ITEM_KIND__,
+                                   "wasi-sdk",
+                                   self._version,
+                                   source-> url,
+                                   installed-> DateTime(Instant::now()).format(fmt-> "%Y-%m-%d %H:%M")));
+
+        utils::log::info("Installed", what, " in ", dir.toStr());
+        dir
+    }
+
+    /**
+     * @returns: the archive of the release to download, and its sha256
+     * @throws:
+     *    - AssertError: there is no release for the machine of the host
+     * */
+    prv fn asset(self)-> ([c8], [c8])
+        throws AssertError
+    {
+        if (self._asset != "") { return (self._asset, self._sha256); }
+
+        let machine = if (self._machine != "") { self._machine } else { hostMachine() };
+        if let Ok(a) = defaults::wasiSdkAsset(machine) { return a; }
+
+        throw copy AssertError("there is no release of the wasi-sdk for a '" ~ machine ~ "' host, set "
+                               ~ defaults::__WASI_SDK_ENV_VAR__ ~ " to the root of one");
+    }
+
+    /**
+     * Extract the archive of the release into 'root', without the directory every entry of it is in
+     * @throws:
+     *    - AssertError: it could not be extracted, or does not hold the tools of a wasi-sdk
+     * */
+    prv fn extract(self, what: [c8], archive: Path, root: Path)
+        throws AssertError
+    {
+        {
+            fs::createDir(root, recursive-> true);
+        } catch {
+            e: &FsError => {
+                throw copy AssertError("could not create '" ~ root.toStr() ~ "': " ~ e.msg);
+            }
+        }
+
+        let (code, err) = runCaptured("tar", copy ["-xzf", archive.toStr(), "-C", root.toStr(), "--strip-components=1"]);
+        if (code != 0) {
+            throw copy AssertError("could not extract the archive of " ~ what ~ " (tar -xzf): " ~ utils::errors::singleLine(err));
+        }
+
+        for t in [defaults::__WASI_SDK_CLANG__, defaults::__WASI_SDK_AR__, defaults::__WASI_SDK_LD__] {
+            if (!fs::isFile(root.push(t))) {
+                throw copy AssertError("the archive of " ~ what ~ " has no " ~ t);
+            }
+        }
+    }
+}
+
+/**
+ * @returns: true iif 'dir' holds the tools gyllir runs of a wasi-sdk
+ * */
+pub fn isComplete(dir: Path)-> bool {
+    fs::isFile(dir.push(defaults::__WASI_SDK_CLANG__))
+        && fs::isFile(dir.push(defaults::__WASI_SDK_AR__))
+        && fs::isFile(dir.push(defaults::__WASI_SDK_LD__))
+}
+
+/**
+ * Check that a downloaded file is the one expected
+ * @params:
+ *    - what: what was downloaded, as shown to the user
+ *    - file: the downloaded file
+ *    - sha256: its expected sha256, in hexadecimal
+ * @throws:
+ *    - AssertError: the sha256 of the file is another one
+ * */
+pub fn checkSha256(what: [c8], file: Path, sha256: [c8])
+    throws AssertError
+{
+    let actual = {
+        sha256Of(file)
+    } catch {
+        e: &FsError => {
+            throw copy AssertError("could not read the archive of " ~ what ~ ": " ~ e.msg);
+        }
+    };
+
+    let expected = copy [std::char::toLower(c) for c in sha256];
+    if (actual != expected) {
+        throw copy AssertError("the archive of " ~ what ~ " is not the one expected, its sha256 is " ~ actual
+                               ~ " instead of " ~ expected);
+    }
+}
+
+/**
+ * @returns: the sha256 of a file, in lower case hexadecimal, read a block at a time
+ * */
+pub fn sha256Of(file: Path)-> [c8]
+    throws FsError
+{
+    let dmut f = File::open(file);
+    let dmut h = copy Sha256();
+    let dmut buffer = copy [0u8 ; 1048576us];
+    {
+        loop {
+            let read = f:.readRaw(alias buffer);
+            if (read.len == 0us) { break; }
+            h:.update(read);
+        }
+    } exit {
+        f:.close();
+    }
+
+    hex::encode(h:.finish())
+}
+
+/**
+ * @returns: where the release of the wasi-sdk is downloaded from
+ * */
+pub fn wasiSdkReleaseUrl()-> [c8] {
+    let url = unsafe { std::env::getVar(defaults::__WASI_SDK_RELEASE_ENV_VAR__) };
+    if (url != "") { return url; }
+
+    defaults::__WASI_SDK_RELEASE_URL__
+}
+
+/**
+ * @returns: the machine of the host, as 'uname -m' prints it, "" when it cannot be told
+ * */
+pub fn hostMachine()-> [c8] {
+    let (code, out) = runCaptured("uname", copy ["-m"]);
+    if (code != 0) { return ""; }
+
+    let mut res: [c8] = [];
+    for c in out if c != '\n' && c != ' ' {
+        res ~= [c];
+    }
+
+    res
+}

@@ -199,7 +199,7 @@ pub record CompilerInstaller {
         let mut tried: [[c8]] = [];
         for m in majors {
             let url = self._releases ~ "/" ~ version ~ "/" ~ defaults::gycAsset(m, version);
-            let (code, headers) = run("curl", copy ["-fsSIL", url]);
+            let (code, headers) = runCaptured("curl", copy ["-fsSIL", url]);
             if (code == 0) { return (m, url, contentLength(headers)); }
 
             tried ~= [url];
@@ -222,7 +222,7 @@ pub record CompilerInstaller {
         let mut tried: [[c8]] = [];
         for r in self._brokkrReleases {
             let url = r ~ "/" ~ version ~ "/" ~ defaults::brokkrAsset(version);
-            let (code, headers) = run("curl", copy ["-fsSIL", url]);
+            let (code, headers) = runCaptured("curl", copy ["-fsSIL", url]);
             if (code == 0) { return (url, contentLength(headers)); }
 
             tried ~= [url];
@@ -241,22 +241,7 @@ pub record CompilerInstaller {
     prv fn download(self, what: [c8], url: [c8], size: usize, tmp: Path)
         throws AssertError
     {
-        utils::log::info("Downloading", what, " from ", url);
-        let file = tmp.push(__DEB_FILENAME__);
-        let dmut progress = copy DownloadProgress(file, size);
-        let code = {
-            let dmut proc = copy SubProcess("curl", copy ["-fsL", "-o", file.toStr(), url]);
-            proc:.start(redirect-> false);
-            proc:.waitBlocking()
-        } catch {
-            _ => { -1 }
-        };
-
-        progress:.finish();
-
-        if (code != 0) {
-            throw copy AssertError("could not download " ~ what ~ " from " ~ url);
-        }
+        downloadFile(what, url, size, tmp.push(__DEB_FILENAME__));
     }
 
     /**
@@ -268,7 +253,7 @@ pub record CompilerInstaller {
     prv fn extract(self, what: [c8], driver: [c8], tmp: Path)
         throws AssertError
     {
-        let (code, err) = run("dpkg-deb", copy ["-x", tmp.push(__DEB_FILENAME__).toStr(), tmp.push("root").toStr()]);
+        let (code, err) = runCaptured("dpkg-deb", copy ["-x", tmp.push(__DEB_FILENAME__).toStr(), tmp.push("root").toStr()]);
         if (code != 0) {
             throw copy AssertError("could not extract the .deb of " ~ what ~ " (dpkg-deb -x): "
                                    ~ utils::errors::singleLine(err));
@@ -355,12 +340,12 @@ pub record CompilerInstaller {
      * not install them, but the compiler cannot run, or link a program, without them
      * */
     prv fn checkDependencies(self, what: [c8], deb: Path) {
-        let (code, depends) = run("dpkg-deb", copy ["-f", deb.toStr(), "Depends"]);
+        let (code, depends) = runCaptured("dpkg-deb", copy ["-f", deb.toStr(), "Depends"]);
         if (code != 0) { return; }
 
         let mut missing: [[c8]] = [];
         for d in packageNames(depends) {
-            let (installed, status) = run("dpkg-query", copy ["-W", "-f=${Status}", d]);
+            let (installed, status) = runCaptured("dpkg-query", copy ["-W", "-f=${Status}", d]);
             if (installed != 0 || !endsWith(status, "installed")) {
                 missing ~= [d];
             }
@@ -391,7 +376,7 @@ pub record CompilerInstaller {
     prv fn check(self, what: [c8], dir: Path, driver: [c8])
         throws AssertError
     {
-        let (code, err) = run(dir.push(driver).toStr(), copy ["--version"]);
+        let (code, err) = runCaptured(dir.push(driver).toStr(), copy ["--version"]);
         if (code != 0) {
             {
                 fs::removeDir(dir, recursive-> true);
@@ -508,11 +493,41 @@ fn endsWith(s: [c8], suffix: [c8])-> bool {
 }
 
 /**
+ * Download a file, drawing the progress of the download
+ * @params:
+ *    - what: what is downloaded, as shown to the user
+ *    - url: where it is downloaded from
+ *    - size: its size(0 when unknown)
+ *    - file: the file it is written to
+ * @throws:
+ *    - AssertError: it could not be downloaded
+ * */
+pub fn downloadFile(what: [c8], url: [c8], size: usize, file: Path)
+    throws AssertError
+{
+    utils::log::info("Downloading", what, " from ", url);
+    let dmut progress = copy DownloadProgress(file, size);
+    let code = {
+        let dmut proc = copy SubProcess("curl", copy ["-fsL", "-o", file.toStr(), url]);
+        proc:.start(redirect-> false);
+        proc:.waitBlocking()
+    } catch {
+        _ => { -1 }
+    };
+
+    progress:.finish();
+
+    if (code != 0) {
+        throw copy AssertError("could not download " ~ what ~ " from " ~ url);
+    }
+}
+
+/**
  * Run a command, its output being captured
  * @returns: its exit code(-1 when it could not be started), and what it wrote on its error output,
  *    or on its standard output when it succeeded
  * */
-fn run(cmd: [c8], args: [[c8]])-> (i32, [c8]) {
+pub fn runCaptured(cmd: [c8], args: [[c8]])-> (i32, [c8]) {
     let dmut proc = copy SubProcess(cmd, args);
     proc:.start();
 

@@ -193,6 +193,61 @@ pub def __BROKKR_EXECUTABLE__ = "usr/libexec/brokkr/brokkr";
 pub def __SYSTEM_GCC_PREFIX__ = "/usr";
 
 /**
+ * The environment variable naming the wasi-sdk a WebAssembly target is built with, read by brokkr
+ * to find its clang. Set by the user, it wins over the release gyllir installs
+ */
+pub def __WASI_SDK_ENV_VAR__ = "WASI_SDK_PATH";
+
+/**
+ * The environment variable naming where the release of the wasi-sdk is downloaded from, in place of
+ * '__WASI_SDK_RELEASE_URL__', as '<url>/<asset>'
+ */
+pub def __WASI_SDK_RELEASE_ENV_VAR__ = "GYLLIR_WASI_SDK_RELEASE_URL";
+
+/**
+ * The release of the wasi-sdk gyllir installs when no '__WASI_SDK_ENV_VAR__' is set, and where it
+ * is downloaded from, as '<url>/<asset>'
+ */
+pub def __WASI_SDK_VERSION__     = "35.0";
+pub def __WASI_SDK_RELEASE_URL__ = "https://github.com/WebAssembly/wasi-sdk/releases/download/wasi-sdk-35";
+
+/**
+ * The sub directory of the gyllir cache holding one installation per release of the wasi-sdk, as
+ * '<version>'
+ */
+pub def __CACHE_WASI_SDK_DIR__ = "wasi-sdk";
+
+/**
+ * The tools of a wasi-sdk a WebAssembly target is built with, relative to its root: the archiver of
+ * its libraries, and the linker merging the objects of its blocks of YIL('ld -r' of a native one).
+ * Its program is linked by brokkr, through the clang of the sdk
+ */
+pub def __WASI_SDK_AR__    = "bin/llvm-ar";
+pub def __WASI_SDK_LD__    = "bin/wasm-ld";
+pub def __WASI_SDK_CLANG__ = "bin/clang";
+
+/**
+ * @params:
+ *    - machine: the machine of the host, as 'uname -m' prints it
+ * @returns: the archive of the release of the wasi-sdk built for the host, and its sha256, none when
+ *    there is no release for it
+ * */
+pub fn wasiSdkAsset(machine: [c8])-> (([c8], [c8]))? {
+    let prefix = "wasi-sdk-" ~ __WASI_SDK_VERSION__;
+    match machine {
+        "x86_64" => {
+            return ((prefix ~ "-x86_64-linux.tar.gz", "92848e3c1e3ba924d88489232ab916af7e7ff143ae9dd5f0e437ee0ba4e88d72"))?;
+        }
+        "aarch64" | "arm64" => {
+            return ((prefix ~ "-arm64-linux.tar.gz", "9f80f1cf1a9fcbcd205a9ac1f0a73b3e979b1f21a91838969429a4fd6401c76d"))?;
+        }
+        _ => {}
+    }
+
+    none
+}
+
+/**
  * @returns: the gyllir cache directory, holding what gyllir installs for every package of the
  *    machine: '$GYLLIR_CACHE_DIR', or '~/.local/gyllir'
  * */

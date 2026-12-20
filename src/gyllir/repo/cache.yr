@@ -134,10 +134,23 @@ pub record GyllirCache {
 
     /**
      * @returns: the directories left behind by an installation that did not complete, in the
-     *    directory of a compiler, or in the one of every compiler(where older gyllirs installed gyc)
+     *    directory of a compiler, in the one of every compiler(where older gyllirs installed gyc), or
+     *    in the one of the releases of the wasi-sdk
      * */
     pub fn partialInstalls(self)-> [Path] {
         let mut res: [Path] = [];
+        let wasi = self._root.push(defaults::__CACHE_WASI_SDK_DIR__);
+        if (fs::isDir(wasi)) {
+            for entry in fs::readDir(wasi) {
+                match entry {
+                    FsEntry(path-> p, kind-> FsEntryKind::DIR) => {
+                        if (p.file().len > 0us && p.file()[0] == '.') { res ~= [p]; }
+                    }
+                    _ => {}
+                }
+            }
+        }
+
         let dir = self._root.push(defaults::__CACHE_COMPILER_DIR__);
         if (!fs::isDir(dir)) { return res; }
 
