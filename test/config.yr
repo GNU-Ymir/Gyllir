@@ -987,6 +987,157 @@ __test compiler_bin_survives_round_trip {
 /**
  * @returns: the error message raised by loading 'cfg' as a package configuration, "" if none
  * */
+__test gyllir_table_declares_the_release_of_gyllir {
+    // '[gyllir]' declares the release of gyllir the package is written for, written back as is
+    let cfg = GyllirPackageConfiguration(json #{
+        "name" : "myapp",
+        "license" : "MIT",
+        "description" : "d",
+        "version" : "1.0.0",
+        "gyllir" : {"version" : "1.20.1"}
+    }, gyllir-> Version(1u32, 21u32, 0u32));
+
+    assert(cfg.hasGyllirVersion && cfg.gyllirVersion == Version(1u32, 20u32, 1u32), "unexpected release of gyllir");
+    assert(cfg.warnings.len == 0us, "an earlier release of the same major should not be warned of");
+    assert(to!{[c8]} (cfg.serialize()["gyllir"]["version"]) == "1.20.1", "the table should be written back");
+
+    let bare = GyllirPackageConfiguration(json #{
+        "name" : "myapp",
+        "license" : "MIT",
+        "description" : "d",
+        "version" : "1.0.0"
+    });
+
+    assert(!bare.hasGyllirVersion, "a package without '[gyllir]' declares no release");
+    assert("gyllir" !in bare.serialize(), "an undeclared table should not be written back");
+}
+
+__test gyllir_table_requiring_a_later_gyllir_refused_on_the_root_package {
+    // The release is checked before the other entries, which a later gyllir may have added
+    let msg = {
+        GyllirPackageConfiguration(json #{
+            "name" : "myapp",
+            "license" : "MIT",
+            "description" : "d",
+            "version" : "1.0.0",
+            "some-later-entry" : true,
+            "gyllir" : {"version" : "1.22.0", "some-later-entry" : true}
+        }, gyllir-> Version(1u32, 21u32, 3u32));
+        ""
+    } catch {
+        a: &AssertError => { a.msg }
+    };
+
+    assert(msg == "the package requires gyllir 1.22.0 or later ('[gyllir]' table), this is gyllir 1.21.3: "
+                  ~ "install that release of gyllir or a later one",
+           "unexpected error: " ~ msg);
+}
+
+__test gyllir_table_requiring_a_later_gyllir_warned_on_another_package {
+    // A dependency whose manifest still reads is built, with a warning
+    let cfg = GyllirPackageConfiguration(json #{
+        "name" : "mylib",
+        "license" : "MIT",
+        "description" : "d",
+        "version" : "1.0.0",
+        "gyllir" : {"version" : "1.22.0"}
+    }, root-> false, gyllir-> Version(1u32, 21u32, 3u32));
+
+    assert(cfg.warnings == ["the package requires gyllir 1.22.0 or later ('[gyllir]' table), this is gyllir 1.21.3, "
+                            ~ "which may misread it"],
+           "the requirement should be warned of");
+
+    // one that does not read anymore is refused, telling why
+    let msg = {
+        GyllirPackageConfiguration(json #{
+            "name" : "mylib",
+            "license" : "MIT",
+            "description" : "d",
+            "version" : "1.0.0",
+            "some-later-entry" : true,
+            "gyllir" : {"version" : "1.22.0"}
+        }, root-> false, gyllir-> Version(1u32, 21u32, 3u32));
+        ""
+    } catch {
+        a: &AssertError => { a.msg }
+    };
+
+    assert(msg == "the package requires gyllir 1.22.0 or later ('[gyllir]' table), this is gyllir 1.21.3, "
+                  ~ "which cannot read it: 'some-later-entry' is not a known entry",
+           "unexpected error: " ~ msg);
+}
+
+__test gyllir_table_of_an_earlier_major_warned {
+    // A later major release of gyllir may read the manifest differently
+    let cfg = GyllirPackageConfiguration(json #{
+        "name" : "myapp",
+        "license" : "MIT",
+        "description" : "d",
+        "version" : "1.0.0",
+        "gyllir" : {"version" : "1.20.1"}
+    }, gyllir-> Version(2u32, 0u32, 0u32));
+
+    assert(cfg.warnings == ["the package is written for gyllir 1.20.1 ('[gyllir]' table), this is gyllir 2.0.0, "
+                            ~ "of a later major release, which may read it differently"],
+           "the earlier major should be warned of");
+}
+
+__test gyllir_table_malformed {
+    let example = "version = \"" ~ __GYLLIR_VERSION__ ~ "\"";
+    let numbered = "'[gyllir]', 'version' must be a numbered release of gyllir, for example: " ~ example;
+    for v in ["*", "preview"] {
+        let msg = loadError(json #{
+            "name" : "myapp",
+            "license" : "MIT",
+            "description" : "d",
+            "version" : "1.0.0",
+            "gyllir" : {"version" : v}
+        });
+        assert(msg == numbered, "unexpected error: " ~ msg);
+    }
+
+    let notString = loadError(json #{
+        "name" : "myapp",
+        "license" : "MIT",
+        "description" : "d",
+        "version" : "1.0.0",
+        "gyllir" : {"version" : 1}
+    });
+    assert(notString == "'[gyllir]', 'version' must be a string, for example: version = \"0.1.0\"",
+           "unexpected error: " ~ notString);
+
+    let missing = loadError(json #{
+        "name" : "myapp",
+        "license" : "MIT",
+        "description" : "d",
+        "version" : "1.0.0",
+        "gyllir" : {}
+    });
+    assert(missing == "'[gyllir]', missing entry 'version', the release of gyllir the package is written for, "
+                      ~ "for example: " ~ example,
+           "unexpected error: " ~ missing);
+
+    let unknown = loadError(json #{
+        "name" : "myapp",
+        "license" : "MIT",
+        "description" : "d",
+        "version" : "1.0.0",
+        "gyllir" : {"version" : "1.0.0", "other" : 1}
+    });
+    assert(unknown == "'[gyllir]', 'other' is not a known entry", "unexpected error: " ~ unknown);
+
+    let notTable = loadError(json #{
+        "name" : "myapp",
+        "license" : "MIT",
+        "description" : "d",
+        "version" : "1.0.0",
+        "gyllir" : "1.20.1"
+    });
+    assert(notTable == "'gyllir' must be a table, declaring the release of gyllir the package is written for: "
+                       ~ "[gyllir]\n" ~ example,
+           "unexpected error: " ~ notTable);
+}
+
 prv fn loadError(cfg: &Config)-> [c8] {
     {
         GyllirPackageConfiguration(cfg);

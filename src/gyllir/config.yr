@@ -17,6 +17,14 @@ pub mod ::placeholder;
 use gyllir::config::_;
 
 /**
+ * The version of the gyllir binary, the release of gyllir whose manifest this module reads: a
+ * package whose '[gyllir]' table requires a later one is refused. It is the version 'GYLLIR_VERSION'
+ * the gyllir target of gyllir.toml declares, a copy of its 'version' written by
+ * 'tools/set-version.sh'
+ * */
+pub def __GYLLIR_VERSION__ = __pragma!version_value(GYLLIR_VERSION);
+
+/**
  * The compiler a package is built with when it declares no '[compiler]' table, and the one whose
  * release a '[compiler]' table installs when it names none
  * */
@@ -75,6 +83,13 @@ pub record GyllirPackageConfiguration {
 
     // True iif the '[compiler]' table of the package pins a release
     let mut _hasCompilerVersion: bool = false;
+
+    // The release of gyllir the package is written for, the oldest one reading it, only meaningful
+    // when '_hasGyllirVersion' is true
+    let mut _gyllirVersion: Version = Version(0, 0, 0);
+
+    // True iif the package declares the release of gyllir it is written for, in its '[gyllir]' table
+    let mut _hasGyllirVersion: bool = false;
 
     // The package root file
     let mut _packageRoot: [c8] = "";
@@ -141,6 +156,10 @@ pub record GyllirPackageConfiguration {
     // refused, one message each(see 'ignored')
     let mut _ignored: [[c8]] = [];
 
+    // What the package declares that gyllir reads but might read wrong, one message each(see
+    // 'warnings')
+    let mut _warnings: [[c8]] = [];
+
     /*!
      * ====================================================================================================
      * ====================================================================================================
@@ -175,15 +194,45 @@ pub record GyllirPackageConfiguration {
      * @params:
      *    - cfg: the content of the configuration file(s)
      *    - root: false for a package other than the one gyllir is run in(a dependency, a sub-package),
-     *      whose entries that are no longer read are ignored(see 'ignored') rather than refused
+     *      whose entries that are no longer read are ignored(see 'ignored') rather than refused, and
+     *      that is only warned of requiring a later gyllir, as long as its manifest reads
+     *    - gyllir: the release of gyllir reading the configuration, the running one
+     * @throws:
+     *    - AssertError: the configuration does not describe a valid package, or the root one requires
+     *      a release of gyllir later than 'gyllir'. The '[gyllir]' table is read first, so that a
+     *      manifest written for a later gyllir is refused for that reason, not for an entry this one
+     *      does not know
      * */
-    pub self (cfg: &Config, root: bool = true)
+    pub self (cfg: &Config, root: bool = true, gyllir: Version = Version(__GYLLIR_VERSION__))
         throws AssertError
     {
         if let d: &Dict = cfg {
-            self:.parsePackage(d, root);
-            self.checkTargetExclusivity(d);
-            self.checkPlaceholders();
+            self:.parseGyllirVersion(d);
+            let newer = self._hasGyllirVersion && gyllir < self._gyllirVersion;
+            if (newer && root) {
+                throw copy AssertError(self.requiresGyllir(gyllir) ~ ": install that release of gyllir or a later one");
+            }
+
+            {
+                self:.parsePackage(d, root);
+                self.checkTargetExclusivity(d);
+                self.checkPlaceholders();
+            } catch {
+                err: &AssertError => {
+                    if (newer) {
+                        throw copy AssertError(self.requiresGyllir(gyllir) ~ ", which cannot read it: " ~ err.msg);
+                    }
+
+                    throw copy AssertError(err.msg);
+                }
+            }
+
+            if (newer) {
+                self._warnings ~= [self.requiresGyllir(gyllir) ~ ", which may misread it"];
+            } else if (self._hasGyllirVersion && gyllir.major > self._gyllirVersion.major) {
+                self._warnings ~= ["the package is written for gyllir " ~ self._gyllirVersion[] ~ " ('[gyllir]' table), "
+                                   ~ "this is gyllir " ~ gyllir[] ~ ", of a later major release, which may read it differently"];
+            }
         } else throw copy AssertError("expecting a table of entries describing the package");
     }
 
@@ -251,6 +300,24 @@ pub record GyllirPackageConfiguration {
     @field
     pub fn compilerVersion(self)-> Version {
         self._compilerVersion
+    }
+
+    /**
+     * @returns: true iif the '[gyllir]' table of the package declares the release of gyllir it is
+     *    written for
+     * */
+    @field
+    pub fn hasGyllirVersion(self)-> bool {
+        self._hasGyllirVersion
+    }
+
+    /**
+     * @returns: the release of gyllir the package is written for, the oldest one reading it, only
+     *    meaningful when 'hasGyllirVersion' is true
+     * */
+    @field
+    pub fn gyllirVersion(self)-> Version {
+        self._gyllirVersion
     }
 
     @field
@@ -388,6 +455,16 @@ pub record GyllirPackageConfiguration {
     @field
     pub fn ignored(self)-> [[c8]] {
         self._ignored
+    }
+
+    /**
+     * @returns: what the package declares that the running gyllir reads but might read wrong: a
+     *    '[gyllir]' table requiring a later release, on a package other than the root one, or an
+     *    earlier major release
+     * */
+    @field
+    pub fn warnings(self)-> [[c8]] {
+        self._warnings
     }
 
     /**
@@ -536,6 +613,14 @@ pub record GyllirPackageConfiguration {
         self._compiler = compiler;
     }
 
+    /**
+     * Set the release of gyllir the package is written for, written back as its '[gyllir]' table
+     * */
+    pub fn setGyllirVersion(mut self, v: Version) {
+        self._gyllirVersion = v;
+        self._hasGyllirVersion = true;
+    }
+
     /*!
      * ====================================================================================================
      * ====================================================================================================
@@ -573,6 +658,12 @@ pub record GyllirPackageConfiguration {
                 let dmut c = copy Dict();
                 c["bin"] = copy Str(self._compilerBin);
                 d["compiler"] = c;
+            }
+
+            if (self._hasGyllirVersion) {
+                let dmut g = copy Dict();
+                g["version"] = self._gyllirVersion.serialize();
+                d["gyllir"] = g;
             }
 
             d["authors"] = copy Array(copy [copy Str(i) for i in self._authors]);
@@ -872,6 +963,10 @@ pub record GyllirPackageConfiguration {
             self._ignored ~= [msg ~ ", it is ignored"];
         }
 
+        if let Ok(g: &Dict) = d["gyllir"]? {
+            gyllir::config::errors::rejectUnknown(g, "'[gyllir]', ", "version");
+        }
+
         gyllir::config::errors::rejectUnknown(d,
                                               "",
                                               "name",
@@ -894,7 +989,53 @@ pub record GyllirPackageConfiguration {
                                               "targets",
                                               "commands",
                                               "install",
-                                              "std");
+                                              "std",
+                                              "gyllir");
+    }
+
+    /**
+     * Read the optional '[gyllir]' table: the release of gyllir the package is written for
+     * ('version'), the oldest one reading it. Its other entries are refused by 'parsePackage', once
+     * the release is known to be one this gyllir reads
+     * @params:
+     *    - d: the top level table of the configuration file
+     * @throws:
+     *    - AssertError: '[gyllir]' is not a table, declares no 'version', or one that is not a numbered
+     *      release
+     * */
+    prv fn parseGyllirVersion(mut self, d: &Dict)
+        throws AssertError
+    {
+        if ("gyllir" !in d) { return; }
+
+        let ctx = "'[gyllir]', ";
+        let example = "version = \"" ~ __GYLLIR_VERSION__ ~ "\"";
+        if let Ok(g: &Dict) = d["gyllir"]? {
+            if let Ok(v) = g["version"]? {
+                self._gyllirVersion = Version(v, entry-> ctx ~ "'version'");
+            } else {
+                throw copy AssertError(ctx ~ "missing entry 'version', the release of gyllir the package is written for, "
+                                       ~ "for example: " ~ example);
+            }
+
+            if (!self._gyllirVersion.isNumbered()) {
+                throw copy AssertError(ctx ~ "'version' must be a numbered release of gyllir, for example: " ~ example);
+            }
+
+            self._hasGyllirVersion = true;
+        } else {
+            throw copy AssertError("'gyllir' must be a table, declaring the release of gyllir the package is written for: "
+                                   ~ "[gyllir]\n" ~ example);
+        }
+    }
+
+    /**
+     * @params:
+     *    - gyllir: the running release of gyllir, older than the one the package is written for
+     * @returns: the package requires a later release of gyllir than the running one
+     * */
+    prv fn requiresGyllir(self, gyllir: Version)-> [c8] {
+        "the package requires gyllir " ~ self._gyllirVersion[] ~ " or later ('[gyllir]' table), this is gyllir " ~ gyllir[]
     }
 
     /**
