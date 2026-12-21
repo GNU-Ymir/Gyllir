@@ -218,6 +218,14 @@ pub class GyllirManager {
             }
 
             for i in installers { i.run(self); }
+        } else if let Ok(c) = self._args["verify"]? {
+            let cwd                   = env::currentDir();
+            let root                  = self:.loadToml(cwd);
+            let (pcwd, cfg, named, _) = self:.enterNamed(cwd, root, c);
+            let pc                    = withEntry(named, "release", copy Bool(true));
+            self:.loadLock(cwd, c, root);
+            self:.verifyTargets(pcwd, pc, cfg, self.selectTargets(cfg, pc));
+            self.writeLock(cwd, root);
         } else if let Ok(c) = self._args["update"]? {
             let cwd = env::currentDir();
             let cfg = self:.loadToml(cwd);
@@ -928,6 +936,50 @@ pub class GyllirManager {
         }
 
         (res, self.uniquePaths(outIncludes), self.uniquePaths(outLinks))
+    }
+
+    /**
+     * Prove the goals of the release build of the selected targets with an SMT solver, rewrite their
+     * YILs without the proven ones, and build again the ones whose YILs changed. Nothing is compiled
+     * from a source: every target has to be built as its sources are
+     * @params:
+     *    - cwd: the root directory of the package
+     *    - args: the configuration of the sub command, asking a release build
+     *    - declared: the configuration of the package
+     *    - selected: the names of the targets to verify, a path target being verified with
+     *      'gyllir verify <name>'
+     * @throws:
+     *    - AssertError: a release build is missing or outdated, or the verification of a target failed
+     * */
+    pub fn verifyTargets(mut self, cwd: Path, args: &Config, declared: GyllirPackageConfiguration, selected: [[c8] => ()])
+        throws AssertError, RecursiveDependency
+    {
+        let cfg       = self:.withRunCompiler(cwd, declared);
+        let toolchain = self:.toolchainOf(cfg);
+
+        let mut verifiers: [RepoVerifier] = [];
+        for t in self.orderedTargets(cfg, cfg.targets()) if t.name in selected {
+            let v = RepoVerifier(cwd, args, cfg, t, toolchain-> toolchain);
+            if let Ok(reason) = v.check(alias self) {
+                throw copy AssertError("target '" ~ t.name ~ "' of '" ~ cfg.name ~ "' has no release build to verify, "
+                                       ~ reason ~ ": run 'gyllir build --release' first");
+            }
+
+            verifiers ~= [v];
+        }
+
+        for name in self.sortedNames(cfg.pathTargets()) if name in selected {
+            utils::log::info("Skipping", "target ", name, " is a sub-package, 'gyllir verify ", name, "' verifies it");
+        }
+
+        let dmut changed: [[c8] => ()] = copy [];
+        for v in verifiers {
+            if (v.run(alias self)) { changed[v.target.name] = (); }
+        }
+
+        if (changed.len != 0us) {
+            self:.buildTargets(cwd, args, declared, changed);
+        }
     }
 
     /*!
