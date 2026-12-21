@@ -103,7 +103,7 @@ calls `run()`; every sub-command is dispatched and implemented from there.
 
 - `src/gyllir/args.yr` — `GyllirArgumentParser`, built on `std::config::ArgumentParser`: one
   sub-parser per command (`init`, `build`, `run`, `install`, `test`, `clean`, `doc`, `bump`,
-  `update`, `cache`), each returning a `&Config` of parsed flags consumed by the matching `repo/*.yr`
+  `update`, `cache`, `verify`), each returning a `&Config` of parsed flags consumed by the matching `repo/*.yr`
   runner.
 - `src/gyllir/config/` — the `gyllir.toml` schema, all `Serializable`/deserializable via
   `std::config`:
@@ -171,6 +171,11 @@ calls `run()`; every sub-command is dispatched and implemented from there.
     (`cache-version`, one `[[item]]` per installed item: `path` relative to the cache, also its id
     for `gyllir cache --rm`, `kind` — `compiler` or `wasi-sdk` —, `name`, `version`, `source`,
     `installed`).
+  - `verify.yr` — `VerifySettings`, the `[verify]` table: `solver` (`z3`, `cvc5` or the path of one,
+    the first of `__SOLVER_NAMES__` on PATH when unset), `theory` (`integers`, or `bitvectors`:
+    `-fsmt-bitvectors`), `proofs` (the directory of the proofs, `defaults::__PROOFS_DIR__`), and
+    `[verify.rlimit]`, a resource limit per solver (they count in units of their own); written back
+    only when declared.
   - `lock.yr` — `LockedPackage`/`LockFile`: the `gyllir.lock` schema (`lock-version`, one
     `[[package]]` array-of-tables entry per resolved package: `name`, `url`, `version`, `sha` for
     a `git:` source, `dependencies`; the `std` and `<dependency>/std` entries an older gyllir
@@ -277,6 +282,25 @@ calls `run()`; every sub-command is dispatched and implemented from there.
     every `.ylib` it links into its object, which `finalizeStatic` archives with its C objects into a
     real `lib<output>.a` (`ar`), the std lib and the C libraries left to the program linking it; it hands
     what it links through, like an executable.
+  - `verifier.yr` — `RepoVerifier`: `gyllir verify`, run by `manager.yr`'s `verifyTargets` on the
+    release build only. `check` refuses a target whose release build is missing or outdated
+    (`builder.yr`'s `outdatedReason`: no object, another stamp, a module changed, added or removed;
+    it compiles nothing), before any target is verified. `run` has brokkr write the queries of the
+    YILs (`-fsmt-queries`, into `.target/<t>/release/queries`, emptied first), removes the proofs of
+    `proofs/<t>/` no query names, runs the solver on the queries without a proof (or with an unknown
+    `SmtSolver::retries`), one thread per block, then has brokkr rewrite the YILs with the proofs
+    (`-fproofs <proofs> -fyil yils-proven`): a failure is values failing an obligation, reported by
+    brokkr, the build left as it was. The rewritten YILs replace the ones of the build, the YIL the
+    compiler wrote kept in `yils-unverified/` when it differs: the queries are always written from
+    that one, so the proofs of the goals already removed stay in use. A changed YIL removes the
+    object, and `verifyTargets` runs a plain build of those targets, which only generates it again.
+    The builder removes the kept copy of a module it recompiles or prunes.
+  - `solver.yr` — `SmtSolver`, found by `findSolver` (`--version` answering), runs a query as a
+    process: the file on stdin (`z3 -in rlimit=N`, `cvc5 --incremental --rlimit=N`, the limit never in
+    the query, which keeps its hash), its verdict read on stdout, then `(get-model)` on `sat`,
+    `(get-info :reason-unknown)` on `unknown`, `(exit)`; no verdict is none, and nothing is written.
+    `SolverAnswer` is a proof file (`answer`, `solver`, `rlimit`, `reason`, then `model` and the raw
+    model), which brokkr reads; gyllir parses no model.
   - `runner.yr` — `RepoRunner`: executes the built executable or test binary, from the target's
     `output-dir`, as a subprocess whose working directory stays the package directory.
   - `installer.yr` — `RepoInstaller`: `gyllir install`. `steps()` is the plan: the declared

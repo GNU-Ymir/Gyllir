@@ -296,6 +296,29 @@ it.</p>
 <p>A <code>compiler = "/path/to/gyc"</code> written in <a href="#override">the override</a> replaces
 the table, to build with a compiler of your own for a while.</p>
 
+<h2 id="verify">[verify]</h2>
+
+<p>How <a href="cli.html#verify"><code>gyllir verify</code></a> proves the goals of the release
+build. Every entry is optional:</p>
+
+<pre><code>[verify]
+solver = "z3"           # "z3", "cvc5", or the path of one of them
+theory = "integers"     # or "bitvectors"
+proofs = "proofs"       # the directory of the proofs, one sub directory per target
+
+[verify.rlimit]
+z3 = 20000000
+cvc5 = 10000000</code></pre>
+
+<ul>
+    <li>Without <code>solver</code>, the first of z3 and cvc5 found on <code>PATH</code> is run.</li>
+    <li><code>theory</code> decides how the integers of the queries are written: bounded integers by
+    default, or bitvectors, slower on products and divisions.</li>
+    <li>A query is given a resource limit, not a timeout, so that it gets the same answer on every
+    machine. The two solvers count in units of their own, hence one limit each. A goal left unknown
+    is solved again under a larger limit, or by the other solver.</li>
+</ul>
+
 <h2 id="override">Machine-local settings: gyllir.toml.override</h2>
 
 <p>Some settings only hold on one machine: a dependency taken from a checkout next to the package,
