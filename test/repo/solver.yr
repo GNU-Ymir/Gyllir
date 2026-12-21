@@ -1,0 +1,162 @@
+use ::repo::fixture;
+use gyllir::config::verify;
+use gyllir::repo::solver;
+
+use std::{config::toml, fs};
+use std::concurrency;
+
+/**
+ * Write a script standing for a solver: it answers '--version' like z3, 'verdict' to '(check-sat)',
+ * a model to '(get-model)' and a reason to '(get-info :reason-unknown)', and appends a line to
+ * '<script>.log' each time it is run on a query
+ * @returns: the path of the script, named after z3
+ * */
+pub fn mkFakeSolver(verdict: [c8])-> Path
+    throws FsError
+{
+    let dir    = fs::tempDirectory(prefix-> "gyllir_solver_");
+    let script = dir.push("fake-z3");
+    writeSource(script,
+                "#!/bin/sh\n"
+                ~ "if [ \"$1\" = \"--version\" ]; then echo \"Z3 version 9.9.9 - 64 bit\"; exit 0; fi\n"
+                ~ "echo run >> \"$0.log\"\n"
+                ~ "while read -r line; do\n"
+                ~ "  case \"$line\" in\n"
+                ~ "    *\"(check-sat)\"*) echo " ~ verdict ~ " ;;\n"
+                ~ "    *\"(get-model)\"*) printf '(\\n  (define-fun i0 () Int\\n    2)\\n)\\n' ;;\n"
+                ~ "    *\"(get-info :reason-unknown)\"*) echo '(:reason-unknown \"canceled\")' ;;\n"
+                ~ "    *\"(exit)\"*) exit 0 ;;\n"
+                ~ "  esac\n"
+                ~ "done\n");
+
+    let dmut proc = copy SubProcess("chmod", copy ["+x", script.toStr()]);
+    proc:.start();
+    proc:.waitBlocking();
+    script
+}
+
+/**
+ * @returns: the number of queries a script of 'mkFakeSolver' was run on
+ * */
+pub fn runsOf(script: Path)-> usize {
+    let mut nb = 0us;
+    for c in fs::readFile(Path(script.toStr() ~ ".log")) if c == '\n' { nb += 1us; }
+    nb
+} catch {
+    _ => 0us
+}
+
+/**
+ * @returns: the settings running the solver 'path'
+ * */
+pub fn settingsOf(path: Path)-> VerifySettings
+    throws AssertError
+{
+    let cfg = {
+        toml::parse("[verify]\nsolver = \"" ~ path.toStr() ~ "\"\n")
+    } catch {
+        _ => { throw copy AssertError("the verify table of the test does not read"); }
+    };
+
+    if let Ok(v) = cfg["verify"]? { return VerifySettings(v); }
+    throw copy AssertError("the verify table of the test is missing");
+}
+
+__test proof_round_trip {
+    // A proof is read back as it is written, the model after the line 'model'
+    let a     = SolverAnswer("sat", "z3 4.13.0", 20u64, model-> "(\n  (define-fun i0 () Int\n    2)\n)");
+    let text  = a.toProof();
+    let back  = solver::parseProof(text);
+
+    assert(text == "answer sat\nsolver z3 4.13.0\nrlimit 20\nmodel\n(\n  (define-fun i0 () Int\n    2)\n)\n",
+           "unexpected proof: " ~ text);
+    if let Ok(b) = back {
+        assert(b.answer == "sat" && b.solver == "z3 4.13.0" && b.rlimit == 20u64 && b.model == a.model,
+               "the proof should be read back as it is written");
+    } else {
+        assert(false, "the proof should be read back");
+    }
+
+    let unknown = SolverAnswer("unknown", "cvc5 1.1.2", 7u64, reason-> "resourceout");
+    if let Ok(u) = solver::parseProof(unknown.toProof()) {
+        assert(u.reason == "resourceout" && u.model == "", "the reason of an unknown should be read back");
+    } else {
+        assert(false, "the unknown proof should be read back");
+    }
+
+    if let Ok(_) = solver::parseProof("solver z3\n") {
+        assert(false, "a proof without an answer should be refused");
+    }
+}
+
+__test solver_answers_are_read {
+    // The version of a solver, the reason of an unknown and the solver a binary names are read off
+    // what they write
+    assert(solver::versionOf("z3", "Z3 version 4.13.0 - 64 bit\n") == "z3 4.13.0", "unexpected version of z3");
+    assert(solver::versionOf("cvc5", "This is cvc5 version 1.1.2 [git tag 1.1.2]\n") == "cvc5 1.1.2",
+           "unexpected version of cvc5");
+    assert(solver::reasonOf("(:reason-unknown \"(incomplete\n quantifiers)\")") == "(incomplete  quantifiers)",
+           "unexpected reason: " ~ solver::reasonOf("(:reason-unknown \"(incomplete\n quantifiers)\")"));
+    assert(solver::solverName("/opt/bin/Z3") == "z3" && solver::solverName("cvc5-Linux") == "cvc5",
+           "the solver a binary names should be told");
+    assert(solver::solverName("yices") == "", "an unknown solver should name none");
+}
+
+__test solver_retries_an_unknown_under_a_larger_limit {
+    // An unknown is solved again by another solver, or under a larger limit, never a verdict
+    let s = SmtSolver("z3", "z3", "z3 4.13.0", 100u64);
+    assert(s.retries(SolverAnswer("unknown", "z3 4.13.0", 50u64)), "a smaller limit should be retried");
+    assert(!s.retries(SolverAnswer("unknown", "z3 4.12.0", 100u64)), "the same limit should not be retried");
+    assert(s.retries(SolverAnswer("unknown", "cvc5 1.1.2", 1000u64)), "an unknown of another solver should be retried");
+    assert(!s.retries(SolverAnswer("unsat", "z3 4.13.0", 1u64)), "a verdict should never be retried");
+}
+
+__test solver_is_run_on_a_query {
+    // The query goes to the stdin of the solver, whose verdict, model and reason are read back
+    let sat = solver::findSolver(settingsOf(mkFakeSolver("sat")));
+    if let Ok(s) = sat {
+        assert(s.name == "z3" && s.version == "z3 9.9.9", "unexpected solver: " ~ s.version);
+        if let Ok(a) = s.solve("(set-logic QF_NIA)\n(check-sat)\n") {
+            assert(a.answer == "sat", "unexpected answer: " ~ a.answer);
+            assert(a.model == "(\n  (define-fun i0 () Int\n    2)\n)", "unexpected model: " ~ a.model);
+            assert(a.solver == "z3 9.9.9" && a.rlimit == 20_000_000u64, "the proof should name the solver and its limit");
+        } else {
+            assert(false, "the solver should answer");
+        }
+    } else {
+        assert(false, "the solver should be found");
+    }
+
+    if let Ok(s) = solver::findSolver(settingsOf(mkFakeSolver("unknown"))) {
+        if let Ok(a) = s.solve("(check-sat)\n") {
+            assert(a.answer == "unknown" && a.reason == "canceled", "unexpected unknown: " ~ a.reason);
+        } else {
+            assert(false, "the solver should answer");
+        }
+    }
+
+    if let Ok(s) = solver::findSolver(settingsOf(mkFakeSolver("nonsense"))) {
+        if let Ok(_) = s.solve("(check-sat)\n") {
+            assert(false, "an answer that is no verdict should be refused");
+        }
+    }
+}
+
+__test solver_named_by_the_table_must_be_known {
+    // A binary that is neither z3 nor cvc5 is refused, and so is one that cannot be run
+    let mut refused = false;
+    {
+        solver::findSolver(settingsOf(Path("/usr/bin/yices")));
+    } catch {
+        _: &AssertError => { refused = true; }
+    }
+    assert(refused, "an unknown solver should be refused");
+
+    refused = false;
+    {
+        solver::findSolver(settingsOf(Path("/nowhere/z3")));
+    } catch {
+        _: &AssertError => { refused = true; }
+    }
+    assert(refused, "a solver that cannot be run should be refused");
+}
