@@ -1,6 +1,6 @@
 use ::repo::{fixture, solver};
 use gyllir::config::_;
-use gyllir::repo::{builder, defaults, manager, toolchain, verifier};
+use gyllir::repo::{builder, defaults, manager, solver, toolchain, verifier};
 
 use std::{config, config::toml, fs, io};
 
@@ -150,4 +150,17 @@ __test verify_fails_on_values_failing_an_obligation {
     assert(failed, "verify should fail");
     assert(fs::readFile(cacheDir.push(defaults::__YIL_DIR__).push("main.yil")) == before, "the YILs should be left as they are");
     assert(fs::isFile(cacheDir.push("myapp.a")), "the object should be left as it is");
+}
+
+__test summary_counts_no_counterexample_as_refuted {
+    // Only the compiler tells a certain counterexample from one it holds for unknown: a 'sat' answer
+    // is counted with the goals not proven, as an unknown and a query without a proof are
+    let dir = fs::tempDirectory(prefix-> "gyllir_it_");
+    let cfg = mkConfig("myapp", "executable");
+    writeSource(dir.push("a.proof"), SolverAnswer("unsat", "z3 4.13.0", 20u64).toProof());
+    writeSource(dir.push("b.proof"), SolverAnswer("sat", "z3 4.13.0", 20u64, model-> "()").toProof());
+    writeSource(dir.push("c.proof"), SolverAnswer("unknown", "z3 4.13.0", 20u64, reason-> "canceled").toProof());
+
+    let res = RepoVerifier(dir, mkVerifyArgs(), cfg, soleTarget(cfg)).summary(dir, copy ["a", "b", "c", "d"]);
+    assert(res == "1 of the 4 goals of target myapp, 3 not proven", "unexpected summary: " ~ res);
 }
