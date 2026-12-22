@@ -1,0 +1,403 @@
+in test_filter;
+
+use std::fs;
+
+/**
+ * What the test runner appends to the name of a parameterized test when it lists it, a case being
+ * named by its index('<test>[<k>]') only when it runs
+ * */
+def __EVERY_CASE__ = "[*]";
+
+/**
+ * A '--filter' of 'gyllir test': the path of a source file or of a directory('test/config'), a file
+ * being possibly followed by the name of its tests('test/config/url.yr::parse_git'), or a pattern of
+ * the test runner('config::url::*'), which is handed to it as it is
+ * */
+pub record TestFilter {
+
+    // The filter, as the command line writes it
+    let _text: [c8];
+
+    // The file or the directory it names, without link nor relative component, empty for a pattern
+    let _path: Path;
+
+    // The name of the selected tests of the file, a pattern of the test runner, "" for all of them
+    let _name: [c8];
+
+    /**
+     * @params:
+     *    - text: the filter, as the command line writes it
+     *    - path: the file or the directory it names, an empty path for a pattern
+     *    - name: the name of the selected tests of the file, "" for all of them
+     * */
+    pub self (text: [c8], path: Path, name: [c8])
+        with _text = text
+        , _path = path
+        , _name = name
+    {}
+
+    @field
+    pub fn text(self)-> [c8] {
+        self._text
+    }
+
+    @field
+    pub fn path(self)-> Path {
+        self._path
+    }
+
+    @field
+    pub fn name(self)-> [c8] {
+        self._name
+    }
+
+    /**
+     * @returns: true iif the filter is a path, false for a pattern of the test runner
+     * */
+    pub fn isPath(self)-> bool {
+        !self._path.isEmpty()
+    }
+
+    /**
+     * @params:
+     *    - test: a test
+     * @returns: true iif the file of the test is the one the filter names, or is in the directory it
+     *    names, whatever its name is
+     * */
+    pub fn holds(self, test: ListedTest)-> bool {
+        if (!self.isPath()) { return false; }
+        for f in test.files if self._path.isPrefix(f) {
+            return true;
+        }
+
+        false
+    }
+}
+
+/**
+ * A test of a unittest executable, with the source file declaring it
+ * */
+pub record ListedTest {
+
+    // The paths of the file: the one in the source tree, and the one it resolves to when it is a
+    // link. Empty when no source file declares the test
+    let _files: [Path];
+
+    // The path of the module of the file, 'config::url' for 'config/url.yr'
+    let _module: [c8];
+
+    // The path of the inline modules of the file holding the test, followed by "::", "" at its root
+    let _inner: [c8];
+
+    // The name of the test, without its modules
+    let _name: [c8];
+
+    pub self (files: [Path], module: [c8], inner: [c8], name: [c8])
+        with _files = files
+        , _module = module
+        , _inner = inner
+        , _name = name
+    {}
+
+    @field
+    pub fn files(self)-> [Path] {
+        self._files
+    }
+
+    @field
+    pub fn module(self)-> [c8] {
+        self._module
+    }
+
+    @field
+    pub fn inner(self)-> [c8] {
+        self._inner
+    }
+
+    @field
+    pub fn name(self)-> [c8] {
+        self._name
+    }
+}
+
+/**
+ * The tests of a unittest executable a list of filters selects
+ * */
+pub record TestSelection {
+
+    // The filters handed to the test runner, a test running when it passes any of them
+    let _filters: [[c8]];
+
+    // True iif every test is selected, there is then no filter to hand
+    let _everything: bool;
+
+    // For each filter of the command line, true iif it selects a test. Always true for a pattern,
+    // which only the test runner reads
+    let _matched: [bool];
+
+    pub self (filters: [[c8]], everything: bool, matched: [bool])
+        with _filters = filters
+        , _everything = everything
+        , _matched = matched
+    {}
+
+    @field
+    pub fn filters(self)-> [[c8]] {
+        self._filters
+    }
+
+    @field
+    pub fn matched(self)-> [bool] {
+        self._matched
+    }
+
+    /**
+     * @returns: true iif no test is selected, the executable has nothing to run
+     * */
+    pub fn isEmpty(self)-> bool {
+        !self._everything && self._filters.len == 0us
+    }
+}
+
+/**
+ * Read a filter of the command line. It is a path when what precedes its first '::' holds a '/', ends
+ * with the extension of a source file or names a directory: no pattern of the test runner does, a
+ * module path holds none of these, and a test is always in a module.
+ * @params:
+ *    - text: the filter, as the command line writes it
+ * @throws:
+ *    - AssertError: the filter is a path naming no source file nor directory, or naming the test of
+ *      a directory
+ * */
+pub fn readTestFilter(text: [c8])-> TestFilter
+    throws AssertError
+{
+    let (file, name) = splitName(text);
+    let path         = Path(file);
+    let isSource     = path.extension() == defaults::__YMIR_EXTENSION__;
+    let named        = file.len != text.len;
+
+    let mut isPath = isSource || (!named && file != "" && fs::isDir(path));
+    for c in file if c == '/' { isPath = true; }
+    if (!isPath) { return TestFilter(text, Path(""), ""); }
+
+    if (fs::isDir(path)) {
+        if (named) {
+            throw copy AssertError("'" ~ text ~ "' names a test of a directory, name the source file declaring it");
+        }
+    } else if (!fs::isFile(path)) {
+        throw copy AssertError("no file or directory '" ~ file ~ "' to run the tests of");
+    } else if (!isSource) {
+        throw copy AssertError("'" ~ file ~ "' is not a source file, it declares no test");
+    }
+
+    if (named && name == "") {
+        throw copy AssertError("'" ~ text ~ "' names no test after its '::'");
+    }
+
+    TestFilter(text, resolved(path), name)
+}
+
+/**
+ * Find the source file declaring each test of a unittest executable
+ * @params:
+ *    - names: the names of the tests, as the test runner lists them('<module>::<test>', the module
+ *      being the path of its file, then the inline modules of the file holding the test)
+ *    - roots: the directories of the sources compiled in the executable
+ * @returns: the tests. The file of a test is the deepest one its module path names, 'a/b.yr' rather
+ *    than 'a.yr' for 'a::b::test': what is left of the path is inline
+ * */
+pub fn locateTests(names: [[c8]], roots: [Path])-> [ListedTest] {
+    let mut dirs: [Path] = [];
+    for r in roots if fs::isDir(r) { dirs ~= [resolved(r)]; }
+
+    // many tests share a module, its files are looked up once
+    let dmut modules: [[c8] => ModuleFile] = copy [];
+    let mut res: [ListedTest] = [];
+    for n in names {
+        let parts = Path(n, sep-> "::").parts();
+        if (parts.len < 2us) { continue; }
+
+        let owner = parts[0us .. $ - 1us];
+        let key   = joined(owner);
+        if (key !in modules) { modules[key] = filesOf(owner, dirs); }
+
+        if let Ok(m) = modules[key] {
+            let mut inner: [c8] = "";
+            for p in owner[m.depth .. $] { inner = inner ~ p ~ "::"; }
+
+            res ~= [ListedTest(m.files, joined(owner[0us .. m.depth]), inner, parts[$ - 1us])];
+        }
+    }
+
+    res
+}
+
+/**
+ * Turn the filters of the command line into filters of the test runner
+ * @params:
+ *    - filters: the filters of the command line
+ *    - tests: the tests of the executable
+ * @returns: the tests of the executable they select. The runner matches a pattern against a whole
+ *    test name, a '*' never crossing a '::', so a module takes one filter('<module>::*'), and so does
+ *    each of its sub modules
+ * */
+pub fn selectTests(filters: [TestFilter], tests: [ListedTest])-> TestSelection {
+    let mut res: [[c8]]       = [];
+    let mut matched: [bool]   = [];
+    let dmut seen: [[c8] => ()] = copy [];
+    let dmut whole: [usize => ()] = copy [];
+
+    for f in filters {
+        let mut found: [[c8]] = [];
+        if (!f.isPath()) {
+            found = copy [f.text];
+        } else {
+            for i, t in tests if f.holds(t) {
+                if (f.name == "") {
+                    found ~= [prefixOf(t) ~ "*"];
+                    whole[i] = ();
+                } else {
+                    let pattern = patternOf(f.name, t);
+                    if (pattern != "") { found ~= [t.module ~ "::" ~ pattern]; }
+                }
+            }
+        }
+
+        matched ~= [found.len != 0us];
+        for p in found if p !in seen {
+            seen[p] = ();
+            res ~= [p];
+        }
+    }
+
+    if (tests.len != 0us && whole.len == tests.len) {
+        return TestSelection([], true, matched);
+    }
+
+    TestSelection(res, false, matched)
+}
+
+/**
+ * @params:
+ *    - name: the name a filter gives after the path of a file, a pattern of the test runner
+ *    - test: a test of that file
+ * @returns: the pattern selecting the test, "" when 'name' does not name it. The name of a
+ *    parameterized test selects its every case, unless it ends with the index of one('par[2]')
+ * */
+fn patternOf(name: [c8], test: ListedTest)-> [c8] {
+    let full = test.inner ~ test.name;
+    let nb   = __EVERY_CASE__.len;
+    if (full.len < nb || full[$ - nb .. $] != __EVERY_CASE__) {
+        return if (matchesName(name, full)) { name } else { "" };
+    }
+
+    // 'pa*' passes the name of every case by itself
+    if (matchesName(name, full)) { return name; }
+
+    let base = full[0us .. $ - nb];
+    if (matchesName(name, base)) { return name ~ __EVERY_CASE__; }
+    if (name[$ - 1us] == ']') {
+        for i in 0us .. name.len if name[i] == '[' {
+            return if (matchesName(name[0us .. i], base)) { name } else { "" };
+        }
+    }
+
+    ""
+}
+
+/**
+ * @returns: true iif 'name' matches 'pattern', '*' standing for any characters but a '::', the way
+ *    the test runner matches them
+ * */
+fn matchesName(pattern: [c8], name: [c8])-> bool {
+    if (pattern.len == 0us) { return name.len == 0us; }
+    if (pattern[0us] == '*') {
+        return matchesName(pattern[1us .. $], name)
+            || (name.len != 0us && name[0us] != ':' && matchesName(pattern, name[1us .. $]));
+    }
+
+    name.len != 0us && pattern[0us] == name[0us] && matchesName(pattern[1us .. $], name[1us .. $])
+}
+
+/**
+ * @returns: the path of the modules holding a test, followed by "::"
+ * */
+fn prefixOf(test: ListedTest)-> [c8] {
+    test.module ~ "::" ~ test.inner
+}
+
+/**
+ * The source file declaring a module, itself possibly inline
+ * */
+record ModuleFile {
+
+    // The number of parts of the path of the module naming the file, the whole path when there is none
+    pub let depth: usize;
+
+    // The paths of the file, see 'ListedTest'
+    pub let files: [Path];
+
+    pub self (depth: usize, files: [Path])
+        with depth = depth
+        , files = files
+    {}
+}
+
+/**
+ * @params:
+ *    - module: the path of a module
+ *    - dirs: the directories of the sources
+ * @returns: the source file declaring it
+ * */
+fn filesOf(module: [[c8]], dirs: [Path])-> ModuleFile {
+    for i in 0us .. module.len {
+        let depth = module.len - i;
+        let mut files: [Path] = [];
+        for d in dirs {
+            let mut file = d;
+            for p in module[0us .. depth] { file = file.push(p); }
+
+            file = file.addExtension(defaults::__YMIR_EXTENSION__);
+            if (fs::isFile(file)) { files ~= [file, resolved(file)]; }
+        }
+
+        if (files.len != 0us) { return ModuleFile(depth, files); }
+    }
+
+    ModuleFile(module.len, [])
+}
+
+/**
+ * @returns: the parts of the path of a module, joined with "::"
+ * */
+fn joined(parts: [[c8]])-> [c8] {
+    let mut res: [c8] = "";
+    for i, p in parts {
+        res = if (i == 0us) { p } else { res ~ "::" ~ p };
+    }
+
+    res
+}
+
+/**
+ * @returns:
+ *    - .0: what precedes the first '::' of 'text'
+ *    - .1: what follows it, "" when there is none
+ * */
+fn splitName(text: [c8])-> ([c8], [c8]) {
+    for i in 1us .. text.len if text[i] == ':' && text[i - 1us] == ':' {
+        return (text[0us .. i - 1us], text[i + 1us .. $]);
+    }
+
+    (text, "")
+}
+
+/**
+ * @returns: 'path' without link nor relative component, as it is when it does not exist
+ * */
+fn resolved(path: Path)-> Path {
+    fs::canonicalize(path)
+} catch {
+    _ => { path }
+}

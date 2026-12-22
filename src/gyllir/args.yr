@@ -272,15 +272,44 @@ fn versionOfLine(line: [c8], word0: [c8], word1: [c8])-> [c8] {
 }
 
 /**
+ * @params:
+ *    - cfg: the configuration of the 'test' sub command
+ * @returns: the filters of the command line, paths and patterns of the test runner(see
+ *    'repo::test_filter')
+ * */
+pub fn testFilters(cfg: &Config)-> [[c8]] {
+    let mut res: [[c8]] = [];
+    if let Ok(a: &Array) = cfg["filter"]? {
+        for i in a[] if let Str(value-> f) = i {
+            res ~= [f];
+        }
+    }
+
+    res
+}
+
+/**
  * The command line of the unittest executable, out of the configuration of 'gyllir test'
  * @params:
  *    - cfg: the configuration of the 'test' sub command
+ * @returns: the options of the test runner the command line set, its filters as they are written,
+ *    followed by the arguments it passed after '--'
+ * */
+pub fn testRunnerArguments(cfg: &Config)-> [[c8]] {
+    testRunnerArguments(cfg, testFilters(cfg))
+}
+
+/**
+ * The command line of the unittest executable, out of the configuration of 'gyllir test'
+ * @params:
+ *    - cfg: the configuration of the 'test' sub command
+ *    - filters: the filters of the test runner, replacing the ones of the command line
  * @returns: the options of the test runner the command line set, followed by the arguments it
  *    passed after '--'
  * */
-pub fn testRunnerArguments(cfg: &Config)-> [[c8]] {
+pub fn testRunnerArguments(cfg: &Config, filters: [[c8]])-> [[c8]] {
     let mut res: [[c8]] = [];
-    if let Ok(Str(value-> f)) = cfg["filter"]? {
+    for f in filters {
         res ~= ["--filter", f];
     }
 
@@ -875,7 +904,11 @@ pub class GyllirArgumentParser {
             :.option!{[c8]} ("output-dir",
                              comments-> "the directory the artifacts are written to, overriding the 'output-dir' of "
                                         ~ repo::defaults::__GYLLIR_CONFIG_FILENAME__)
-            :.option!{[c8]} ("filter", short-> "f", comments-> "unittest filter")
+            :.option!{[c8]} ("filter", short-> "f",
+                             comments-> "run only the tests of a source file (test/a.yr), of a directory (test/a), those "
+                                        ~ "of a file with a name (test/a.yr::name), or matching a pattern (a::*), can be "
+                                        ~ "repeated",
+                             list-> true)
             :.flag("stop-first", short-> "sf", comments-> "stop after first test failure")
             :.flag("coverage", short-> "cov", comments-> "print coverage report")
             :.flag("call-tree", short-> "ct", comments-> "print call tree report")
