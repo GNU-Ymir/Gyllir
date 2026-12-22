@@ -6,7 +6,7 @@
 use ::repo::fixture;
 
 use gyllir::config;
-use gyllir::repo::{defaults, doc_server, manager};
+use gyllir::repo::{defaults, doc_server, manager, release};
 use gyllir::utils::_;
 
 use std::{config, config::json, fs};
@@ -170,7 +170,7 @@ __test path_target_cycle_rejected {
     }
 
     assert(msg == "'" ~ root.toStr() ~ "' is reached again through the path targets it leads to, a package cannot be "
-           ~ "the sub-package of itself, nor of one of its own sub-packages",
+           ~ "the sub-package of itself, nor of one of its own sub-packages, nor link a sub-package linking it back",
            "unexpected error: " ~ msg);
 }
 
@@ -371,4 +371,172 @@ __test dependency_without_link_targets_links_its_path_targets {
     mgr:.buildTargets(app, mkBuildArgs(), cfg, copy ["myapp" => ()]);
 
     assert(runIn(app, "myapp") == 0, "the package should link every library of the sub-package of its dependency");
+}
+
+/**
+ * A package declaring the path targets 'low' and 'high', the library of 'high' linking 'low', which
+ * only the package declares, and both having unit tests
+ * @params:
+ *    - lowLinks: what the library of 'low' links
+ * @returns: the root directory of the package
+ * */
+fn mkSiblings(lowLinks: [[c8]] = [])-> Path
+    throws FsError, AssertError
+{
+    let root = fs::canonicalize(fs::tempDirectory(prefix-> "gyllir_it_siblings_"));
+    let low  = root.push("low");
+    let high = root.push("high");
+
+    writeSource(low.push("src").push("low").addExtension(defaults::__YMIR_EXTENSION__),
+                "in low;\n\npub fn lowValue()-> i32 {\n    40\n}\n");
+    writeSource(high.push("src").push("high").addExtension(defaults::__YMIR_EXTENSION__),
+                "in high;\n\nuse low;\n\npub fn highValue()-> i32 {\n    lowValue() + 1\n}\n");
+    addUnitTests(low);
+    addUnitTests(high);
+
+    let dmut lowTarget = copy Dict();
+    lowTarget["type"] = copy Str("library");
+    if (lowLinks.len != 0us) {
+        let dmut arr = copy Array();
+        for l in lowLinks { arr:.push(copy Str(l)); }
+        lowTarget["targets"] = arr;
+    }
+
+    let dmut lowTargets = copy Dict();
+    lowTargets["low"] = lowTarget;
+    writeToml(low, mkTargetsConfig("low", lowTargets));
+    writeToml(high, mkTargetsConfig("high", json #{"high" : {"type" : "library", "targets" : ["low"]}}));
+    writeToml(root, mkTargetsConfig("tree", json #{"low" : {"path" : "low"}, "high" : {"path" : "high"}}));
+
+    root
+}
+
+__test sub_package_links_sibling {
+    // A target of a sub-package links a path target of the package declaring it, without declaring it
+    // again
+    let root     = mkSiblings();
+    let dmut mgr = copy GyllirManager(copy ["gyllir", "build"]);
+    let cfg      = mgr:.loadToml(root);
+
+    let (built, _, _) = mgr:.buildTargets(root, mkBuildArgs(), cfg, copy ["high" => ()]);
+    assert(built.len == 1us && built[0].name == "high", "the linked sibling should not be reported as built");
+    assert(hasFile(root.push("low"), libFile("low")), "the sibling should be built in its own directory");
+    assert(hasFile(root.push("high"), libFile("high")), "the sub-package should be built");
+}
+
+__test sibling_is_not_tested_by_the_package_linking_it {
+    // A sibling is no target of the package linking it: its tests are not run with its own, and the
+    // tests of the whole tree run once each
+    let root     = mkSiblings();
+    let dmut mgr = copy GyllirManager(copy ["gyllir", "test"]);
+    let cfg      = mgr:.loadToml(root);
+
+    let named     = withEntry(mkBuildArgs(), "target", copy Str("high"));
+    let (pcwd, pcfg, pargs, site) = mgr:.enterNamed(root, cfg, named);
+    let selected  = mgr.selectTestTargets(pcfg, pargs);
+    assert(selected.len == 1us && "high" in selected, "only the targets of the sub-package should be tested");
+    assert("low" !in pcfg.pathTargets() && "low" in pcfg.linkablePaths(), "the sibling should only be linkable");
+
+    let (built, _, _) = mgr:.buildTargets(pcwd, pargs, pcfg, selected, forUnitTest-> true, site-> site);
+    assert(built.len == 1us && built[0].name == "high", "the sibling should not be tested");
+    assert(mgr.runUnitTests(built, copy Dict()) == 0, "the tests should link the sibling and pass");
+
+    let (all, _, _) = mgr:.buildTargets(root, mkBuildArgs(), cfg, mgr.selectTestTargets(cfg, copy Dict()),
+                                        forUnitTest-> true);
+    assert(all.len == 2us, "each sub-package should be tested once");
+}
+
+__test sub_package_links_sibling_from_its_own_folder {
+    // A command run from the folder of the sub-package finds the package declaring it above, and
+    // keeps its own '.deps/'
+    let root     = mkSiblings();
+    let high     = root.push("high");
+    let dmut mgr = copy GyllirManager(copy ["gyllir", "build"]);
+    let cfg      = mgr:.loadToml(high);
+
+    mgr:.buildTargets(high, mkBuildArgs(), cfg, copy ["high" => ()]);
+    assert(hasFile(root.push("low"), libFile("low")), "the sibling should be built in its own directory");
+    assert(mgr.depsHome(root.push("low")) == high, "the sibling should share the '.deps/' of the package of the run");
+}
+
+__test sibling_dependencies_locked_from_the_sub_package {
+    // The dependencies of a linked sibling are locked by the package the command runs on
+    let root = mkSiblings();
+    let high = root.push("high");
+    let lib  = mkLibraryProject();
+    writeToml(lib, mkConfig("mylib", "library"));
+    gitInit(lib);
+    writeToml(root.push("low"),
+              mkTargetsConfig("low", json #{"low" : {"type" : "library", "dependencies" : ["mylib"]}},
+                              depName-> "mylib", depPath-> lib));
+
+    let dmut mgr = copy GyllirManager(copy ["gyllir", "build"]);
+    let cfg      = mgr:.loadToml(high);
+    mgr:.loadLock(high, mkBuildArgs(), cfg);
+    mgr:.buildTargets(high, mkBuildArgs(), cfg, copy ["high" => ()]);
+    mgr.writeLock(high, cfg);
+    assert("mylib" in readLockFile(high)[], "the dependency of the sibling should be locked");
+    assert(fs::isLink(high.push(defaults::__DEPENCY_DIR__).push("mylib")),
+           "the dependency of the sibling should be resolved into the '.deps/' of the package of the run");
+
+    // a build that does not reach the sibling keeps what it locks
+    let dmut again = copy GyllirManager(copy ["gyllir", "build"]);
+    again:.loadLock(high, mkBuildArgs(), cfg);
+    again.writeLock(high, cfg);
+    assert("mylib" in readLockFile(high)[], "an unvisited sibling should keep its dependencies locked");
+}
+
+__test release_plans_the_sibling_first {
+    // 'gyllir release' releases the sibling a sub-package links, before it
+    let root     = mkSiblings();
+    let dmut mgr = copy GyllirManager(copy ["gyllir", "release"]);
+    let cfg      = mgr:.loadToml(root);
+
+    let packages = RepoReleaser(root, mkBuildArgs(), cfg, copy ["high" => ()]).plan(alias mgr);
+    assert(packages.len == 3us, "the sibling, the sub-package and the package should be planned");
+    assert(packages[0].cfg.name == "low" && "low" in packages[0].targets, "the sibling should come first");
+    assert(packages[1].cfg.name == "high", "the sub-package linking it should follow");
+}
+
+__test siblings_linking_each_other_rejected {
+    // Two siblings linking each other are a cycle
+    let root     = mkSiblings(lowLinks-> copy ["high"]);
+    let dmut mgr = copy GyllirManager(copy ["gyllir", "build"]);
+    let cfg      = mgr:.loadToml(root);
+
+    let mut msg = "";
+    {
+        mgr:.buildTargets(root, mkBuildArgs(), cfg, copy ["high" => ()]);
+    } catch {
+        a: &AssertError => { msg = a.msg; }
+        _ => { msg = "an unexpected error"; }
+    }
+
+    assert(msg == "'" ~ root.push("high").toStr() ~ "' is reached again through the path targets it leads to, a package "
+           ~ "cannot be the sub-package of itself, nor of one of its own sub-packages, nor link a sub-package linking it "
+           ~ "back",
+           "unexpected error: " ~ msg);
+}
+
+__test unknown_sibling_rejected {
+    // A name neither the sub-package nor the package declaring it declares is still unknown, and a
+    // package is no sibling of its own
+    let root = mkSiblings();
+    let high = root.push("high");
+    for name in ["nope", "high"] {
+        writeToml(high, mkTargetsConfig("high", json #{"lib" : {"type" : "library", "targets" : [name]}}));
+        let dmut mgr = copy GyllirManager(copy ["gyllir", "build"]);
+        let cfg      = mgr:.loadToml(high);
+
+        let mut msg = "";
+        {
+            mgr:.buildTargets(high, mkBuildArgs(), cfg, copy ["lib" => ()], dry-> true);
+        } catch {
+            a: &AssertError => { msg = a.msg; }
+            _ => { msg = "an unexpected error"; }
+        }
+
+        assert(msg == "target 'lib' links the unknown target '" ~ name ~ "', declared targets are 'lib'",
+               "unexpected error: " ~ msg);
+    }
 }
