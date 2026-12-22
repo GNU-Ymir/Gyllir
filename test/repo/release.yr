@@ -123,8 +123,25 @@ __test release_refuses_two_artifacts_of_the_same_name {
     assert(contains(msg, "both write"), "the clash should be refused: " ~ msg);
 }
 
+__test release_refuses_a_compiler_writing_no_queries {
+    // A compiler that cannot verify the package is refused before anything is built
+    let dir = mkExecutableProject("myapp");
+    let cfg = {
+        toml::parse("name = \"myapp\"\nlicense = \"MIT\"\ndescription = \"d\"\nversion = \"1.0.0\"\n"
+                    ~ "type = \"executable\"\n[compiler]\nbin = \"/bin/true\"\n")
+    } catch {
+        _ => { throw copy AssertError("the configuration of the test does not read"); }
+    };
+
+    let msg = releaseAll(dir, GyllirPackageConfiguration(cfg));
+    assert(contains(msg, "/bin/true") && contains(msg, "brokkr " ~ __FIRST_QUERIES_RELEASE__), "unexpected error: " ~ msg);
+    assert(!fs::isDir(dir.push(".target")), "nothing should be built");
+}
+
 __test release_stops_at_a_failing_test {
     // A failing test of a sub-package stops the release, nothing being written into the directory
+    if (!compilerWritesQueries("release_stops_at_a_failing_test")) { return; }
+
     let (root, cfg) = mkReleasedTree(Path("z3"), passing-> false);
     let dist        = root.push("dist");
 
