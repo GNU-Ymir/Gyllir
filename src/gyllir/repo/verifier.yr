@@ -107,7 +107,7 @@ pub record RepoVerifier {
 
         self.pruneProofs(proofsDir, hashes);
         self.solveMissing(queriesDir, proofsDir, hashes);
-        self.report(proofsDir, hashes);
+        utils::log::info("Proven", self.summary(proofsDir, hashes));
 
         let provenDir = cacheDir.push(defaults::__YIL_PROVEN_DIR__);
         self.resetDir(provenDir);
@@ -291,18 +291,18 @@ pub record RepoVerifier {
     }
 
     /**
-     * Print how many goals of the target are proven, refuted and left unknown
+     * @returns: how many goals of the queries are proven, and how many are not. The answers 'sat' are not
+     *    told apart: the compiler takes one for a refutation only when its values are certain, the goal
+     *    being unknown past a loop or a call, and reports itself the refuted ones and the ones to test
      * */
-    prv fn report(self, proofsDir: Path, hashes: [[c8]]) {
-        let mut proven  = 0us;
-        let mut refuted = 0us;
+    pub fn summary(self, proofsDir: Path, hashes: [[c8]])-> [c8] {
+        let mut proven = 0us;
         for h in hashes if let Ok(p) = solver::readProof(proofsDir, h) {
             if (p.answer == "unsat") { proven += 1us; }
-            else if (p.answer == "sat") { refuted += 1us; }
         }
 
-        utils::log::info("Proven", proven, " of the ", hashes.len, " goals of target ", self._target.name, ", ",
-                         refuted, " refuted, ", hashes.len - proven - refuted, " unknown");
+        std::conv::to!{[c8]}(proven) ~ " of the " ~ std::conv::to!{[c8]}(hashes.len) ~ " goals of target "
+            ~ self._target.name ~ ", " ~ std::conv::to!{[c8]}(hashes.len - proven) ~ " not proven"
     }
 
     /**
