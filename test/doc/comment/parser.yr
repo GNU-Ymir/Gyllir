@@ -199,3 +199,45 @@ __test dedent_picks_up_enclosing_list {
            == desc("<ul><li>a<ul><li>b<ul><li>c</li></ul></li><li>d</li></ul></li><li>e</li></ul>"),
            "unexpected html for a three level list");
 }
+
+__test marker_inside_an_item_is_text {
+    // A '-' or a '+' is a marker only as the first token of a line, anywhere else it is text
+    assert(html("- a UTF-8 text, -1 or a - b\n- c") == desc("<ul><li>a UTF-8 text, -1 or a - b</li><li>c</li></ul>"),
+           "a \"-\" inside an item should be text");
+    assert(html("+ a+b + c\n+ d") == desc("<ul><li>a+b + c</li><li>d</li></ul>"),
+           "a \"+\" inside an item should be text");
+    assert(html("- a + b\n- c") == desc("<ul><li>a + b</li><li>c</li></ul>"),
+           "the other marker inside an item should not close the list");
+    assert(html("- a\n  on-select\n- b") == desc("<ul><li>a\n  on-select</li><li>b</li></ul>"),
+           "a \"-\" inside the continuation line of an item should be text");
+    assert(html("- a\n  - min-content\n- b") == desc("<ul><li>a<ul><li>min-content</li></ul></li><li>b</li></ul>"),
+           "a \"-\" inside an item of a sub list should be text");
+}
+
+__test marker_inside_a_param_is_text {
+    let out = html("@params:\n   - name: letters, digits and '-', `door`\n   - label: the label");
+    let expected = "<ul class=\"doc-params\">"
+        ~ "<li><code class=\"doc-param-name\">name</code><div class=\"doc-param-desc\">letters, digits and '-', <code class=\"language-ymir\">door</code></div></li>"
+        ~ "<li><code class=\"doc-param-name\">label</code><div class=\"doc-param-desc\">the label</div></li></ul>";
+
+    assert(out == section("params", "Parameters", expected), "a \"-\" inside the description of a parameter should be text");
+}
+
+__test marker_on_the_line_of_a_head_is_text {
+    // The head is the first token of its line, not the marker following it
+    assert(html("@returns: -1 on failure") == section("returns", "Returns", "<p>-1 on failure</p>"),
+           "a \"-\" on the line of a head should be text");
+    assert(html("@returns:\n - a\n - b") == section("returns", "Returns", "<ul><li>a</li><li>b</li></ul>"),
+           "a \"-\" on the line after a head should be a marker");
+}
+
+__test marker_after_a_code_block_starts_its_line {
+    // The line after a code block is a new line, in a list as in the free text
+    let code = "<pre><code class=\"language-ymir\">x\n</code></pre>";
+    assert(html("- a\n```\nx\n```\n- b") == desc("<ul><li>a" ~ code ~ "</li><li>b</li></ul>"),
+           "an item following a code block should be a sibling");
+    assert(html("```\nx\n```\n- b") == desc(code ~ "<ul><li>b</li></ul>"),
+           "a list following a code block should be a list");
+    assert(html("@example:\n```\nx\n```\n- b") == section("example", "Example", code ~ "<ul><li>b</li></ul>"),
+           "a list following the code block of a section should be a list");
+}
