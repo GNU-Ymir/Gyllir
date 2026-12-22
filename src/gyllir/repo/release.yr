@@ -1,0 +1,341 @@
+in release;
+
+use gyllir::config::_;
+use gyllir::repo::manager;
+
+use std::{config, fs};
+
+/**
+ * A package 'gyllir release' releases: the one the command runs on, or the sub-package of a path target
+ * */
+pub record ReleasedPackage {
+
+    // The root directory of the package
+    let _cwd: Path;
+
+    // Its configuration
+    let _cfg: GyllirPackageConfiguration;
+
+    // The names of its targets to release, the ones another released target links included
+    let _targets: [[c8] => ()];
+
+    pub self (cwd: Path, cfg: GyllirPackageConfiguration, targets: [[c8] => ()])
+        with _cwd = cwd
+        , _cfg = cfg
+        , _targets = targets
+    {}
+
+    @field
+    pub fn cwd(self)-> Path {
+        self._cwd
+    }
+
+    @field
+    pub fn cfg(self)-> GyllirPackageConfiguration {
+        self._cfg
+    }
+
+    @field
+    pub fn targets(self)-> [[c8] => ()] {
+        self._targets
+    }
+
+    /**
+     * @returns: the names of the released targets having unit tests
+     * */
+    pub fn testable(self)-> [[c8] => ()] {
+        let dmut res: [[c8] => ()] = copy [];
+        for name, t in self._cfg.targets() if name in self._targets && t.tests {
+            res[name] = ();
+        }
+
+        res
+    }
+}
+
+/**
+ * 'gyllir release': builds the selected targets in release mode, runs their unit tests in release mode,
+ * verifies them, then links the final artifacts, into a single directory when one is given.
+ *
+ * What the selected targets link is released with them, the sub-packages of the path targets first, so
+ * that a target always links verified artifacts. The dependencies are only built, they are verified by
+ * their own package. Nothing is written into the destination directory before everything is verified.
+ * */
+pub record RepoReleaser {
+
+    // The root directory of the package
+    let _cwd: Path;
+
+    // The command line options, asking a release build
+    let _args: &Config;
+
+    // The package configuration
+    let _cfg: GyllirPackageConfiguration;
+
+    // The names of the targets to release, path targets included
+    let _selected: [[c8] => ()];
+
+    // The directory the final artifacts are written to, absolute, "" for the one of each target
+    let _outputDir: [c8];
+
+    /**
+     * @params:
+     *    - path: the root directory of the package
+     *    - args: the command line options, asking a release build
+     *    - cfg: the configuration of the package
+     *    - selected: the names of the targets to release, path targets included
+     *    - outputDir: the directory the final artifacts are written to, absolute, "" to write them
+     *      where the package says
+     * */
+    pub self (path: Path, args: &Config, cfg: GyllirPackageConfiguration, selected: [[c8] => ()], outputDir: [c8] = "")
+        with _cwd = path
+        , _args = args
+        , _cfg = cfg
+        , _selected = selected
+        , _outputDir = outputDir
+    {}
+
+    /**
+     * The packages to release, each after the sub-packages it links
+     * @throws:
+     *    - AssertError: a path target names no package, a package is its own sub-package, or two
+     *      targets would write the same file of the destination directory
+     * */
+    pub fn plan(self, dmut context: &GyllirManager)-> [ReleasedPackage]
+        throws AssertError
+    {
+        let dmut plan = copy ReleasePlan();
+        plan:.add(alias context, self._cwd, self._cfg, self._selected);
+
+        let res = plan.ordered(self._cwd);
+        if (self._outputDir != "") { self.checkArtifacts(res); }
+
+        res
+    }
+
+    /**
+     * The first step: build the targets in release mode, as 'gyllir build --release' does
+     * */
+    pub fn build(self, dmut context: &GyllirManager)
+        throws AssertError, RecursiveDependency
+    {
+        context:.buildTargets(self._cwd, self._args, self._cfg, self._selected);
+    }
+
+    /**
+     * The steps following the build: run the tests, verify, and link the final artifacts
+     * @params:
+     *    - packages: the packages to release, see 'plan'
+     * @throws:
+     *    - AssertError: a test failed, or a target is not verified. The destination directory is left as
+     *      it was
+     * */
+    pub fn finish(self, dmut context: &GyllirManager, packages: [ReleasedPackage])
+        throws AssertError, RecursiveDependency
+    {
+        {
+            self.test(alias context, packages);
+        } catch {
+            err: &AssertError => throw copy AssertError("the release stopped at the tests: " ~ err.msg);
+            err: &FsError => throw copy AssertError("the release stopped at the tests: " ~ err.msg);
+            err: &RecursiveDependency => throw err;
+        }
+
+        {
+            for p in packages if p.targets.len != 0us {
+                context:.verifyTargets(p.cwd, self._args, p.cfg, p.targets);
+            }
+
+            // a source changed since its target was verified would be compiled by the last build
+            for p in packages if p.targets.len != 0us {
+                context:.verifiersOf(p.cwd, self._args, p.cfg, p.targets);
+            }
+        } catch {
+            err: &AssertError => throw copy AssertError("the release stopped at the verification: " ~ err.msg);
+            err: &RecursiveDependency => throw err;
+        }
+
+        // what links a verified library was not necessarily built again since
+        context:.setReleaseOutput(copy [p.cwd for p in packages], self._outputDir);
+        context:.buildTargets(self._cwd, self._args, withOutputDirOverride(self._cfg, self._outputDir), self._selected);
+
+        utils::log::info("Released", self._cfg.name, " v", self._cfg.version[],
+                         if (self._outputDir != "") { " in " ~ self._outputDir } else { "" });
+    }
+
+    /*!
+     * ====================================================================================================
+     * ====================================================================================================
+     * ====================================          PRIVATE          =====================================
+     * ====================================================================================================
+     * ====================================================================================================
+     */
+
+    /**
+     * Run the unit tests of the packages in release mode, stopping at the first package failing
+     * */
+    prv fn test(self, dmut context: &GyllirManager, packages: [ReleasedPackage])
+        throws AssertError, RecursiveDependency, FsError
+    {
+        for p in packages {
+            let testable = p.testable();
+            if (testable.len == 0us) { continue; }
+
+            let (built, _, _) = context:.buildTargets(p.cwd, self._args, p.cfg, testable, forUnitTest-> true);
+            if (context.runUnitTests(built, self._args) != 0) {
+                throw copy AssertError("the tests of '" ~ p.cfg.name ~ "' failed");
+            }
+        }
+    }
+
+    /**
+     * Refuse two targets writing the same file of the destination directory
+     * */
+    prv fn checkArtifacts(self, packages: [ReleasedPackage])
+        throws AssertError
+    {
+        let mut owners: [[c8] => mut [c8]] = copy [];
+        for p in packages {
+            for name, t in p.cfg.targets() if name in p.targets {
+                let owner = "'" ~ name ~ "' of '" ~ p.cfg.name ~ "'";
+                for file in defaults::artifactFileNames(t.type, t.outputName()) {
+                    if let Ok(other) = owners[file] {
+                        throw copy AssertError("the targets " ~ other ~ " and " ~ owner ~ " both write '" ~ file
+                                               ~ "', they cannot be released into the same directory");
+                    }
+
+                    owners[file] = owner;
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Walks the targets to release, and the path targets they link, down to every package to release
+ * */
+class ReleasePlan {
+
+    // The packages reached, by directory
+    let mut _packages: [[c8] => mut (Path, GyllirPackageConfiguration)] = copy [];
+
+    // The targets to release, '<package directory>|<target>'
+    let dmut _targets: [[c8] => ()] = copy [];
+
+    // The packages released before another one: .0 is the directory of the latter
+    let mut _before: [([c8], [c8])] = [];
+
+    // The packages being walked, by directory
+    let dmut _walking: [[c8] => ()] = copy [];
+
+    pub self () {}
+
+    /**
+     * Add targets of a package, and everything they link
+     * @params:
+     *    - cwd: the root directory of the package
+     *    - cfg: its configuration
+     *    - selected: the names of the targets, a path target being its whole sub-package
+     * */
+    pub fn add(mut self, dmut context: &GyllirManager, cwd: Path, cfg: GyllirPackageConfiguration, selected: [[c8] => ()])
+        throws AssertError
+    {
+        let key = keyOf(cwd);
+        if (key in self._walking) {
+            throw copy AssertError("'" ~ cwd.toStr() ~ "' is reached again through the path targets it leads to, "
+                                   ~ "a package cannot be its own sub-package");
+        }
+
+        self._walking[key] = ();
+        self._packages[key] = (cwd, cfg);
+
+        let targets = cfg.targets();
+        let linked  = context.linkedTargets(targets, selected);
+        for name, _ in targets if name in selected || name in linked {
+            self._targets[key ~ "|" ~ name] = ();
+        }
+
+        let paths = cfg.pathTargets();
+        for name in context.sortedNames(paths) if let Ok(p) = paths[name] {
+            if (name in selected) {
+                let (dir, conf) = context:.loadPathTarget(cwd, p);
+                self._before ~= [(key, keyOf(dir))];
+                self:.add(alias context, dir, conf, context.packageSelection(conf));
+            } else {
+                for r in context.sortedNames(linked) if splitTargetRef(r)._0 == name {
+                    self:.addLinked(alias context, key, cwd, p, splitTargetRef(r)._1);
+                }
+            }
+        }
+
+        self._walking:.remove(key);
+    }
+
+    /**
+     * @params:
+     *    - cwd: the root directory of the package the walk started from
+     * @returns: the packages reached, each after the ones it links
+     * */
+    pub fn ordered(self, cwd: Path)-> [ReleasedPackage] {
+        let dmut done: [[c8] => ()] = copy [];
+        self.orderedFrom(keyOf(cwd), alias done)
+    }
+
+    /**
+     * Add what a target links of a path target: every library of its sub-package, or the target 'sub'
+     * names(see 'GyllirManager::linkPathTarget')
+     * @params:
+     *    - from: the directory of the package of the linking target
+     *    - cwd: the root directory of the package declaring the path target
+     *    - p: the path target
+     *    - sub: the name of the linked target in the sub-package, "" for every library
+     * */
+    prv fn addLinked(mut self, dmut context: &GyllirManager, from: [c8], cwd: Path, p: PathTarget, sub: [c8])
+        throws AssertError
+    {
+        let (dir, conf)  = context:.loadPathTarget(cwd, p);
+        let (head, rest) = splitTargetRef(sub);
+        if let Ok(nested) = conf.pathTargets()[head] {
+            self:.addLinked(alias context, from, dir, nested, rest);
+            return;
+        }
+
+        // a name the sub-package does not declare is reported by the build
+        let dmut selection: [[c8] => ()] = copy [];
+        for name, t in conf.targets() if name == head || (sub == "" && t.type.isLibrary()) {
+            selection[name] = ();
+        }
+
+        self._before ~= [(from, keyOf(dir))];
+        self:.add(alias context, dir, conf, selection);
+    }
+
+    prv fn orderedFrom(self, key: [c8], dmut done: [[c8] => ()])-> [ReleasedPackage] {
+        if (key in done) { return []; }
+        done[key] = ();
+
+        let mut res: [ReleasedPackage] = [];
+        for b in self._before if b._0 == key {
+            res ~= self.orderedFrom(b._1, alias done);
+        }
+
+        if let Ok(p) = self._packages[key] {
+            let (cwd, cfg) = p;
+            let dmut targets: [[c8] => ()] = copy [];
+            for name, _ in cfg.targets() if (key ~ "|" ~ name) in self._targets {
+                targets[name] = ();
+            }
+
+            res ~= [ReleasedPackage(cwd, cfg, targets)];
+        }
+
+        res
+    }
+}
+
+/**
+ * @returns: the name of a package directory in a 'ReleasePlan'
+ * */
+fn keyOf(dir: Path)-> [c8] {
+    dir.normalize().toStr()
+}
