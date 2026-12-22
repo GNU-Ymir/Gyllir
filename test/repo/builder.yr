@@ -944,6 +944,28 @@ __test cut_yil_list_never_makes_an_empty_block {
     assert(single.len == 1us && single[0].len == 2us, "a single thread should get every file");
 }
 
+__test cut_yil_list_spreads_the_empty_files {
+    // The YIL of a module not attached to the target is an empty file, the compiler run on a block
+    // left without any file fails with 'no input file'
+    let files   = mkSizedFiles(copy [0us, 10us, 0us, 20us, 0us]);
+    let builder = mkBuilder(Path("/project"));
+
+    for nb in 2u32 .. 9u32 {
+        let blocks = builder.cutYILList(files, nb);
+        let mut total = 0us;
+        for b in blocks {
+            assert(b.len != 0us, "no block should be empty");
+            total += b.len;
+        }
+
+        assert(total == files.len, "every file should be in a block");
+    }
+
+    let blocks = builder.cutYILList(mkSizedFiles(copy [0us, 0us, 0us]), 3u32);
+    assert(blocks.len == 3us && blocks[0].len == 1us && blocks[1].len == 1us && blocks[2].len == 1us,
+           "empty files only should still get a block each");
+}
+
 __test target_flags_reach_the_object_step {
     // The YILs are compiled into the object file by a compiler invocation of its own, where the code
     // is generated: a code generation flag of the target only matters there
