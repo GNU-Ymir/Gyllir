@@ -216,6 +216,31 @@ __test sub_package_shares_dependencies_and_lock {
     assert("mylib" in readLockFile(root)[], "an unvisited sub-package should keep its dependencies locked");
 }
 
+__test relative_local_dependency_of_a_sub_package_is_read_from_it {
+    // The checkout goes to the '.deps/' of the package, the relative path is still read from the
+    // directory of the sub-package declaring it
+    let lib = mkLibraryProject();
+    writeToml(lib, mkConfig("mylib", "library"));
+    gitInit(lib);
+
+    let root   = fs::tempDirectory(prefix-> "gyllir_it_tree_");
+    let engine = root.push("engine");
+    writeSource(engine.push("src").push("engine").addExtension(defaults::__YMIR_EXTENSION__),
+                "in engine;\n\nuse helper;\n\npub fn engineValue()-> i32 {\n    helper() + 39\n}\n");
+    let engineTargets = json #{"engine" : {"type" : "library", "dependencies" : ["mylib"], "tests" : false}};
+    writeToml(engine, mkTargetsConfig("engine", engineTargets, depName-> "mylib",
+                                      depPath-> Path("../..").push(lib.file())));
+
+    let cfg = mkTargetsConfig("tree", json #{"eng" : {"path" : "engine"}});
+    writeToml(root, cfg);
+
+    let dmut mgr = copy GyllirManager(copy ["gyllir", "build"]);
+    mgr:.buildTargets(root, mkBuildArgs(), cfg, copy ["eng" => ()]);
+
+    assert(fs::canonicalize(root.push(defaults::__DEPENCY_DIR__).push("mylib")) == fs::canonicalize(lib),
+           "the path should be read from the directory of the sub-package");
+}
+
 __test test_runs_sub_package_tests_from_its_directory {
     // 'gyllir test' tests the testable targets of the sub-package of every path target, each run from
     // the directory of its own package
