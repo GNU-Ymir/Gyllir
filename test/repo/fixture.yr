@@ -866,9 +866,10 @@ pub fn mkFakeGycRelease(version: [c8], major: [c8] = "15")-> (Path, Path)
  * the command line it is given
  * @params:
  *    - version: the release
+ *    - formatter: the script shipped as the ymirfmt of the release, "" for a release without one
  * @returns: the directory to download the releases from, '<dir>/<version>/<asset>'
  * */
-pub fn mkFakeBrokkrRelease(version: [c8])-> Path
+pub fn mkFakeBrokkrRelease(version: [c8], formatter: [c8] = "")-> Path
     throws FsError, AssertError
 {
     let dir = fs::tempDirectory(prefix-> "gyllir_brokkr_");
@@ -878,6 +879,11 @@ pub fn mkFakeBrokkrRelease(version: [c8])-> Path
                 ~ "Maintainer: gyllir tests <tests@gyllir.local>\nDescription: a fake brokkr\n");
     writeSource(pkg.push(defaults::__BROKKR_BINARY__), "#!/bin/sh\necho \"$@\"\n");
     fs::setPermissions(pkg.push(defaults::__BROKKR_BINARY__), 0o755);
+    if (formatter != "") {
+        writeSource(pkg.push(defaults::__YMIRFMT_BINARY__), formatter);
+        fs::setPermissions(pkg.push(defaults::__YMIRFMT_BINARY__), 0o755);
+    }
+
     fs::createDir(pkg.push("usr/include/ymir/4.4"), recursive-> true);
     writeSource(pkg.push("usr/lib/libgymidgard-release_4.4.a"), "");
 

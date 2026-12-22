@@ -1,0 +1,174 @@
+/**
+ * 'gyllir fmt': the sources of a package and of its sub-packages, formatted by the ymirfmt of the
+ * release of brokkr the package pins. The release is a fake one, whose ymirfmt is a script
+ * */
+use ::repo::fixture;
+
+use gyllir::config;
+use gyllir::repo::{cache, defaults, formatter, manager, toolchain};
+
+use std::{config, config::json, fs};
+
+/**
+ * A ymirfmt whose canonical form has no 'UGLY', refusing the files with a 'BROKEN' one, and appending
+ * the files it writes to 'written' in its working directory
+ * */
+def __FAKE_YMIRFMT__ = "#!/bin/sh\ncheck=0; res=0\n"
+    ~ "if [ \"$1\" = \"--check\" ]; then check=1; shift; fi\n"
+    ~ "for f in \"$@\"; do\n"
+    ~ "    if grep -q BROKEN \"$f\"; then res=1\n"
+    ~ "    elif grep -q UGLY \"$f\"; then\n"
+    ~ "        if [ $check = 1 ]; then res=1; else sed -i s/UGLY/pretty/ \"$f\"; echo \"$f\" >> written; fi\n"
+    ~ "    fi\n"
+    ~ "done\nexit $res\n";
+
+/**
+ * A package with two targets, a sub-package 'eng' and a dependency, every source being ugly
+ * @returns: its root directory, and its configuration, pinning the release 'version' of brokkr
+ * */
+fn mkUglyTree(version: [c8])-> (Path, GyllirPackageConfiguration)
+    throws FsError, AssertError
+{
+    let root = fs::tempDirectory(prefix-> "gyllir_it_fmt_");
+    for f in ["src/app.yr", "src/app/sub.yr", "src/app/notes.txt", "tool/tool.yr", "test/__test__.yr",
+              "test_resources/input.yr", ".deps/dep/src/dep.yr", "engine/src/engine.yr", "engine/test/__test__.yr"] {
+        writeSource(root.push(f), "UGLY\n");
+    }
+
+    writeSource(root.push("engine").push(defaults::__GYLLIR_CONFIG_FILENAME__),
+                "name = \"engine\"\nlicense = \"MIT\"\ndescription = \"d\"\nversion = \"1.0.0\"\ntype = \"library\"\n");
+
+    let cfg = mkTargetsConfig("tree", json #{
+        "eng" : {"path" : "engine"},
+        "app" : {},
+        "tool" : {"source-dir" : "tool", "tests" : false}
+    }, depName-> "dep", depPath-> Path("nowhere"));
+
+    (root, withCompilerRelease(cfg, version, name-> "brokkr"))
+}
+
+/**
+ * @returns: an installer of the fake releases of 'mkFakeBrokkrRelease', into a cache of its own
+ * */
+fn fakeInstaller(releases: Path)-> CompilerInstaller {
+    CompilerInstaller(cache-> GyllirCache(root-> releases.parent().push("cache")),
+                      brokkrReleases-> copy ["file://" ~ releases.toStr()])
+}
+
+/**
+ * Run 'gyllir fmt' on a package
+ * @returns: the code it exits with
+ * */
+fn fmt(root: Path, cfg: GyllirPackageConfiguration, installer: CompilerInstaller, args: &Config = mkArgs([]))-> i32
+    throws AssertError
+{
+    let dmut mgr = copy GyllirManager(copy ["gyllir", "fmt"]);
+    RepoFormatter(root, args, cfg, installer-> installer).run(alias mgr)
+}
+
+/**
+ * @returns: the files 'gyllir fmt [target]' formats
+ * */
+fn filesOf(root: Path, cfg: GyllirPackageConfiguration, target: [c8] = "")-> [[c8]]
+    throws AssertError
+{
+    let dmut mgr = copy GyllirManager(copy ["gyllir", "fmt"]);
+    let args     = if (target == "") { mkArgs([]) } else { withEntry(mkArgs([]), "target", copy Str(target)) };
+    RepoFormatter(root, args, cfg).files(alias mgr)
+}
+
+/**
+ * @returns: the message of the error 'gyllir fmt' stops at, "" when there is none
+ * */
+fn errorOf(root: Path, cfg: GyllirPackageConfiguration, installer: CompilerInstaller, args: &Config = mkArgs([]))-> [c8] {
+    fmt(root, cfg, installer, args-> args);
+    ""
+} catch {
+    err: &AssertError => { err.msg }
+}
+
+__test fmt_selects_the_sources_of_the_targets {
+    // The sources and the tests of every target and sub-package, without the dependencies, nor the resources
+    let (root, cfg) = mkUglyTree("1.0.0");
+    assert(filesOf(root, cfg) == ["engine/src/engine.yr", "engine/test/__test__.yr", "src/app.yr", "src/app/sub.yr",
+                                  "test/__test__.yr", "tool/tool.yr"], "unexpected files");
+    assert(filesOf(root, cfg, target-> "tool") == ["tool/tool.yr"], "the tests are not the ones of 'tool'");
+    assert(filesOf(root, cfg, target-> "eng") == ["engine/src/engine.yr", "engine/test/__test__.yr"],
+           "a path target is its whole sub-package");
+    assert(filesOf(root, cfg, target-> "eng.engine") == ["engine/src/engine.yr", "engine/test/__test__.yr"],
+           "a target of a sub-package can be named");
+}
+
+__test fmt_leaves_nested_packages_and_links {
+    // The directory of another package, or a link, below a source directory is not entered
+    let (root, _) = mkUglyTree("1.0.0");
+    fs::symlink(root.push("tool"), root.push("src/linked"));
+    let cfg = mkTargetsConfig("tree", json #{"app" : {"source-dir" : ".", "tests" : false}});
+    assert(filesOf(root, cfg) == ["src/app.yr", "src/app/sub.yr", "test/__test__.yr", "test_resources/input.yr", "tool/tool.yr"],
+           "unexpected files");
+}
+
+__test fmt_unknown_target_is_refused {
+    let (root, cfg) = mkUglyTree("1.0.0");
+    let mut msg = "";
+    {
+        filesOf(root, cfg, target-> "nope");
+    } catch {
+        err: &AssertError => { msg = err.msg; }
+    }
+
+    assert(msg.len > 21us && msg[0us .. 21us] == "unknown target 'nope'", "unexpected error: " ~ msg);
+}
+
+__test fmt_rewrites_the_sources_once {
+    // The release is installed, its ymirfmt rewrites the sources, and a second run writes nothing. The
+    // dependency, which cannot be resolved, is not looked at
+    let (root, cfg) = mkUglyTree("1.0.0");
+    let installer   = fakeInstaller(mkFakeBrokkrRelease("1.0.0", formatter-> __FAKE_YMIRFMT__));
+    let check       = mkArgs(copy ["check"]);
+
+    assert(fmt(root, cfg, installer, args-> check) != 0, "the check should fail");
+    assert(!fs::isFile(root.push("written")), "the check should write nothing");
+
+    assert(fmt(root, cfg, installer) == 0, "the sources should be formatted");
+    assert(fs::readFile(root.push("engine/src/engine.yr")) == "pretty\n", "the sub-package should be formatted");
+    for f in [".deps/dep/src/dep.yr", "test_resources/input.yr", "src/app/notes.txt"] {
+        assert(fs::readFile(root.push(f)) == "UGLY\n", f ~ " should be left as it is");
+    }
+
+    fs::removeFile(root.push("written"));
+    assert(fmt(root, cfg, installer) == 0 && !fs::isFile(root.push("written")), "a second run should write nothing");
+    assert(fmt(root, cfg, installer, args-> check) == 0, "the check should pass");
+    assert(!fs::exists(root.push(".deps").push(defaults::__COMPILER_DEP_NAME__)), "nothing is built, no compiler is linked");
+}
+
+__test fmt_reports_a_refused_file_and_formats_the_others {
+    let (root, cfg) = mkUglyTree("1.0.0");
+    let installer   = fakeInstaller(mkFakeBrokkrRelease("1.0.0", formatter-> __FAKE_YMIRFMT__));
+    writeSource(root.push("src/app.yr"), "BROKEN UGLY\n");
+
+    assert(fmt(root, cfg, installer) == 1, "the run should fail");
+    assert(fs::readFile(root.push("src/app.yr")) == "BROKEN UGLY\n", "the refused file should be left as it is");
+    assert(fs::readFile(root.push("tool/tool.yr")) == "pretty\n", "the others should be formatted");
+}
+
+__test fmt_needs_a_release_of_brokkr_with_ymirfmt {
+    let (root, cfg) = mkUglyTree("1.0.0");
+    let installer   = fakeInstaller(mkFakeBrokkrRelease("1.0.0"));
+
+    let offline = errorOf(root, cfg, installer, args-> mkArgs(copy ["offline"]));
+    assert(offline == "brokkr 1.0.0 is not installed in the gyllir cache, it cannot be downloaded offline",
+           "unexpected error: " ~ offline);
+
+    let without = errorOf(root, cfg, installer);
+    assert(without == "there is no ymirfmt in the release 1.0.0 of brokkr, pin a later one in the [compiler] table of gyllir.toml",
+           "unexpected error: " ~ without);
+
+    let unpinned = mkTargetsConfig("tree", json #{"app" : {}});
+    let expected = "'gyllir fmt' runs the ymirfmt of the release of brokkr the package pins, and 'tree' pins none, "
+                   ~ "set the 'version' of the [compiler] table of gyllir.toml";
+    let unset = errorOf(root, unpinned, installer);
+    assert(unset == expected, "unexpected error: " ~ unset);
+    let gyc = errorOf(root, withCompilerRelease(unpinned, "1.0.0"), installer);
+    assert(gyc == expected, "gyc has no ymirfmt: " ~ gyc);
+}
