@@ -97,19 +97,20 @@ pub class CommentParser {
                     self._root:.addChild(self:.parseCodeBlock(n, nb_space));
                 }
                 CommentTokens::LIST_ITEM_SUB | CommentTokens::LIST_ITEM_PLUS => {
-                    if (currentStream[].len != 0us) {
-                        self._root:.addChild(copy CommentText(currentStream[]));
-                        currentStream:.clear();
-                    }
-
                     if (line_ret) {
+                        if (currentStream[].len != 0us) {
+                            self._root:.addChild(copy CommentText(currentStream[]));
+                            currentStream:.clear();
+                        }
+
                         let (list, list_end_nb_space, list_line_start) = self:.parseListBlock(n, nb_space);
                         self._root:.addChild(list);
 
                         end_of_list = list_line_start;
                         list_nb_space = list_end_nb_space;
                     } else {
-                        self._root:.addChild(copy CommentText(n));
+                        // anywhere else than at the start of a line, the marker is text
+                        currentStream:.write(n);
                     }
                 }
                 CommentTokens::BOLD_UNDER | CommentTokens::BOLD_STAR | CommentTokens::ITALIC_UNDER
@@ -132,6 +133,10 @@ pub class CommentParser {
             if (end_of_list) {
                 line_ret = true;
                 nb_space = list_nb_space;
+            } else if (n == CommentTokens::CODE_BLOCK_SEVEN) {
+                // the end of the line closing the block was skipped with it
+                line_ret = true;
+                nb_space = 0us;
             } else if (n == CommentTokens::LINE_RET) line_ret = true;
             else if (n == CommentTokens::SPACE && line_ret) nb_space += 1us;
             else {
@@ -162,7 +167,8 @@ pub class CommentParser {
 
         let dmut node          = copy CommentNode(name);
         let dmut currentStream = copy StringStream();
-        let mut nb_space = 0us, mut line_ret = true, mut wasWhite = true;
+        // the content starts on the line of the head, where a marker is text
+        let mut nb_space = 0us, mut line_ret = false, mut wasWhite = true;
 
         loop {
             let mut end_of_list = false, mut list_nb_space = 0us;
@@ -182,19 +188,20 @@ pub class CommentParser {
                     node:.addChild(self:.parseCodeBlock(n, nb_space));
                 }
                 CommentTokens::LIST_ITEM_SUB | CommentTokens::LIST_ITEM_PLUS => {
-                    if (currentStream[].len != 0us) {
-                        node:.addChild(copy CommentText(currentStream[]));
-                        currentStream:.clear();
-                    }
-
                     if (line_ret) {
+                        if (currentStream[].len != 0us) {
+                            node:.addChild(copy CommentText(currentStream[]));
+                            currentStream:.clear();
+                        }
+
                         let (list, list_end_nb_space, list_line_start) = self:.parseListBlock(n, nb_space);
                         node:.addChild(list);
 
                         end_of_list = list_line_start;
                         list_nb_space = list_end_nb_space;
                     } else {
-                        node:.addChild(copy CommentText(n));
+                        // anywhere else than at the start of a line, the marker is text
+                        currentStream:.write(n);
                     }
                 }
                 CommentTokens::BOLD_UNDER | CommentTokens::BOLD_STAR | CommentTokens::ITALIC_UNDER
@@ -219,6 +226,10 @@ pub class CommentParser {
             if (end_of_list) {
                 line_ret = true;
                 nb_space = list_nb_space;
+            } else if (n == CommentTokens::CODE_BLOCK_SEVEN) {
+                // the end of the line closing the block was skipped with it
+                line_ret = true;
+                nb_space = 0us;
             } else if (n == CommentTokens::LINE_RET) line_ret = true;
             else if (n == CommentTokens::SPACE && line_ret) nb_space += 1us;
             else {
@@ -317,13 +328,17 @@ pub class CommentParser {
 
                     node:.addChild(self:.parseCodeBlock(n, nb_space));
                 }
+                CommentTokens::LIST_ITEM_PLUS | CommentTokens::LIST_ITEM_SUB if !line_ret => {
+                    // anywhere else than at the start of a line, the marker is text
+                    currentStream:.write(n);
+                }
                 CommentTokens::LIST_ITEM_PLUS | CommentTokens::LIST_ITEM_SUB => {
                     if (currentStream[].len != 0us) {
                         node:.addChild(copy CommentText(currentStream[]));
                         currentStream:.clear();
                     }
 
-                    if (line_ret && nb_space > item_nb_space) {
+                    if (nb_space > item_nb_space) {
                         // an item indented deeper than the current ones opens a sub list,
                         // whatever the marker it uses
                         let (sub, sub_nb_space, sub_line_start) = self:.parseListBlock(n, nb_space);
@@ -332,14 +347,14 @@ pub class CommentParser {
                         add_sub_list = true;
                         line_ret = sub_line_start;
                         nb_space = if (sub_line_start) { sub_nb_space } else { 0us };
-                    } else if (n == type && (!line_ret || nb_space == item_nb_space)) {
+                    } else if (n == type && nb_space == item_nb_space) {
                         // same marker at the same indentation, this is a sibling item
                         list:.addChild(node);
                         node = copy CommentListItem();
                     } else {
                         // a dedented item, or another marker at the same level, closes the list
                         self._lex:.rewind(expand cursor);
-                        stopped_at_line_start = line_ret;
+                        stopped_at_line_start = true;
                         break;
                     }
                 }
@@ -368,7 +383,11 @@ pub class CommentParser {
             }
 
             if (!add_sub_list) {
-                if (n == CommentTokens::LINE_RET) line_ret = true;
+                if (n == CommentTokens::CODE_BLOCK_SEVEN) {
+                    // the end of the line closing the block was skipped with it
+                    line_ret = true;
+                    nb_space = 0us;
+                } else if (n == CommentTokens::LINE_RET) line_ret = true;
                 else if (n == CommentTokens::SPACE && line_ret) nb_space += 1us;
                 else {
                     nb_space = 0us;
