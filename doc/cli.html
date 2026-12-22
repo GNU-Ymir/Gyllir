@@ -385,6 +385,36 @@ gyllir verify</code></pre>
     own package only through a reviewed change.</li>
 </ul>
 
+<h2 id="release">gyllir release</h2>
+
+<pre><code>gyllir release [target] [--output-dir &lt;dir&gt;] [-j N] [--locked] [--offline] [-v]</code></pre>
+
+<p>Produces the final artifacts of the package, in one command stopping at the first step that
+fails:</p>
+
+<ol>
+    <li>builds the targets, as <code>gyllir build --release</code>;</li>
+    <li>runs their unit tests, as <code>gyllir test --release</code>, which records the goals the tests
+    over intervals reach. A target without unit tests opts out with
+    <a href="targets.html"><code>tests = false</code></a>;</li>
+    <li>verifies them, as <a href="#verify"><code>gyllir verify</code></a>, and links them again without
+    the proven run-time checks.</li>
+</ol>
+
+<pre><code>gyllir release                     # the artifacts where gyllir build --release writes them
+gyllir release --output-dir dist   # every artifact in dist/</code></pre>
+
+<ul>
+    <li>The sub-packages of the <a href="targets.html#path-targets">path targets</a> are released too,
+    and so is what a named target links, each before the targets linking it. The dependencies are
+    built, not verified.</li>
+    <li><code>--output-dir</code> takes the final artifacts of every released package, the libraries
+    included, but not the test executables. It is only written once everything is tested and
+    verified: a release that stops leaves it as it was.</li>
+    <li>Two targets writing a file of the same name are refused with <code>--output-dir</code>, before
+    anything is built.</li>
+</ul>
+
 <h2 id="cache">gyllir cache</h2>
 
 <pre><code>gyllir cache [--rm &lt;item&gt; | --prune] [-y]</code></pre>
