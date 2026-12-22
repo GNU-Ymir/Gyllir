@@ -13,6 +13,7 @@ pub mod ::errors;
 pub mod ::overlay;
 pub mod ::cache;
 pub mod ::placeholder;
+pub mod ::verify;
 
 use gyllir::config::_;
 
@@ -151,6 +152,9 @@ pub record GyllirPackageConfiguration {
     // '[install.<name>]' tables; empty when the package declares none, its executables then being
     // installed by default
     let mut _install: &CustomCommandList = copy CustomCommandList();
+
+    // How 'gyllir verify' proves the goals of the release build, the '[verify]' table
+    let mut _verify: VerifySettings = VerifySettings();
 
     // The entries of a package other than the root one that are no longer read, ignored instead of
     // refused, one message each(see 'ignored')
@@ -441,6 +445,14 @@ pub record GyllirPackageConfiguration {
     }
 
     /**
+     * @returns: how 'gyllir verify' proves the goals of the release build, the '[verify]' table
+     * */
+    @field
+    pub fn verify(self)-> VerifySettings {
+        self._verify
+    }
+
+    /**
      * @returns: the commands of the '[install.<name>]' tables, run by 'gyllir install'
      * */
     @field
@@ -658,6 +670,10 @@ pub record GyllirPackageConfiguration {
                 let dmut c = copy Dict();
                 c["bin"] = copy Str(self._compilerBin);
                 d["compiler"] = c;
+            }
+
+            if (self._verify.isDeclared()) {
+                d["verify"] = self._verify.serialize();
             }
 
             if (self._hasGyllirVersion) {
@@ -957,6 +973,10 @@ pub record GyllirPackageConfiguration {
             self._install = copy CustomCommandList(x, table-> "install", withPost-> false);
         }
 
+        if let Ok(x) = d["verify"]? {
+            self._verify = VerifySettings(x);
+        }
+
         if ("std" in d) {
             let msg = "'[std]' is not read anymore, the std lib is the one the compiler ships";
             if (root) { throw copy AssertError(msg ~ ": remove the table"); }
@@ -990,7 +1010,8 @@ pub record GyllirPackageConfiguration {
                                               "commands",
                                               "install",
                                               "std",
-                                              "gyllir");
+                                              "gyllir",
+                                              "verify");
     }
 
     /**

@@ -475,6 +475,10 @@ pub class GyllirArgumentParser {
                               comments-> "list, or remove, what gyllir installed in its cache (e.g. the releases of brokkr or gyc "
                                          ~ "pinned by '[compiler]')",
                               hyphenated-> false);
+        self._mainParser:.sub("verify", &self.parseVerify,
+                              comments-> "prove the goals of the release build with an SMT solver, and rewrite its YILs "
+                                         ~ "without the proven ones",
+                              hyphenated-> false);
         self._mainParser:.sub("update", &self.parseUpdate,
                               comments-> "resolve the dependencies again, and rewrite "
                                          ~ repo::defaults::__GYLLIR_LOCK_FILENAME__,
@@ -496,7 +500,7 @@ pub class GyllirArgumentParser {
             }
 
             let mut found = false;
-            for i in ["init", "build", "run", "install", "bump", "clean", "doc", "test", "update", "cache"] {
+            for i in ["init", "build", "run", "install", "bump", "clean", "doc", "test", "update", "cache", "verify"] {
                 if (i in ret) {
                     found = true;
                     break;
@@ -571,6 +575,34 @@ pub class GyllirArgumentParser {
         } catch {
             err: &std::config::args::HelpRequestError => {
                 std::io::eprintln(parser.explain(err, usage-> "gyllir build [target]"));
+                etc::c::process::_yrt_exit(-1);
+                panic;
+            }
+            e => throw e;
+        })?;
+    }
+
+    /**
+     * Parse the verify sub command
+     * @params:
+     *    - args: the argument passed to the sub command
+     * */
+    prv fn parseVerify(self, args: [[c8]])-> (&Config)? {
+        let parser = (copy ArgumentParser)
+            :.help("help", short-> "h", comments-> "print this help and exit")
+            :.option!{i32} ("j", comments-> "number of solvers to run at once")
+            :.flag("locked",
+                   comments-> "fail if the dependency versions differ from the ones "
+                              ~ repo::defaults::__GYLLIR_LOCK_FILENAME__ ~ " pins")
+            :.flag("offline", comments-> "resolve the dependencies without any network access (implies --locked)")
+            :.flag("verbose", short-> "v", comments-> "verbose mode");
+
+        let (rest, target) = self.extractTarget(args, copy ["j"]);
+        return ({
+            self.withTarget(parser.parse(rest), target)
+        } catch {
+            err: &std::config::args::HelpRequestError => {
+                std::io::eprintln(parser.explain(err, usage-> "gyllir verify [target]"));
                 etc::c::process::_yrt_exit(-1);
                 panic;
             }

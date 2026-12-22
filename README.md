@@ -40,6 +40,9 @@ with `gyc --version`) — this repo does not build `gyc` itself, only the `gylli
   - `toolchain.yr` — installs the release of brokkr or gyc pinned by a `[compiler]` table into the
     gyllir cache, from its `.deb`, without root.
   - `cache.yr` — the gyllir cache (`~/.local/gyllir`) and its index, and `gyllir cache`.
+  - `verifier.yr`, `solver.yr` — `gyllir verify`: has brokkr write the SMT queries of the release
+    build, runs z3 or cvc5 on them, writes their answers as proofs, and has brokkr rewrite the YILs
+    without the goals they prove.
   - `defaults.yr` — shared filenames/paths/extensions (`gyllir.toml`, `.deps/`, `.target/`, ...).
 - `src/gyllir/doc/` — documentation generator: `comment/` parses doc comments into a small AST
   (`node/{text,code,list,style}.yr`), `symbols/` models documented Ymir symbols (classes,
@@ -132,6 +135,10 @@ tools/install.sh --destdir /pkg   # stage the layout under a directory instead, 
   numbered one with `--set`.
 - `gyllir cache [--rm <item> | --prune] [-y]` — list what gyllir installed in its cache
   (`~/.local/gyllir`, or `$GYLLIR_CACHE_DIR`), remove one item, or all of them.
+- `gyllir verify [target]` — prove the goals of the release build the compiler leaves undecided
+  (the obligations of the contracts and the bounds checks) with an SMT solver, the proofs written
+  into `proofs/<target>/` to be committed, then build again without the proven ones. It refuses a
+  release build that is missing or older than its sources, and compiles none.
 
 ### Project configuration (`gyllir.toml`)
 

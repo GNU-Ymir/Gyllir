@@ -1,0 +1,421 @@
+in solver;
+
+use gyllir::config::verify;
+
+use core::concurrency;
+
+use std::{fs, stream};
+use std::concurrency;
+
+/**
+ * The answer of a solver to a query, as its proof file stores it: lines 'key value', 'answer'(the
+ * answer to '(check-sat)'), 'solver'(its name and version), 'rlimit', 'reason' for an unknown, then
+ * for 'sat' a line 'model' followed by the answer to '(get-model)'
+ * */
+pub record SolverAnswer {
+
+    // The answer to '(check-sat)': 'unsat' when the goal holds, 'sat' or 'unknown'
+    let _answer: [c8];
+
+    // The name and version of the solver that answered
+    let _solver: [c8];
+
+    // The resource limit the query was run with
+    let _rlimit: u64;
+
+    // The answer to '(get-info :reason-unknown)', "" unless the answer is 'unknown'
+    let _reason: [c8];
+
+    // The answer to '(get-model)', "" unless the answer is 'sat'
+    let _model: [c8];
+
+    pub self (answer: [c8], solver: [c8], rlimit: u64, reason: [c8] = "", model: [c8] = "")
+        with _answer = answer
+        , _solver = solver
+        , _rlimit = rlimit
+        , _reason = reason
+        , _model = model
+    {}
+
+    @field
+    pub fn answer(self)-> [c8] {
+        self._answer
+    }
+
+    @field
+    pub fn solver(self)-> [c8] {
+        self._solver
+    }
+
+    @field
+    pub fn rlimit(self)-> u64 {
+        self._rlimit
+    }
+
+    @field
+    pub fn reason(self)-> [c8] {
+        self._reason
+    }
+
+    @field
+    pub fn model(self)-> [c8] {
+        self._model
+    }
+
+    /**
+     * @returns: the content of the proof file of the answer
+     * */
+    pub fn toProof(self)-> [c8] {
+        let dmut s = copy StringStream();
+        s:.write("answer ", self._answer, "\n");
+        s:.write("solver ", self._solver, "\n");
+        s:.write("rlimit ", self._rlimit, "\n");
+        if (self._reason != "") { s:.write("reason ", self._reason, "\n"); }
+        if (self._answer == "sat") { s:.write("model\n", self._model, "\n"); }
+        s[]
+    }
+}
+
+/**
+ * @returns: the answer a proof file stores, none when it stores no answer
+ * */
+pub fn parseProof(text: [c8])-> (SolverAnswer)? {
+    let mut answer = "";
+    let mut solver = "";
+    let mut rlimit = 0u64;
+    let mut reason = "";
+    let mut model  = "";
+    let mut start  = 0us;
+    for i in 0us .. (text.len + 1us) {
+        if (i != text.len && text[i] != '\n') { continue; }
+
+        let line = text[start .. i];
+        start = i + 1us;
+        if (line == "model") {
+            model = if (start < text.len) { stripEnd(text[start .. $]) } else { "" };
+            break;
+        }
+
+        let (key, value) = splitLine(line);
+        if (key == "answer") { answer = value; }
+        else if (key == "solver") { solver = value; }
+        else if (key == "reason") { reason = value; }
+        else if (key == "rlimit") { rlimit = { std::conv::to!{u64}(value) } catch { _ => 0u64 }; }
+    }
+
+    if (answer == "") { return none; }
+    (SolverAnswer(answer, solver, rlimit, reason-> reason, model-> model))?
+}
+
+/**
+ * @returns: the answer the proof file of a query stores, none when there is none
+ * @params:
+ *    - dir: the directory of the proofs
+ *    - hash: the hash naming the query
+ * */
+pub fn readProof(dir: Path, hash: [c8])-> (SolverAnswer)? {
+    let dmut f  = File::open(proofFileOf(dir, hash), read-> true);
+    let content = f:.readAll();
+    f:.close();
+    parseProof(content)
+} catch {
+    _ => none
+}
+
+/**
+ * @returns: the proof file of the query named 'hash' in the directory of the proofs
+ * */
+pub fn proofFileOf(dir: Path, hash: [c8])-> Path {
+    dir.push(hash).addExtension(defaults::__PROOF_EXTENSION__)
+}
+
+/**
+ * An SMT solver gyllir runs as a process, a query written to its stdin and its answers read on its
+ * stdout, its resource limit given on its command line so that the query keeps its hash
+ * */
+pub record SmtSolver {
+
+    // The solver, one of '__SOLVER_NAMES__'
+    let _name: [c8];
+
+    // The binary run
+    let _binary: [c8];
+
+    // The name and version of the solver, written into the proofs
+    let _version: [c8];
+
+    // The resource limit of a query
+    let _rlimit: u64;
+
+    pub self (name: [c8], binary: [c8], version: [c8], rlimit: u64)
+        with _name = name
+        , _binary = binary
+        , _version = version
+        , _rlimit = rlimit
+    {}
+
+    @field
+    pub fn name(self)-> [c8] {
+        self._name
+    }
+
+    @field
+    pub fn version(self)-> [c8] {
+        self._version
+    }
+
+    @field
+    pub fn rlimit(self)-> u64 {
+        self._rlimit
+    }
+
+    /**
+     * @returns: the command line reading a query on stdin, answering every command as it comes
+     * */
+    pub fn arguments(self)-> [[c8]] {
+        if (self._name == "cvc5") {
+            copy ["--lang=smt2", "--incremental", "--rlimit=" ~ std::conv::to!{[c8]}(self._rlimit)]
+        } else {
+            copy ["-in", "rlimit=" ~ std::conv::to!{[c8]}(self._rlimit)]
+        }
+    }
+
+    /**
+     * @returns: true iif a proof has to be found again by this solver: an unknown one found by another
+     *    solver, or under a smaller resource limit
+     * */
+    pub fn retries(self, proof: SolverAnswer)-> bool {
+        proof.answer == "unknown" && (solverName(proof.solver) != self._name || proof.rlimit < self._rlimit)
+    }
+
+    /**
+     * Run the solver on a query, asking the model of a satisfiable one and the reason of an unknown one
+     * @params:
+     *    - query: the content of the query, ending at '(check-sat)'
+     * @returns: its answer, none when the solver cannot be run, crashes or answers no verdict
+     * */
+    pub fn solve(self, query: [c8])-> (SolverAnswer)? {
+        let dmut proc = copy SubProcess(self._binary, self.arguments());
+        proc:.start();
+
+        {
+            self.converse(alias proc, query)
+        } catch {
+            _ => {
+                proc:.kill();
+                proc:.waitBlocking();
+                none
+            }
+        }
+    } catch {
+        _ => none
+    }
+
+    /**
+     * Write the query to a started solver, read its verdict, and ask what goes with it
+     * */
+    prv fn converse(self, dmut proc: &SubProcess, query: [c8])-> (SolverAnswer)?
+        throws Exception
+    {
+        proc.stdin:.writeBlocking(query);
+        proc.stdin:.writeBlocking("\n");
+
+        let verdict = readWord(alias proc.stdout);
+        let mut model  = "";
+        let mut reason = "";
+        if (verdict == "sat") {
+            proc.stdin:.writeBlocking("(get-model)\n");
+            model = readTerm(alias proc.stdout);
+        } else if (verdict == "unknown") {
+            proc.stdin:.writeBlocking("(get-info :reason-unknown)\n");
+            reason = reasonOf(readTerm(alias proc.stdout));
+        } else if (verdict != "unsat") {
+            proc:.kill();
+            proc:.waitBlocking();
+            return none;
+        }
+
+        proc.stdin:.writeBlocking("(exit)\n");
+        proc.stdin:.dispose();
+        proc:.waitBlocking();
+
+        (SolverAnswer(verdict, self._version, self._rlimit, reason-> reason, model-> model))?
+    }
+}
+
+/**
+ * The solver of the '[verify]' table of a package, or the first of '__SOLVER_NAMES__' found on PATH
+ * when it names none
+ * @returns: the solver, none when there is none to run
+ * @throws:
+ *    - AssertError: the table names a binary that is neither z3 nor cvc5, or one that cannot be run
+ * */
+pub fn findSolver(settings: VerifySettings)-> (SmtSolver)?
+    throws AssertError
+{
+    let named = settings.solver;
+    if (named != "") {
+        let name = solverName(Path(named).file());
+        if (name == "") {
+            throw copy AssertError("'[verify]', 'solver' must be z3, cvc5 or the path of one of them, not '" ~ named ~ "'");
+        }
+
+        let (code, out) = toolchain::runCaptured(named, copy ["--version"]);
+        if (code != 0) {
+            throw copy AssertError("'[verify]', 'solver' names '" ~ named ~ "', which cannot be run");
+        }
+
+        return (SmtSolver(name, named, versionOf(name, out), settings.rlimit(name)))?;
+    }
+
+    for name in __SOLVER_NAMES__ {
+        let (code, out) = toolchain::runCaptured(name, copy ["--version"]);
+        if (code == 0) {
+            return (SmtSolver(name, name, versionOf(name, out), settings.rlimit(name)))?;
+        }
+    }
+
+    none
+}
+
+/**
+ * @returns: the solver among '__SOLVER_NAMES__' a binary or a proof names, "" for none
+ * */
+pub fn solverName(text: [c8])-> [c8] {
+    let lower = copy [std::char::toLower(c) for c in text];
+    if (contains(lower, "cvc5")) { return "cvc5"; }
+    if (contains(lower, "z3")) { return "z3"; }
+    ""
+}
+
+/**
+ * @returns: the name and version of a solver, read from its answer to '--version': the word following
+ *    'version', 'Z3 version 4.13.0 - 64 bit' giving 'z3 4.13.0'
+ * */
+pub fn versionOf(name: [c8], out: [c8])-> [c8] {
+    let mut words: [[c8]] = [];
+    let mut start = 0us;
+    for i in 0us .. (out.len + 1us) {
+        if (i == out.len || out[i] == ' ' || out[i] == '\n' || out[i] == '\t') {
+            if (i > start) { words ~= [out[start .. i]]; }
+            start = i + 1us;
+        }
+    }
+
+    for i, w in words if w == "version" && i + 1us < words.len {
+        return name ~ " " ~ words[i + 1us];
+    }
+
+    name
+}
+
+/**
+ * @returns: the reason of an unknown, read from the answer to '(get-info :reason-unknown)', that
+ *    answer itself when it does not have the expected shape
+ * */
+pub fn reasonOf(answer: [c8])-> [c8] {
+    let key = ":reason-unknown";
+    let mut text = answer;
+    if (text.len >= 2us && text[0] == '(' && text[$ - 1us] == ')') { text = trim(text[1us .. $ - 1us]); }
+    if (text.len >= key.len && text[0us .. key.len] == key) { text = trim(text[key.len .. $]); }
+    if (text.len >= 2us && text[0] == '"' && text[$ - 1us] == '"') { text = text[1us .. $ - 1us]; }
+
+    let mut res = "";
+    for c in text { res = res ~ [if (c == '\n') { ' ' } else { c }]; }
+    res
+}
+
+/**
+ * @returns: the next word written on a pipe, its leading blanks skipped
+ * */
+fn readWord(dmut pipe: &IPipe)-> [c8]
+    throws Exception
+{
+    let mut res = "";
+    loop {
+        let c = pipe:.readBlocking!c8();
+        if (c == ' ' || c == '\n' || c == '\r' || c == '\t') {
+            if (res.len != 0us) { break res; }
+        } else {
+            res = res ~ [c];
+        }
+    }
+}
+
+/**
+ * @returns: the next term written on a pipe: a word, or a parenthesized term up to the parenthesis
+ *    closing it, the strings('"...", '""' escaping a quote) and the quoted symbols('|...|') kept whole
+ * */
+fn readTerm(dmut pipe: &IPipe)-> [c8]
+    throws Exception
+{
+    let mut c = pipe:.readBlocking!c8();
+    while (c == ' ' || c == '\n' || c == '\r' || c == '\t') { c = pipe:.readBlocking!c8(); }
+    if (c != '(') {
+        return [c] ~ readWord(alias pipe);
+    }
+
+    let mut res     = "(";
+    let mut depth   = 1;
+    let mut quoted  = false;
+    let mut quote   = '"';
+    while (depth > 0) {
+        c = pipe:.readBlocking!c8();
+        res = res ~ [c];
+        if (quoted) {
+            if (c == quote) { quoted = false; }
+        } else if (c == '"' || c == '|') {
+            quoted = true;
+            quote = c;
+        } else if (c == '(') {
+            depth += 1;
+        } else if (c == ')') {
+            depth -= 1;
+        }
+    }
+
+    res
+}
+
+/**
+ * @returns: the key and the value of a line 'key value' of a proof file
+ * */
+fn splitLine(line: [c8])-> ([c8], [c8]) {
+    for i, c in line if c == ' ' {
+        return (line[0us .. i], line[i + 1us .. $]);
+    }
+
+    (line, "")
+}
+
+/**
+ * @returns: true iif 'text' holds 'sub'
+ * */
+fn contains(text: [c8], sub: [c8])-> bool {
+    if (sub.len > text.len) { return false; }
+    for i in 0us .. (text.len - sub.len + 1us) {
+        if (text[i .. i + sub.len] == sub) { return true; }
+    }
+
+    false
+}
+
+/**
+ * @returns: 'text' without its leading and trailing blanks
+ * */
+fn trim(text: [c8])-> [c8] {
+    let mut s = 0us;
+    let mut e = text.len;
+    while (s < e && (text[s] == ' ' || text[s] == '\n' || text[s] == '\t' || text[s] == '\r')) { s += 1us; }
+    while (e > s && (text[e - 1us] == ' ' || text[e - 1us] == '\n' || text[e - 1us] == '\t' || text[e - 1us] == '\r')) { e -= 1us; }
+    text[s .. e]
+}
+
+/**
+ * @returns: 'text' without its trailing newlines
+ * */
+fn stripEnd(text: [c8])-> [c8] {
+    let mut e = text.len;
+    while (e > 0us && (text[e - 1us] == '\n' || text[e - 1us] == '\r')) { e -= 1us; }
+    text[0us .. e]
+}

@@ -240,9 +240,7 @@ pub record RepoBuilder {
 
         utils::log::info("Compiling", self._target.name, " of ", self._cfg.name, " v", self._cfg.version[]);
         let writesYlib = self.writesLibraryOfYIL(ylib);
-        let objFile    = cacheDir.push(self._target.outputName()).addExtension(
-            if (writesYlib) { defaults::__YLIB_EXTENSION__ } else { defaults::__LIBRARY_EXTENSION__ }
-        );
+        let objFile    = self.objectFileOf(cacheDir, ylib);
 
         let yilDir = cacheDir.push(defaults::__YIL_DIR__);
         if !fs::isDir(yilDir) {
@@ -299,6 +297,63 @@ pub record RepoBuilder {
         }
 
         (srcPath, cacheDir, changed)
+    }
+
+    /**
+     * @returns: the object the YILs of the target are compiled into in a build cache, the library of
+     *    YIL a static library target is stored as with a compiler writing them(see 'writesLibraryOfYIL')
+     * @params:
+     *    - cacheDir: the build cache
+     *    - ylib: true iif the compiler writes and reads libraries of YIL
+     * */
+    pub fn objectFileOf(self, cacheDir: Path, ylib: bool)-> Path {
+        cacheDir.push(self._target.outputName()).addExtension(
+            if (self.writesLibraryOfYIL(ylib)) { defaults::__YLIB_EXTENSION__ } else { defaults::__LIBRARY_EXTENSION__ }
+        )
+    }
+
+    /**
+     * @returns: the build cache of the target, the one of its kind of build
+     * */
+    pub fn cacheDirectory(self)-> Path {
+        self.defineOutputDirectory()
+    }
+
+    /**
+     * @returns: why the build cache of the target is not the build of its sources as they are, none
+     *    when it is: its object was never written, it was built with another compiler, version
+     *    identifiers or flags, or a module changed, was added or was removed since
+     * @params:
+     *    - ylib: true iif the compiler writes and reads libraries of YIL
+     * */
+    pub fn outdatedReason(self, ylib: bool)-> ([c8])? {
+        let cacheDir = self.defineOutputDirectory();
+        if (!fs::isFile(self.objectFileOf(cacheDir, ylib))) {
+            return ("it is not built")?;
+        }
+
+        if (self._toolchain != "" && self.readStamp(cacheDir) != self.cacheStamp()) {
+            return ("it was built with another compiler, version identifiers or flags")?;
+        }
+
+        let (_, sources, changed) = self.listChangedFiles();
+        if (changed.len != 0us) {
+            return ("module " ~ changed[0].toStr() ~ " changed since")?;
+        }
+
+        let dmut alive: [[c8] => ()] = copy [];
+        for src in sources {
+            alive[src.stripExtension().toStr(sep-> "_")] = ();
+        }
+
+        let yilDir = cacheDir.push(defaults::__YIL_DIR__);
+        for f in self.listFilesInDir(yilDir, yilDir, defaults::__YIL_EXTENSION__) {
+            if f.stripExtension().toStr(sep-> "_") !in alive {
+                return ("the module of " ~ f.file() ~ " was removed since")?;
+            }
+        }
+
+        none
     }
 
     /**
@@ -1316,16 +1371,8 @@ pub record RepoBuilder {
         if (self._toolchain == "" || self._dry) { return; }
 
         let stampFile = cacheDir.push(defaults::__BUILD_STAMP_FILENAME__);
-        let previous = {
-            let dmut f  = File::open(stampFile, read-> true);
-            let content = f:.readAll();
-            f:.close();
-            content
-        } catch {
-            _ => ""
-        };
-
-        let stamp = self.cacheStamp();
+        let previous  = self.readStamp(cacheDir);
+        let stamp     = self.cacheStamp();
         if (previous == stamp) { return; }
 
         if (fs::isDir(cacheDir)) {
@@ -1350,6 +1397,18 @@ pub record RepoBuilder {
             utils::log::error("Error", "failed to reset the build cache '", cacheDir.toStr(), "': ", e.msg);
             etc::c::process::_yrt_exit(-1);
         }
+    }
+
+    /**
+     * @returns: what a build cache records it was built with(see 'cacheStamp'), "" when it records nothing
+     * */
+    prv fn readStamp(self, cacheDir: Path)-> [c8] {
+        let dmut f  = File::open(cacheDir.push(defaults::__BUILD_STAMP_FILENAME__), read-> true);
+        let content = f:.readAll();
+        f:.close();
+        content
+    } catch {
+        _ => ""
     }
 
     /**
@@ -1690,8 +1749,8 @@ pub record RepoBuilder {
     }
 
     /**
-     * Remove the YIL and dependency files of the modules that are not part of the source tree anymore
-     * Those files are never visited by 'lookupDependencies' (it only iterates over existing sources), so
+     * Remove the YIL and dependency files of the modules that are not part of the source tree anymore,
+     * and the copy of their YIL 'gyllir verify' keeps. Those files are never visited by 'lookupDependencies' (it only iterates over existing sources), so
      * without that pass they would live in the cache forever, and 'buildObject' would keep linking them
      * into the final binary(module starter functions included)
      * @params:
@@ -1717,6 +1776,13 @@ pub record RepoBuilder {
         for f in self.listFilesInDir(cacheDir, cacheDir, defaults::__DEPS_EXTENSION__) {
             if f.stripExtension().toStr(sep-> "_") !in alive {
                 pruned = self.removeCacheFile(cacheDir.push(f)) || pruned;
+            }
+        }
+
+        let unverifiedDir = cacheDir.push(defaults::__YIL_UNVERIFIED_DIR__);
+        for f in self.listFilesInDir(unverifiedDir, unverifiedDir, defaults::__YIL_EXTENSION__) {
+            if f.stripExtension().toStr(sep-> "_") !in alive {
+                self.removeCacheFile(unverifiedDir.push(f));
             }
         }
 
@@ -1785,7 +1851,8 @@ pub record RepoBuilder {
     }
 
     /**
-     * Read a module dependency
+     * Read a module dependency, an outdated module losing its YIL, its dependency file and the copy of
+     * its YIL 'gyllir verify' keeps
      * @params:
      *    - source: the path of the source file
      *    - dates: the modification dates already read, see 'modificationDate'
@@ -1827,6 +1894,7 @@ pub record RepoBuilder {
         if outdated {
             fs::removeFile(objFile)?;
             fs::removeFile(depFile)?;
+            fs::removeFile(cacheDir.push(defaults::__YIL_UNVERIFIED_DIR__).push(objFile.file()))?;
             return (false, []);
         }
 

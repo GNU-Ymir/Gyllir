@@ -1,0 +1,153 @@
+use ::repo::{fixture, solver};
+use gyllir::config::_;
+use gyllir::repo::{builder, defaults, manager, toolchain, verifier};
+
+use std::{config, config::toml, fs, io};
+
+/**
+ * @returns: true iif the compiler on PATH writes the SMT queries of YIL files, which the tests
+ *    verifying a build need, saying so when it does not
+ * */
+fn compilerWritesQueries(test: [c8])-> bool {
+    let (_, out) = toolchain::runCaptured("brokkr", copy ["--help"]);
+    for i in 0us .. out.len if out[i .. $].len >= 12us && out[i .. i + 12us] == "fsmt-queries" {
+        return true;
+    }
+
+    eprintln("skipped ", test, ": the brokkr on PATH writes no SMT queries");
+    false
+}
+
+/**
+ * An executable project whose release build leaves goals to the solver: a call to a function
+ * requiring an even argument, and an access no zone decides
+ * @returns: the root directory of the project
+ * */
+fn mkContractProject()-> Path
+    throws FsError
+{
+    let dir = fs::tempDirectory(prefix-> "gyllir_it_");
+    writeSource(dir.push(defaults::__SRC_DIR__).push(defaults::__MAIN_FILE__),
+                "use std::io;\n\n"
+                ~ "fn half (x: i32)-> i32\n    requires x % 2 == 0\n{\n    x / 2\n}\n\n"
+                ~ "fn twice (n: i32)-> i32 {\n    half (n * 2)\n}\n\n"
+                ~ "fn even (a: [i32], i: usize)-> i32 {\n    if i < a.len / 2us {\n        return a[i * 2us];\n    }\n\n    0\n}\n\n"
+                ~ "fn main () {\n    let a = copy [1, 2, 3, 4];\n    println (twice (21), \" \", even (a, 1us));\n}\n");
+    dir
+}
+
+/**
+ * @returns: the configuration of an executable package proving its goals with the solver 'solver'
+ * */
+fn mkVerifiedConfig(name: [c8], solver: Path)-> GyllirPackageConfiguration
+    throws AssertError
+{
+    let cfg = {
+        toml::parse("name = \"" ~ name ~ "\"\nlicense = \"MIT\"\ndescription = \"d\"\nversion = \"1.0.0\"\n"
+                    ~ "type = \"executable\"\n[verify]\nsolver = \"" ~ solver.toStr() ~ "\"\n")
+    } catch {
+        _ => { throw copy AssertError("the configuration of the test does not read"); }
+    };
+
+    GyllirPackageConfiguration(cfg)
+}
+
+/**
+ * @returns: the command line of 'gyllir verify', asking the release build it verifies
+ * */
+fn mkVerifyArgs()-> &Config {
+    withEntry(mkBuildArgs(), "release", copy Bool(true))
+}
+
+/**
+ * Build the release build of the package, as 'gyllir build --release' does
+ * */
+fn buildRelease(dir: Path, cfg: GyllirPackageConfiguration, dmut mgr: &GyllirManager)
+    throws AssertError, RecursiveDependency
+{
+    RepoBuilder(dir, mkVerifyArgs(), cfg, soleTarget(cfg), forUnitTest-> false).run(alias mgr);
+}
+
+__test verify_refuses_a_missing_release_build {
+    // A target never built in release has nothing to verify, a debug build does not count
+    let dir      = mkExecutableProject("myapp");
+    let dmut mgr = copy GyllirManager(copy ["gyllir", "verify"]);
+    let cfg      = mkConfig("myapp", "executable");
+
+    RepoBuilder(dir, mkBuildArgs(), cfg, soleTarget(cfg), forUnitTest-> false).run(alias mgr);
+    let reason = RepoVerifier(dir, mkVerifyArgs(), cfg, soleTarget(cfg)).check(alias mgr);
+    assert(reason == ("it is not built")?, "a target without a release build should be refused");
+}
+
+__test verify_refuses_an_outdated_release_build {
+    // A release build whose sources changed since is refused, a build as the sources are is not
+    let dir      = mkExecutableProject("myapp");
+    let dmut mgr = copy GyllirManager(copy ["gyllir", "verify"]);
+    let cfg      = mkConfig("myapp", "executable");
+
+    buildRelease(dir, cfg, alias mgr);
+    let v = RepoVerifier(dir, mkVerifyArgs(), cfg, soleTarget(cfg));
+    assert(v.check(alias mgr) == none, "a release build as the sources are should be verified");
+
+    writeSource(dir.push(defaults::__SRC_DIR__).push(defaults::__MAIN_FILE__),
+                "use std::io;\n\nfn main() {\n    println(\"changed\");\n}\n");
+    assert(v.check(alias mgr) == ("module main.yr changed since")?, "a release build older than its sources should be refused");
+}
+
+__test verify_removes_the_proven_goals_from_the_yils {
+    // The goals the solver proves leave the YILs of the build, the YIL the compiler wrote is kept
+    // apart, the proofs written for each query, and the object generated again by the next build
+    if (!compilerWritesQueries("verify_removes_the_proven_goals_from_the_yils")) { return; }
+
+    let dir      = mkContractProject();
+    let fake     = mkFakeSolver("unsat");
+    let dmut mgr = copy GyllirManager(copy ["gyllir", "verify"]);
+    let cfg      = mkVerifiedConfig("myapp", fake);
+
+    buildRelease(dir, cfg, alias mgr);
+    let cacheDir = defaults::targetCacheDir(dir, "myapp", defaults::__CACHE_RELEASE_DIR__);
+    let v        = RepoVerifier(dir, mkVerifyArgs(), cfg, soleTarget(cfg));
+    assert(v.run(alias mgr), "the YILs should change");
+
+    let yil  = cacheDir.push(defaults::__YIL_DIR__).push("main.yil");
+    let kept = cacheDir.push(defaults::__YIL_UNVERIFIED_DIR__).push("main.yil");
+    assert(fs::isFile(kept), "the YIL the compiler wrote should be kept apart");
+    assert(fs::readFile(kept) != fs::readFile(yil), "the YIL of the build should lose its proven goals");
+    assert(!fs::isFile(cacheDir.push("myapp.a")), "the object should be removed, for the next build to generate it again");
+
+    let proofs = v.proofsDirectory();
+    assert(proofs == dir.push(defaults::__PROOFS_DIR__).push("myapp"), "unexpected proofs directory: " ~ proofs.toStr());
+    let mut nb = 0us;
+    for e in fs::readDir(proofs) if e.path.extension() == defaults::__PROOF_EXTENSION__ { nb += 1us; }
+    assert(nb == 2us, "a proof should be written for each query: " ~ std::conv::to!{[c8]}(nb));
+    assert(runsOf(fake) == 2us, "the solver should be run once per query");
+
+    buildRelease(dir, cfg, alias mgr);
+    assert(!v.run(alias mgr), "a second verify should change nothing");
+    assert(runsOf(fake) == 2us, "a second verify should run no solver");
+}
+
+__test verify_fails_on_values_failing_an_obligation {
+    // A query the solver satisfies is an obligation some values fail: verify fails, the YILs of the
+    // build left as they are
+    if (!compilerWritesQueries("verify_fails_on_values_failing_an_obligation")) { return; }
+
+    let dir      = mkContractProject();
+    let dmut mgr = copy GyllirManager(copy ["gyllir", "verify"]);
+    let cfg      = mkVerifiedConfig("myapp", mkFakeSolver("sat"));
+
+    buildRelease(dir, cfg, alias mgr);
+    let cacheDir = defaults::targetCacheDir(dir, "myapp", defaults::__CACHE_RELEASE_DIR__);
+    let before   = fs::readFile(cacheDir.push(defaults::__YIL_DIR__).push("main.yil"));
+
+    let mut failed = false;
+    {
+        RepoVerifier(dir, mkVerifyArgs(), cfg, soleTarget(cfg)).run(alias mgr);
+    } catch {
+        _: &AssertError => { failed = true; }
+    }
+
+    assert(failed, "verify should fail");
+    assert(fs::readFile(cacheDir.push(defaults::__YIL_DIR__).push("main.yil")) == before, "the YILs should be left as they are");
+    assert(fs::isFile(cacheDir.push("myapp.a")), "the object should be left as it is");
+}
