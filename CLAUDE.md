@@ -103,7 +103,7 @@ calls `run()`; every sub-command is dispatched and implemented from there.
 
 - `src/gyllir/args.yr` — `GyllirArgumentParser`, built on `std::config::ArgumentParser`: one
   sub-parser per command (`init`, `build`, `run`, `install`, `test`, `clean`, `doc`, `bump`,
-  `update`, `cache`, `verify`, `release`), each returning a `&Config` of parsed flags consumed by the matching `repo/*.yr`
+  `update`, `cache`, `verify`, `release`, `fmt`), each returning a `&Config` of parsed flags consumed by the matching `repo/*.yr`
   runner.
 - `src/gyllir/config/` — the `gyllir.toml` schema, all `Serializable`/deserializable via
   `std::config`:
@@ -315,6 +315,13 @@ calls `run()`; every sub-command is dispatched and implemented from there.
     (`setReleaseOutput`, which `loadPathTarget` applies to the released sub-packages, never to the ones
     of a dependency), after `verifiersOf` checked that no source changed since. The dependencies are
     not verified. The `.deb` depends on z3 (`packaging/control.in`).
+  - `formatter.yr` — `RepoFormatter`: `gyllir fmt`, run by `manager.yr` without any build, lock file nor
+    `.deps/compiler` link. `files` lists the `.yr` files of the source and test directories of the
+    selected targets and of their path targets, recursively (no link, hidden directory nor directory
+    with a gyllir.toml of its own; the test directory of a `tests = false` target is left out), and
+    `run` hands them to the `ymirfmt` (`defaults::__YMIRFMT_BINARY__`) of the brokkr release
+    `[compiler]` pins on the package the command runs from, installed by `toolchain.yr`. No other
+    `ymirfmt` is ever looked for: no pinned release of brokkr, or one without it, is an error.
   - `solver.yr` — `SmtSolver`, found by `findSolver` (`--version` answering), runs a query as a
     process: the file on stdin (`z3 -in rlimit=N`, `cvc5 --incremental --rlimit=N`, the limit never in
     the query, which keeps its hash), its verdict read on stdout, then `(get-model)` on `sat`,

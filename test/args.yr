@@ -734,3 +734,14 @@ __test writes_library_of_yil_from_its_first_release {
     assert(!writesLibraryOfYILOfLine("Ymir version 1.3.2 20260818"), "gyc should write none");
     assert(!writesLibraryOfYILOfLine(""), "a compiler that cannot be run should write none");
 }
+
+__test fmt_options {
+    // 'gyllir fmt' takes a target before or after its flags
+    let cfg = sub(parse(copy ["gyllir", "fmt", "--check", "core.lib", "--offline"]), "fmt");
+    assert(flag(cfg, "check") && flag(cfg, "offline"), "the flags should be set");
+    if let Ok(Str(value-> t)) = cfg["target"]? {
+        assert(t == "core.lib", "unexpected target: " ~ t);
+    } else assert(false, "the target should be read");
+
+    assert(!flag(sub(parse(copy ["gyllir", "fmt"]), "fmt"), "check"), "the files are rewritten by default");
+}

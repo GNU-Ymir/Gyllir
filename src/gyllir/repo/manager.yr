@@ -248,6 +248,10 @@ pub class GyllirManager {
             releaser.build(alias self);
             self.writeLock(cwd, root);
             releaser.finish(alias self, packages);
+        } else if let Ok(c) = self._args["fmt"]? {
+            let cwd = env::currentDir();
+            let cfg = self:.loadToml(cwd);
+            etc::c::process::_yrt_exit(RepoFormatter(cwd, c, cfg, installer-> self._installer).run(alias self));
         } else if let Ok(c) = self._args["update"]? {
             let cwd = env::currentDir();
             let cfg = self:.loadToml(cwd);
