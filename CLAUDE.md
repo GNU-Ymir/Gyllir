@@ -283,7 +283,9 @@ calls `run()`; every sub-command is dispatched and implemented from there.
     real `lib<output>.a` (`ar`), the std lib and the C libraries left to the program linking it; it hands
     what it links through, like an executable.
   - `verifier.yr` — `RepoVerifier`: `gyllir verify`, run by `manager.yr`'s `verifyTargets` on the
-    release build only. `check` refuses a target whose release build is missing or outdated
+    release build only, with a compiler writing SMT queries
+    (`checkWritesQueries`: brokkr from `__FIRST_QUERIES_RELEASE__` on, told by its `--help`, since a brokkr
+    built from source keeps the version of the last release). `check` refuses a target whose release build is missing or outdated
     (`builder.yr`'s `outdatedReason`: no object, another stamp, a module changed, added or removed;
     it compiles nothing), before any target is verified. `run` has brokkr write the queries of the
     YILs (`-fsmt-queries`, into `.target/<t>/release/queries`, emptied first), removes the proofs of

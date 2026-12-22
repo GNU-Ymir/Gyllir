@@ -142,7 +142,8 @@ tools/install.sh --destdir /pkg   # stage the layout under a directory instead, 
 - `gyllir verify [target]` — prove the goals of the release build the compiler leaves undecided
   (the obligations of the contracts and the bounds checks) with an SMT solver, the proofs written
   into `proofs/<target>/` to be committed, then build again without the proven ones. It refuses a
-  release build that is missing or older than its sources, and compiles none.
+  release build that is missing or older than its sources, and compiles none. It needs brokkr 1.21.0
+  or later, as `gyllir release` does.
 - `gyllir release [target] [--output-dir dir]` — build in release mode, run the unit tests in release
   mode, then verify, the sub-packages of the path targets first, stopping at the first failure. With
   `--output-dir`, every final artifact goes into that directory, once everything is verified.
