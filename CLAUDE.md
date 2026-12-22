@@ -103,7 +103,7 @@ calls `run()`; every sub-command is dispatched and implemented from there.
 
 - `src/gyllir/args.yr` — `GyllirArgumentParser`, built on `std::config::ArgumentParser`: one
   sub-parser per command (`init`, `build`, `run`, `install`, `test`, `clean`, `doc`, `bump`,
-  `update`, `cache`), each returning a `&Config` of parsed flags consumed by the matching `repo/*.yr`
+  `update`, `cache`, `verify`, `release`), each returning a `&Config` of parsed flags consumed by the matching `repo/*.yr`
   runner.
 - `src/gyllir/config/` — the `gyllir.toml` schema, all `Serializable`/deserializable via
   `std::config`:
@@ -141,6 +141,12 @@ calls `run()`; every sub-command is dispatched and implemented from there.
     `targets()`, and a package declaring nothing but path targets synthesizes no target. It is named
     like a target: `targets = ["core"]` links every library of the sub-package,
     `"core.lib"` one target of it (`splitTargetRef`; a target name holding a `.` is refused).
+    A target of a sub-package links the path targets of the package declaring it, its siblings, the
+    same way: `manager.yr`'s `loadToml` looks the names the sub-package does not declare up in that
+    package (`siblingsOf`: the one the run came from, `_declaring`, else the closest manifest above
+    declaring this directory) and hands them to the configuration (`setSiblings`, never serialized).
+    `linkablePaths()` holds them next to `pathTargets()`, which does not: a sibling is linked, never
+    selected, tested, cleaned or installed by the package linking it.
     `triple()` is the `--target <t>`/`--target=<t>` of a target's `flags` (`tripleOf`, the last one
     winning, "" for the host), `isWasm()` a `wasm32-`/`wasm64-` one, built with a wasi-sdk.
   - `dependency.yr` — `Dependency` (a `VersionFilter` + `Url`) and `DependencyList`, the
@@ -171,6 +177,11 @@ calls `run()`; every sub-command is dispatched and implemented from there.
     (`cache-version`, one `[[item]]` per installed item: `path` relative to the cache, also its id
     for `gyllir cache --rm`, `kind` — `compiler` or `wasi-sdk` —, `name`, `version`, `source`,
     `installed`).
+  - `verify.yr` — `VerifySettings`, the `[verify]` table: `solver` (`z3`, `cvc5` or the path of one,
+    the first of `__SOLVER_NAMES__` on PATH when unset), `theory` (`integers`, or `bitvectors`:
+    `-fsmt-bitvectors`), `proofs` (the directory of the proofs, `defaults::__PROOFS_DIR__`), and
+    `[verify.rlimit]`, a resource limit per solver (they count in units of their own); written back
+    only when declared.
   - `lock.yr` — `LockedPackage`/`LockFile`: the `gyllir.lock` schema (`lock-version`, one
     `[[package]]` array-of-tables entry per resolved package: `name`, `url`, `version`, `sha` for
     a `git:` source, `dependencies`; the `std` and `<dependency>/std` entries an older gyllir
@@ -183,8 +194,10 @@ calls `run()`; every sub-command is dispatched and implemented from there.
     `core.lib`, acts on its sub-package through `enterNamed`/`enterRun`, the lock file, `.deps/`
     and compiler staying the ones of the package it runs from), plus `resolveDependency`/
     `selectDependencyVersion`: clones (`git:`) or symlinks (`local:`) each declared dependency
-    into `.deps/<name>`, checks out the version matching its `VersionFilter`, recurses into the
-    dependency's own `gyllir.toml` (cycle-guarded via the `_depPackages` map), then builds it.
+    into `.deps/<name>` (`localCheckout`: a relative path is read from the package declaring it, links
+    followed, and refused before anything is removed when it is no directory), checks out the version
+    matching its `VersionFilter`, recurses into the dependency's own `gyllir.toml`
+    (cycle-guarded via the `_depPackages` map), then builds it.
     `loadToml` reads `gyllir.toml`, validated on its own first so that an error appearing only
     after the merge is reported against the override, then the override on top of it
     (`withOverride-> false` for `bump`, which writes the tracked file back, and for a
@@ -277,6 +290,37 @@ calls `run()`; every sub-command is dispatched and implemented from there.
     every `.ylib` it links into its object, which `finalizeStatic` archives with its C objects into a
     real `lib<output>.a` (`ar`), the std lib and the C libraries left to the program linking it; it hands
     what it links through, like an executable.
+  - `verifier.yr` — `RepoVerifier`: `gyllir verify`, run by `manager.yr`'s `verifyTargets` on the
+    release build only, with a compiler writing SMT queries
+    (`checkWritesQueries`: brokkr from `__FIRST_QUERIES_RELEASE__` on, told by its `--help`, since a brokkr
+    built from source keeps the version of the last release). `check` refuses a target whose release build is missing or outdated
+    (`builder.yr`'s `outdatedReason`: no object, another stamp, a module changed, added or removed;
+    it compiles nothing), before any target is verified. `run` has brokkr write the queries of the
+    YILs (`-fsmt-queries`, into `.target/<t>/release/queries`, emptied first), removes the proofs of
+    `proofs/<t>/` no query names, runs the solver on the queries without a proof (or with an unknown
+    `SmtSolver::retries`), one thread per block, then has brokkr rewrite the YILs with the proofs
+    (`-fproofs <proofs> -fyil yils-proven`): a failure is values failing an obligation, reported by
+    brokkr, the build left as it was. `summary` counts the proven goals and the others only: brokkr holds
+    a `sat` whose values are not certain (past a loop or a call) for unknown, which a proof does not tell.
+    The rewritten YILs replace the ones of the build, the YIL the compiler wrote kept in `yils-unverified/` when it differs: the queries are always written from
+    that one, so the proofs of the goals already removed stay in use. A changed YIL removes the
+    object, and `verifyTargets` runs a plain build of those targets, which only generates it again.
+    The builder removes the kept copy of a module it recompiles or prunes.
+  - `release.yr` — `RepoReleaser`: `gyllir release`. `plan` lists the packages to release
+    (`ReleasePlan`): the one the command runs on and the sub-packages of the path targets selected or
+    linked, each after the ones it links, with the linked targets too; with an `--output-dir`, two
+    targets writing the same file are refused. Then `build`, and `finish`: per package, the unit tests
+    in release mode then `verifyTargets`, and a last `buildTargets` of the whole, since what links a
+    verified library was not built again. Only that one writes into the `--output-dir`
+    (`setReleaseOutput`, which `loadPathTarget` applies to the released sub-packages, never to the ones
+    of a dependency), after `verifiersOf` checked that no source changed since. The dependencies are
+    not verified. The `.deb` depends on z3 (`packaging/control.in`).
+  - `solver.yr` — `SmtSolver`, found by `findSolver` (`--version` answering), runs a query as a
+    process: the file on stdin (`z3 -in rlimit=N`, `cvc5 --incremental --rlimit=N`, the limit never in
+    the query, which keeps its hash), its verdict read on stdout, then `(get-model)` on `sat`,
+    `(get-info :reason-unknown)` on `unknown`, `(exit)`; no verdict is none, and nothing is written.
+    `SolverAnswer` is a proof file (`answer`, `solver`, `rlimit`, `reason`, then `model` and the raw
+    model), which brokkr reads; gyllir parses no model.
   - `runner.yr` — `RepoRunner`: executes the built executable or test binary, from the target's
     `output-dir`, as a subprocess whose working directory stays the package directory.
   - `installer.yr` — `RepoInstaller`: `gyllir install`. `steps()` is the plan: the declared

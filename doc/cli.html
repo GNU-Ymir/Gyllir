@@ -352,6 +352,72 @@ gyllir update somelib     # only "somelib" moves</code></pre>
 <p>This is the only command that bumps a locked version: every other one honors the lock file and
 only writes it for dependencies it does not yet pin.</p>
 
+<h2 id="verify">gyllir verify</h2>
+
+<pre><code>gyllir verify [target] [-j N] [--locked] [--offline] [-v]</code></pre>
+
+<p>Proves the goals of the release build the compiler leaves undecided, the obligations of the
+contracts (<code>requires</code>, <code>ensures</code>, <code>invariant</code>) and the bounds
+checks, with an SMT solver, then builds again without the proven ones: their run-time checks
+are gone from the program.</p>
+
+<p>It needs brokkr 1.21.0 or later, the first release writing the queries of the solver, as
+<a href="#release"><code>gyllir release</code></a> does; an earlier one is refused.</p>
+
+<pre><code>gyllir build --release
+gyllir verify</code></pre>
+
+<ul>
+    <li>It verifies the release build as it is, and compiles no source: a target with no release
+    build, or one older than its sources, is refused until <code>gyllir build --release</code>
+    rebuilds it.</li>
+    <li>brokkr writes one query per goal, named by its hash, into the build cache. The solver,
+    z3 or cvc5 (<a href="manifest.html#verify"><code>[verify]</code></a>), answers each one, run
+    by <code>-j</code> at once, and its answer is written as <code>proofs/&lt;target&gt;/&lt;hash&gt;.proof</code>.
+    brokkr then rewrites the YIL files of the build without the goals the proofs prove.</li>
+    <li>A query only changes with the code of its function and the contracts it relies on, so the
+    proofs are meant to be committed: a verify only runs the solver on the queries without a proof,
+    and needs no solver at all when every query has one. Every verify removes the proofs no query
+    uses anymore.</li>
+    <li>Values failing an obligation fail the verify, brokkr reporting them with the source names;
+    the build is left as it was. A bounds check the solver refutes, or a goal it cannot decide,
+    keeps its run-time check. The summary counts the goals proven and the ones
+    that are not.</li>
+    <li>A module a later build recompiles gets its run-time checks back until the next verify.</li>
+    <li>A proof is trusted as it is: brokkr removes a check on its word. Commit the proofs of your
+    own package only through a reviewed change.</li>
+</ul>
+
+<h2 id="release">gyllir release</h2>
+
+<pre><code>gyllir release [target] [--output-dir &lt;dir&gt;] [-j N] [--locked] [--offline] [-v]</code></pre>
+
+<p>Produces the final artifacts of the package, in one command stopping at the first step that
+fails:</p>
+
+<ol>
+    <li>builds the targets, as <code>gyllir build --release</code>;</li>
+    <li>runs their unit tests, as <code>gyllir test --release</code>, which records the goals the tests
+    over intervals reach. A target without unit tests opts out with
+    <a href="targets.html"><code>tests = false</code></a>;</li>
+    <li>verifies them, as <a href="#verify"><code>gyllir verify</code></a>, and links them again without
+    the proven run-time checks.</li>
+</ol>
+
+<pre><code>gyllir release                     # the artifacts where gyllir build --release writes them
+gyllir release --output-dir dist   # every artifact in dist/</code></pre>
+
+<ul>
+    <li>The sub-packages of the <a href="targets.html#path-targets">path targets</a> are released too,
+    and so is what a named target links, each before the targets linking it. The dependencies are
+    built, not verified.</li>
+    <li><code>--output-dir</code> takes the final artifacts of every released package, the libraries
+    included, but not the test executables. It is only written once everything is tested and
+    verified: a release that stops leaves it as it was.</li>
+    <li>Two targets writing a file of the same name are refused with <code>--output-dir</code>, before
+    anything is built.</li>
+</ul>
+
 <h2 id="cache">gyllir cache</h2>
 
 <pre><code>gyllir cache [--rm &lt;item&gt; | --prune] [-y]</code></pre>

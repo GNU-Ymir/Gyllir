@@ -1,0 +1,181 @@
+in verify;
+
+use std::config;
+
+/**
+ * The SMT solvers 'gyllir verify' knows how to run, the first one found on PATH being run when the
+ * '[verify]' table names none
+ * */
+pub def __SOLVER_NAMES__ = ["z3", "cvc5"];
+
+/**
+ * The resource limit of a query when the '[verify]' table sets none, per solver: the two count in
+ * units of their own. A limit rather than a timeout, so that a query gets the same answer on every
+ * machine
+ * */
+pub def __Z3_DEFAULT_RLIMIT__   = 20_000_000u64;
+pub def __CVC5_DEFAULT_RLIMIT__ = 10_000_000u64;
+
+/**
+ * The theories the integers of the queries are written in, the first one by default: bounded
+ * integers, or bitvectors(the '-fsmt-bitvectors' of the compiler)
+ * */
+pub def __THEORY_NAMES__ = ["integers", "bitvectors"];
+
+/**
+ * The '[verify]' table of a package: how 'gyllir verify' proves the goals of its release build
+ * */
+pub record VerifySettings {
+
+    // The solver, one of '__SOLVER_NAMES__' or a path to the binary of one, "" for the first one found on PATH
+    let mut _solver: [c8] = "";
+
+    // The theory of the queries, one of '__THEORY_NAMES__'
+    let mut _theory: [c8] = "integers";
+
+    // The directory of the proofs, relative to the package unless absolute
+    let mut _proofs: [c8] = "";
+
+    // The resource limit of a query run by z3, 0 when the table sets none
+    let mut _z3Rlimit: u64 = 0u64;
+
+    // The resource limit of a query run by cvc5, 0 when the table sets none
+    let mut _cvc5Rlimit: u64 = 0u64;
+
+    // True iif the package declares the table, the only case it is written back
+    let mut _declared: bool = false;
+
+    /**
+     * The settings of a package declaring no '[verify]' table
+     * */
+    pub self () {}
+
+    /**
+     * @params:
+     *    - cfg: the content of the '[verify]' table
+     * @throws:
+     *    - AssertError: the table holds an unknown entry, or one of the wrong shape
+     * */
+    pub self (cfg: &Config)
+        throws AssertError
+    {
+        let ctx = "'[verify]', ";
+        if let d: &Dict = cfg {
+            gyllir::config::errors::rejectUnknown(d, ctx, "solver", "theory", "proofs", "rlimit");
+            self._declared = true;
+            self._solver = readString(d, ctx, "solver", example-> "solver = \"z3\"");
+            self._proofs = readString(d, ctx, "proofs", example-> "proofs = \"proofs\"");
+            self._theory = readString(d, ctx, "theory", example-> "theory = \"integers\"");
+            if (self._theory == "") {
+                self._theory = __THEORY_NAMES__[0];
+            } else if (self._theory != __THEORY_NAMES__[0] && self._theory != __THEORY_NAMES__[1]) {
+                throw copy AssertError(ctx ~ "'theory' must be \"integers\" or \"bitvectors\", not '" ~ self._theory ~ "'");
+            }
+
+            if let Ok(r: &Dict) = d["rlimit"]? {
+                let rctx = "'[verify.rlimit]', ";
+                gyllir::config::errors::rejectUnknown(r, rctx, "z3", "cvc5");
+                self._z3Rlimit = readLimit(r, rctx, "z3");
+                self._cvc5Rlimit = readLimit(r, rctx, "cvc5");
+            } else if ("rlimit" in d) {
+                throw copy AssertError(ctx ~ "'rlimit' must be a table giving the limit of each solver, for example: "
+                                       ~ "[verify.rlimit]\nz3 = 20000000");
+            }
+        } else throw copy AssertError("'verify' must be a table, for example: [verify]\nsolver = \"z3\"");
+    }
+
+    /**
+     * @returns: the solver the package names, one of '__SOLVER_NAMES__' or a path, "" when it names none
+     * */
+    @field
+    pub fn solver(self)-> [c8] {
+        self._solver
+    }
+
+    /**
+     * @returns: true iif the queries are written in bitvectors
+     * */
+    pub fn bitvectors(self)-> bool {
+        self._theory == __THEORY_NAMES__[1]
+    }
+
+    /**
+     * @returns: the directory of the proofs of the package, relative to it unless absolute
+     * */
+    pub fn proofs(self)-> [c8] {
+        if (self._proofs == "") { gyllir::repo::defaults::__PROOFS_DIR__ } else { self._proofs }
+    }
+
+    /**
+     * @params:
+     *    - solver: one of '__SOLVER_NAMES__'
+     * @returns: the resource limit of a query run by that solver
+     * */
+    pub fn rlimit(self, solver: [c8])-> u64 {
+        if (solver == "cvc5") {
+            if (self._cvc5Rlimit != 0u64) { self._cvc5Rlimit } else { __CVC5_DEFAULT_RLIMIT__ }
+        } else {
+            if (self._z3Rlimit != 0u64) { self._z3Rlimit } else { __Z3_DEFAULT_RLIMIT__ }
+        }
+    }
+
+    /**
+     * @returns: true iif the package declares a '[verify]' table
+     * */
+    pub fn isDeclared(self)-> bool {
+        self._declared
+    }
+
+    impl Serializable {
+        pub over serialize(self)-> &Config {
+            let dmut d = copy Dict();
+            if (self._solver != "") { d["solver"] = copy Str(self._solver); }
+            if (self._proofs != "") { d["proofs"] = copy Str(self._proofs); }
+            if (self.bitvectors()) { d["theory"] = copy Str(self._theory); }
+            if (self._z3Rlimit != 0u64 || self._cvc5Rlimit != 0u64) {
+                let dmut r = copy Dict();
+                if (self._z3Rlimit != 0u64) { r["z3"] = copy Int(cast!i64(self._z3Rlimit)); }
+                if (self._cvc5Rlimit != 0u64) { r["cvc5"] = copy Int(cast!i64(self._cvc5Rlimit)); }
+                d["rlimit"] = r;
+            }
+
+            d
+        }
+    }
+}
+
+/**
+ * @returns: the string entry 'key' of a table, "" when it is absent
+ * @throws:
+ *    - AssertError: the entry is not a string
+ * */
+fn readString(d: &Dict, ctx: [c8], key: [c8], example: [c8])-> [c8]
+    throws AssertError
+{
+    if let Ok(Str(value-> v)) = d[key]? {
+        return v;
+    } else if let Ok(_) = d[key]? {
+        throw copy AssertError(ctx ~ "'" ~ key ~ "' must be a string, for example: " ~ example);
+    }
+
+    ""
+}
+
+/**
+ * @returns: the resource limit of the solver 'key', 0 when the table sets none
+ * @throws:
+ *    - AssertError: the limit is not a positive integer
+ * */
+fn readLimit(d: &Dict, ctx: [c8], key: [c8])-> u64
+    throws AssertError
+{
+    if let Ok(Int(value-> v)) = d[key]? {
+        if (v > 0) { return cast!u64(v); }
+    }
+
+    if (key in d) {
+        throw copy AssertError(ctx ~ "'" ~ key ~ "' must be a positive integer, for example: " ~ key ~ " = 20000000");
+    }
+
+    0u64
+}

@@ -13,6 +13,7 @@ pub mod ::errors;
 pub mod ::overlay;
 pub mod ::cache;
 pub mod ::placeholder;
+pub mod ::verify;
 
 use gyllir::config::_;
 
@@ -46,6 +47,13 @@ pub def __FIRST_BROKKR_RELEASE__ = "1.18.0";
  * its inputs: a static library target is stored as one with this compiler or a later one
  * */
 pub def __FIRST_YLIB_RELEASE__ = "1.20.0";
+
+/**
+ * The first release of brokkr writing the SMT queries of a build('-fsmt-queries') and reading their
+ * proofs('-fproofs'), which 'gyllir verify' and 'gyllir release' need
+ * */
+pub def __FIRST_QUERIES_RELEASE__ = "1.21.0";
+
 pub def __PREVIOUS_DEFAULT_COMPILER__ = "gyc";
 
 /**
@@ -144,6 +152,10 @@ pub record GyllirPackageConfiguration {
     //   synthesizes a single target from the top level fields
     let mut _targets: &TargetList = copy TargetList();
 
+    // The path targets the targets of the package link without the package declaring them: the ones of
+    // the package declaring it as a path target, by name(see 'linkablePaths'). Never serialized
+    let mut _siblings: [[c8] => PathTarget] = copy [];
+
     // The list of custom commands to run when building the project
     let mut _commands: &CustomCommandList = copy CustomCommandList();
 
@@ -151,6 +163,9 @@ pub record GyllirPackageConfiguration {
     // '[install.<name>]' tables; empty when the package declares none, its executables then being
     // installed by default
     let mut _install: &CustomCommandList = copy CustomCommandList();
+
+    // How 'gyllir verify' proves the goals of the release build, the '[verify]' table
+    let mut _verify: VerifySettings = VerifySettings();
 
     // The entries of a package other than the root one that are no longer read, ignored instead of
     // refused, one message each(see 'ignored')
@@ -414,6 +429,21 @@ pub record GyllirPackageConfiguration {
     }
 
     /**
+     * The path targets a target of the package can link: its own, and the siblings of the package, the
+     * path targets of the package declaring it, that its targets name('setSiblings'). A sibling is only
+     * ever linked: it is not a target of this package, which no command on it builds, tests or cleans
+     * for itself
+     * @returns: the path targets, by name
+     * */
+    pub fn linkablePaths(self)-> [[c8] => PathTarget] {
+        let dmut res: [[c8] => PathTarget] = copy [];
+        for k, p in self._siblings { res[k] = p; }
+        for k, p in self.pathTargets() { res[k] = p; }
+
+        res
+    }
+
+    /**
      * @returns: the directory the artifacts of the targets are written to, as the package declares
      *    it at its top level ("" when it declares none)
      * */
@@ -438,6 +468,14 @@ pub record GyllirPackageConfiguration {
     @field
     pub fn commands(self)-> &CustomCommandList {
         self._commands
+    }
+
+    /**
+     * @returns: how 'gyllir verify' proves the goals of the release build, the '[verify]' table
+     * */
+    @field
+    pub fn verify(self)-> VerifySettings {
+        self._verify
     }
 
     /**
@@ -606,6 +644,16 @@ pub record GyllirPackageConfiguration {
     }
 
     /**
+     * Set the path targets of the package declaring this one that its targets link
+     * @params:
+     *    - siblings: the path targets by name, each with an absolute path
+     * @info: never written back by 'serialize', they are declared by the other package
+     * */
+    pub fn setSiblings(mut self, siblings: [[c8] => PathTarget]) {
+        self._siblings = siblings;
+    }
+
+    /**
      * Set the compiler binary the package is built with, the one a '[compiler]' table resolved to
      * @info: never written back by 'serialize', which keeps writing the '[compiler]' table
      * */
@@ -658,6 +706,10 @@ pub record GyllirPackageConfiguration {
                 let dmut c = copy Dict();
                 c["bin"] = copy Str(self._compilerBin);
                 d["compiler"] = c;
+            }
+
+            if (self._verify.isDeclared()) {
+                d["verify"] = self._verify.serialize();
             }
 
             if (self._hasGyllirVersion) {
@@ -957,6 +1009,10 @@ pub record GyllirPackageConfiguration {
             self._install = copy CustomCommandList(x, table-> "install", withPost-> false);
         }
 
+        if let Ok(x) = d["verify"]? {
+            self._verify = VerifySettings(x);
+        }
+
         if ("std" in d) {
             let msg = "'[std]' is not read anymore, the std lib is the one the compiler ships";
             if (root) { throw copy AssertError(msg ~ ": remove the table"); }
@@ -990,7 +1046,8 @@ pub record GyllirPackageConfiguration {
                                               "commands",
                                               "install",
                                               "std",
-                                              "gyllir");
+                                              "gyllir",
+                                              "verify");
     }
 
     /**

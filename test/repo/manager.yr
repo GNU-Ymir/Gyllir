@@ -1169,6 +1169,66 @@ __test override_takes_a_git_dependency_from_a_local_checkout {
     assert(GitManager(cwd-> checkout).getRemote() == "", "the remote of the local checkout should be left alone");
 }
 
+/**
+ * Build a package declaring its dependency in its 'gyllir.toml'
+ * */
+fn buildDeclared(app: Path, cfg: GyllirPackageConfiguration)
+    throws FsError, RecursiveDependency, AssertError
+{
+    writeToml(app, cfg);
+    let dmut mgr = copy GyllirManager(copy ["gyllir", "build"]);
+    mgr:.buildTargets(app, mkBuildArgs(), cfg, copy [soleTarget(cfg).name => ()]);
+}
+
+__test relative_local_dependency_is_read_from_its_package {
+    // A relative path is read from the directory of the package declaring it, the one of a dependency
+    // being the checkout its link leads to rather than the '.deps/' holding that link
+    let sub = mkLibraryProject(suffix-> "Sub");
+    writeToml(sub, mkConfig("mysub", "library"));
+    gitInit(sub);
+
+    let lib = mkLibraryProject();
+    writeToml(lib, mkConfigWithDependency("mylib", "library", "mysub", Path("..").push(sub.file())));
+    gitInit(lib);
+
+    let app = mkExecutableProject("myapp");
+    buildDeclared(app, mkConfigWithDependency("myapp", "executable", "mylib", Path("..").push(lib.file())));
+
+    let libLink = app.push(defaults::__DEPENCY_DIR__).push("mylib");
+    let subLink = lib.push(defaults::__DEPENCY_DIR__).push("mysub");
+    assert(fs::canonicalize(libLink) == fs::canonicalize(lib), "the link should lead to the sibling of the package");
+    assert(fs::canonicalize(subLink) == fs::canonicalize(sub), "the link should lead to the sibling of the dependency");
+    assert(hasFile(app, "myapp"), "the executable should be produced");
+}
+
+__test local_checkout_refuses_what_is_not_a_directory {
+    // The error names the dependency and the path resolved. "localCheckout" is called directly, an
+    // error of "resolveDependency" exiting the process
+    let cwd     = fs::canonicalize(mkExecutableProject("myapp"));
+    let missing = cwd.parent().push("gyllir_it_no_such_dir");
+
+    let mut msg = "";
+    {
+        localCheckout(cwd, "mylib", Url("local:../gyllir_it_no_such_dir"));
+    } catch {
+        a: &AssertError => { msg = a.msg; }
+    }
+
+    assert(msg == "dependency 'mylib' is taken from '" ~ missing.toStr() ~ "', which is not a directory "
+           ~ "('local:../gyllir_it_no_such_dir' is read from the directory of the package declaring it)",
+           "unexpected error: " ~ msg);
+
+    msg = "";
+    {
+        localCheckout(cwd, "mylib", Url("local:" ~ missing.toStr()));
+    } catch {
+        a: &AssertError => { msg = a.msg; }
+    }
+
+    assert(msg == "dependency 'mylib' is taken from '" ~ missing.toStr() ~ "', which is not a directory",
+           "unexpected error: " ~ msg);
+}
+
 __test override_of_a_local_dependency_is_read {
     // A local dependency is a checkout of the user: its own override applies when it is built
     let lib = mkLibraryProject();

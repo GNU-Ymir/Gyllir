@@ -1,0 +1,410 @@
+in verifier;
+
+use gyllir::{config::_, repo::_};
+
+use std::{config, fs, stream};
+use std::algorithm::sorting;
+
+/**
+ * Prove the goals of the release build of a target the compiler leaves undecided(the obligations of
+ * its contracts and its bounds checks) with an SMT solver, and rewrite its YILs without the proven
+ * ones. The compiler writes the queries and reads the proofs back, gyllir runs the solver in between.
+ *
+ * The YIL of a module as the compiler wrote it is kept apart once rewritten, the queries are written
+ * from it, so that a proof stays in use as long as its goal is in the build: every verify removes the
+ * proofs no query of the target names
+ * */
+pub record RepoVerifier {
+
+    // The root directory of the package
+    let _cwd: Path;
+
+    // The command line options, asking a release build
+    let _args: &Config;
+
+    // The package configuration
+    let _cfg: GyllirPackageConfiguration;
+
+    // The target verified
+    let _target: Target;
+
+    // What the build cache of the target has to have been built with, see 'RepoBuilder'
+    let _toolchain: [c8];
+
+    // True if the verifier prints the commands it runs
+    let _verbose: bool;
+
+    // The number of solvers run at once
+    let _nbThreads: u32;
+
+    /**
+     * @params:
+     *    - path: the root directory of the package
+     *    - args: the command line options, asking a release build
+     *    - cfg: the configuration of the package, set to be built with the compiler of the run
+     *    - target: the target to verify
+     *    - toolchain: what the build cache of the target has to have been built with
+     * */
+    pub self (path: Path, args: &Config, cfg: GyllirPackageConfiguration, target: Target, toolchain: [c8] = "")
+        with _cwd = path
+        , _args = args
+        , _cfg = cfg
+        , _target = target
+        , _toolchain = toolchain
+        , _verbose = (if let Ok(Bool(value-> true)) = args["verbose"]? {
+            true
+        } else { false })
+        , _nbThreads = (if let Ok(Int(value-> n)) = args["j"]? {
+            cast!u32(n)
+        } else { etc::runtime::threads::_yrt_get_nprocs() })
+    {}
+
+    @field
+    pub fn target(self)-> Target {
+        self._target
+    }
+
+    /**
+     * @returns: why the release build of the target cannot be verified, none when it can: it is missing
+     *    or is not the build of the sources as they are
+     * */
+    pub fn check(self, dmut context: &GyllirManager)-> ([c8])? {
+        self.builder().outdatedReason(context:.writesLibraryOfYIL(self._cfg.compiler))
+    }
+
+    /**
+     * Prove the goals of the release build, and rewrite its YILs without the proven ones
+     * @returns: true iif a YIL changed, its object then removed for the next build to generate again
+     * @throws:
+     *    - AssertError: the compiler failed, no solver can be run, or the solver finds values failing
+     *      obligations of the target(the compiler reports them)
+     * */
+    pub fn run(self, dmut context: &GyllirManager)-> bool
+        throws AssertError
+    {
+        let builder       = self.builder();
+        let cacheDir      = builder.cacheDirectory();
+        let yilDir        = cacheDir.push(defaults::__YIL_DIR__);
+        let unverifiedDir = cacheDir.push(defaults::__YIL_UNVERIFIED_DIR__);
+        let inputs        = self.inputsOf(yilDir, unverifiedDir);
+        if (inputs.len == 0us) { return false; }
+
+        utils::log::info("Verifying", "target ", self._target.name, " of ", self._cfg.name, " v", self._cfg.version[]);
+
+        let queriesDir = cacheDir.push(defaults::__QUERIES_DIR__);
+        self.resetDir(queriesDir);
+        if (!context.runProcess(self._cfg.compiler, self.queryOptions(inputs, queriesDir), cwd-> self._cwd, verbose-> self._verbose)) {
+            throw copy AssertError(self.context() ~ "the compiler failed to write the queries of its YILs");
+        }
+
+        let hashes    = self.listHashes(queriesDir);
+        let proofsDir = self.proofsDirectory();
+        {
+            if (!fs::isDir(proofsDir)) { fs::createDir(proofsDir, recursive-> true); }
+        } catch {
+            err: &FsError => throw copy AssertError(self.context() ~ "failed to create '" ~ proofsDir.toStr() ~ "': " ~ err.msg);
+        }
+
+        self.pruneProofs(proofsDir, hashes);
+        self.solveMissing(queriesDir, proofsDir, hashes);
+        utils::log::info("Proven", self.summary(proofsDir, hashes));
+
+        let provenDir = cacheDir.push(defaults::__YIL_PROVEN_DIR__);
+        self.resetDir(provenDir);
+        let success = context.runProcess(self._cfg.compiler, self.proofOptions(inputs, proofsDir, provenDir),
+                                         cwd-> self._cwd, verbose-> self._verbose);
+        if (!success) {
+            { fs::removeDir(provenDir, recursive-> true); } catch { _ => {} }
+            throw copy AssertError(self.context() ~ "the solver finds values failing obligations of the target");
+        }
+
+        let changed = self.replaceYILs(inputs, yilDir, unverifiedDir, provenDir);
+        { fs::removeDir(provenDir, recursive-> true); } catch { _ => {} }
+        if (changed) {
+            { fs::removeFile(builder.objectFileOf(cacheDir, context:.writesLibraryOfYIL(self._cfg.compiler))); } catch { _ => {} }
+        }
+
+        changed
+    }
+
+    /*!
+     * ====================================================================================================
+     * ====================================================================================================
+     * ====================================          PRIVATE          =====================================
+     * ====================================================================================================
+     * ====================================================================================================
+     */
+
+    /**
+     * @returns: the builder of the release build of the target
+     * */
+    prv fn builder(self)-> RepoBuilder {
+        RepoBuilder(self._cwd, self._args, self._cfg, self._target, forUnitTest-> false, toolchain-> self._toolchain)
+    }
+
+    /**
+     * @returns: the YIL of each module of the build as the compiler wrote it: the copy kept apart once
+     *    rewritten, the file of the build otherwise. An empty file(a module attached to no package) is left out
+     * */
+    prv fn inputsOf(self, yilDir: Path, unverifiedDir: Path)-> [Path] {
+        let mut names: [[c8]] = [];
+        for p in self.listFiles(yilDir, defaults::__YIL_EXTENSION__) {
+            names ~= [p.file()];
+        }
+
+        let mut res: [Path] = [];
+        for n in sort(copy names, |x, y| => x < y) {
+            let kept = unverifiedDir.push(n);
+            let file = if (fs::isFile(kept)) { kept } else { yilDir.push(n) };
+            if ({ fs::fileSize(file).bytes } catch { _ => 0us }) != 0us {
+                res ~= [file];
+            }
+        }
+
+        res
+    }
+
+    /**
+     * Replace the YILs of the build by the ones the compiler rewrote with the proofs, keeping apart the
+     * one the compiler wrote when it differs from its rewrite
+     * @returns: true iif a YIL of the build changed
+     * */
+    prv fn replaceYILs(self, inputs: [Path], yilDir: Path, unverifiedDir: Path, provenDir: Path)-> bool
+        throws AssertError
+    {
+        let mut changed = false;
+        {
+            if (!fs::isDir(unverifiedDir)) { fs::createDir(unverifiedDir, recursive-> true); }
+            for input in inputs {
+                let name      = input.file();
+                let rewritten = provenDir.push(name);
+                if (!fs::isFile(rewritten)) { continue; }
+
+                let built   = fs::readFile(input);
+                let proven  = fs::readFile(rewritten);
+                let current = fs::readFile(yilDir.push(name));
+                let kept    = unverifiedDir.push(name);
+
+                if (proven != current) { changed = true; }
+                if (proven == built) {
+                    if (fs::isFile(kept)) { fs::removeFile(kept); }
+                } else if (!fs::isFile(kept)) {
+                    fs::copyFile(yilDir.push(name), kept);
+                }
+
+                fs::rename(rewritten, yilDir.push(name));
+            }
+        } catch {
+            err: &FsError => throw copy AssertError(self.context() ~ "failed to replace its YILs: " ~ err.msg);
+        }
+
+        changed
+    }
+
+    /**
+     * Remove the proofs of the directory no query names
+     * */
+    prv fn pruneProofs(self, proofsDir: Path, hashes: [[c8]]) {
+        let dmut used: [[c8] => ()] = copy [];
+        for h in hashes { used[h] = (); }
+
+        let mut removed = 0us;
+        for p in self.listFiles(proofsDir, defaults::__PROOF_EXTENSION__) {
+            if (p.stripExtension().file() !in used) {
+                { fs::removeFile(p); removed += 1us; } catch { _ => {} }
+            }
+        }
+
+        if (removed != 0us) {
+            utils::log::info("Removing", removed, " proofs of target ", self._target.name, " no query uses anymore");
+        }
+    }
+
+    /**
+     * Run the solver on every query without a proof, or with an unknown one it may answer
+     * @throws:
+     *    - AssertError: a query has no proof, and no solver can be run
+     * */
+    prv fn solveMissing(self, queriesDir: Path, proofsDir: Path, hashes: [[c8]])
+        throws AssertError
+    {
+        let mut missing: [[c8]]  = [];
+        let mut unknowns: [([c8], SolverAnswer)] = [];
+        for h in hashes {
+            if let Ok(p) = solver::readProof(proofsDir, h) {
+                if (p.answer == "unknown") { unknowns ~= [(h, p)]; }
+            } else {
+                missing ~= [h];
+            }
+        }
+
+        if (missing.len == 0us && unknowns.len == 0us) { return; }
+
+        let found = solver::findSolver(self._cfg.verify);
+        let mut todo = missing;
+        if let Ok(s) = found {
+            for u in unknowns if s.retries(u._1) { todo ~= [u._0]; }
+            if (todo.len == 0us) { return; }
+
+            utils::log::info("Solving", todo.len, " queries of target ", self._target.name, " with ", s.version);
+            let blocks = cut(todo, self._nbThreads);
+            let mut workers: [mut future-> usize] = [];
+            for b in blocks if b.len != 0us {
+                workers ~= copy [spawn self.solveBlock(s, queriesDir, proofsDir, b)];
+            }
+
+            let mut failed = 0us;
+            for i in 0us .. workers.len { failed += workers[i].value; }
+            if (failed != 0us) {
+                utils::log::warn("Warning", "the solver answered no verdict to ", failed, " queries of target ",
+                                 self._target.name, ", their goals keep their run-time checks");
+            }
+        } else if (missing.len != 0us) {
+            throw copy AssertError(self.context() ~ "no SMT solver is found to prove its goals: install z3 or cvc5, "
+                                   ~ "or name one in the '[verify]' table");
+        }
+    }
+
+    /**
+     * Run the solver on a block of queries, writing the proof of each, run by a thread of 'solveMissing'
+     * @returns: the number of queries the solver answered no verdict to
+     * */
+    prv fn solveBlock(self, s: SmtSolver, queriesDir: Path, proofsDir: Path, hashes: [[c8]])-> usize {
+        let mut failed = 0us;
+        for h in hashes {
+            let query = { fs::readFile(queriesDir.push(h).addExtension(defaults::__SMT_QUERY_EXTENSION__)) } catch { _ => "" };
+            if let Ok(answer) = s.solve(query) {
+                if (self._verbose) { utils::log::info("Solved", h, " ", answer.answer); }
+                {
+                    let dmut f = File::create(solver::proofFileOf(proofsDir, h), write-> true);
+                    f:.write(answer.toProof());
+                    f:.close();
+                } catch {
+                    _ => { failed += 1us; }
+                }
+            } else {
+                failed += 1us;
+            }
+        }
+
+        failed
+    }
+
+    /**
+     * @returns: how many goals of the queries are proven, and how many are not. The answers 'sat' are not
+     *    told apart: the compiler takes one for a refutation only when its values are certain, the goal
+     *    being unknown past a loop or a call, and reports itself the refuted ones and the ones to test
+     * */
+    pub fn summary(self, proofsDir: Path, hashes: [[c8]])-> [c8] {
+        let mut proven = 0us;
+        for h in hashes if let Ok(p) = solver::readProof(proofsDir, h) {
+            if (p.answer == "unsat") { proven += 1us; }
+        }
+
+        std::conv::to!{[c8]}(proven) ~ " of the " ~ std::conv::to!{[c8]}(hashes.len) ~ " goals of target "
+            ~ self._target.name ~ ", " ~ std::conv::to!{[c8]}(hashes.len - proven) ~ " not proven"
+    }
+
+    /**
+     * @returns: the command line writing the queries of the YILs into a directory
+     * */
+    prv fn queryOptions(self, inputs: [Path], queriesDir: Path)-> [[c8]] {
+        let mut res: [[c8]] = [];
+        for i in inputs { res ~= [i.toStr()]; }
+        res ~= ["-fsmt-queries", queriesDir.toStr()];
+        res ~ self.theoryOptions()
+    }
+
+    /**
+     * @returns: the command line rewriting the YILs with the proofs of a directory into another one
+     * */
+    prv fn proofOptions(self, inputs: [Path], proofsDir: Path, provenDir: Path)-> [[c8]] {
+        let mut res: [[c8]] = [];
+        for i in inputs { res ~= [i.toStr()]; }
+        res ~= ["-fproofs", proofsDir.toStr(), "-fyil", provenDir.toStr()];
+        res ~ self.theoryOptions()
+    }
+
+    /**
+     * @returns: the option of the theory of the queries, given to both commands so that the proofs
+     *    are read for the queries they answer
+     * */
+    prv fn theoryOptions(self)-> [[c8]] {
+        if (self._cfg.verify.bitvectors()) { copy ["-fsmt-bitvectors"] } else { [] }
+    }
+
+    /**
+     * @returns: the directory of the proofs of the target, '<proofs>/<target>'
+     * */
+    pub fn proofsDirectory(self)-> Path {
+        let dir = Path(self._cfg.verify.proofs());
+        (if (dir.isAbsolute()) { dir } else { self._cwd.push(dir) }).push(self._target.name)
+    }
+
+    /**
+     * @returns: the hashes of the queries of a directory, sorted
+     * */
+    prv fn listHashes(self, dir: Path)-> [[c8]] {
+        let mut res: [[c8]] = [];
+        for p in self.listFiles(dir, defaults::__SMT_QUERY_EXTENSION__) {
+            res ~= [p.stripExtension().file()];
+        }
+
+        sort(copy res, |x, y| => x < y)
+    }
+
+    /**
+     * @returns: the files of a directory with an extension, not recursively
+     * */
+    prv fn listFiles(self, dir: Path, extension: [c8])-> [Path] {
+        let mut res: [Path] = [];
+        {
+            for entry in fs::readDir(dir) {
+                match entry {
+                    FsEntry(path-> p, kind-> FsEntryKind::FILE) if (p.extension() == extension) => { res ~= [p]; }
+                    _ => {}
+                }
+            }
+        } catch {
+            _ => {}
+        }
+
+        res
+    }
+
+    /**
+     * Remove a directory of the build cache and create it again, empty
+     * */
+    prv fn resetDir(self, dir: Path)
+        throws AssertError
+    {
+        {
+            if (fs::isDir(dir)) { fs::removeDir(dir, recursive-> true); }
+            fs::createDir(dir, recursive-> true);
+        } catch {
+            err: &FsError => throw copy AssertError(self.context() ~ "failed to reset '" ~ dir.toStr() ~ "': " ~ err.msg);
+        }
+    }
+
+    /**
+     * @returns: the prefix naming the target, for an error message
+     * */
+    prv fn context(self)-> [c8] {
+        "target '" ~ self._target.name ~ "' of '" ~ self._cfg.name ~ "': "
+    }
+}
+
+/**
+ * @returns: 'list' cut in 'n' blocks of about the same length
+ * */
+fn cut(list: [[c8]], n: u32)-> [[[c8]]] {
+    let nb = if (n == 0u32) { 1us } else { cast!usize(n) };
+    let mut res: [[[c8]]] = [];
+    for i in 0us .. nb {
+        let mut block: [[c8]] = [];
+        for j in 0us .. list.len if j % nb == i { block ~= [list[j]]; }
+        res ~= [block];
+    }
+
+    res
+}
