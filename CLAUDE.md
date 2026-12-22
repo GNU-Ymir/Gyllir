@@ -141,6 +141,12 @@ calls `run()`; every sub-command is dispatched and implemented from there.
     `targets()`, and a package declaring nothing but path targets synthesizes no target. It is named
     like a target: `targets = ["core"]` links every library of the sub-package,
     `"core.lib"` one target of it (`splitTargetRef`; a target name holding a `.` is refused).
+    A target of a sub-package links the path targets of the package declaring it, its siblings, the
+    same way: `manager.yr`'s `loadToml` looks the names the sub-package does not declare up in that
+    package (`siblingsOf`: the one the run came from, `_declaring`, else the closest manifest above
+    declaring this directory) and hands them to the configuration (`setSiblings`, never serialized).
+    `linkablePaths()` holds them next to `pathTargets()`, which does not: a sibling is linked, never
+    selected, tested, cleaned or installed by the package linking it.
     `triple()` is the `--target <t>`/`--target=<t>` of a target's `flags` (`tripleOf`, the last one
     winning, "" for the host), `isWasm()` a `wasm32-`/`wasm64-` one, built with a wasi-sdk.
   - `dependency.yr` — `Dependency` (a `VersionFilter` + `Url`) and `DependencyList`, the

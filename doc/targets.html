@@ -382,7 +382,16 @@ both is resolved into one checkout, at a version both version filters accept. It
 artifacts and its <code>gyllir.toml.override</code> stay in its own folder.</li>
 <li>A package depending on this one links a path target the same way, with
 <code>link-targets = ["engine"]</code>.</li>
-<li>A sub-package leading back to a package it is part of is refused.</li>
+<li>A target of a sub-package also links the other path targets of the package declaring it, its
+<em>siblings</em>, without declaring them again: with <code>[targets.engine]</code> and
+<code>[targets.audio]</code> in the <code>gyllir.toml</code> of the package, a target of
+<code>audio/gyllir.toml</code> writes <code>targets = ["engine"]</code>, or
+<code>["engine.render"]</code>. A target or a path target of that name in the sub-package itself comes
+first. A sibling is only linked: <code>gyllir test audio</code> does not run the tests of
+<code>engine</code>. From the folder of the sub-package, the siblings are the ones of the closest
+<code>gyllir.toml</code> above it that declares the sub-package.</li>
+<li>A sub-package leading back to a package it is part of is refused, and so are siblings linking each
+other.</li>
 </ul>
 
 <p>A command naming a path target acts on its sub-package, as if it were run from its folder:</p>
