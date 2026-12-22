@@ -194,8 +194,10 @@ calls `run()`; every sub-command is dispatched and implemented from there.
     `core.lib`, acts on its sub-package through `enterNamed`/`enterRun`, the lock file, `.deps/`
     and compiler staying the ones of the package it runs from), plus `resolveDependency`/
     `selectDependencyVersion`: clones (`git:`) or symlinks (`local:`) each declared dependency
-    into `.deps/<name>`, checks out the version matching its `VersionFilter`, recurses into the
-    dependency's own `gyllir.toml` (cycle-guarded via the `_depPackages` map), then builds it.
+    into `.deps/<name>` (`localCheckout`: a relative path is read from the package declaring it, links
+    followed, and refused before anything is removed when it is no directory), checks out the version
+    matching its `VersionFilter`, recurses into the dependency's own `gyllir.toml`
+    (cycle-guarded via the `_depPackages` map), then builds it.
     `loadToml` reads `gyllir.toml`, validated on its own first so that an error appearing only
     after the merge is reported against the override, then the override on top of it
     (`withOverride-> false` for `bump`, which writes the tracked file back, and for a
