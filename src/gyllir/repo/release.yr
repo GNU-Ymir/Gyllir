@@ -115,10 +115,13 @@ pub record RepoReleaser {
 
     /**
      * The first step: build the targets in release mode, as 'gyllir build --release' does
+     * @throws:
+     *    - AssertError: the compiler cannot verify them, nothing being built then
      * */
     pub fn build(self, dmut context: &GyllirManager)
         throws AssertError, RecursiveDependency
     {
+        context:.checkWritesQueries(self._cwd, self._cfg);
         context:.buildTargets(self._cwd, self._args, self._cfg, self._selected);
     }
 

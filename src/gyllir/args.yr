@@ -228,6 +228,23 @@ pub fn compilerWritesLibraryOfYIL(compiler: [c8] = __DEFAULT_COMPILER__)-> bool 
 
 /**
  * @params:
+ *    - compiler: the name of the compiler binary
+ * @returns: true iif the compiler writes the SMT queries of YIL files, a brokkr from
+ *    '__FIRST_QUERIES_RELEASE__' on. Its '--help' is asked for the option rather than its version: a
+ *    brokkr built from source writes them before the release does, under the version of the last one
+ * */
+pub fn compilerWritesQueries(compiler: [c8] = __DEFAULT_COMPILER__)-> bool {
+    let option   = "fsmt-queries";
+    let (_, out) = gyllir::repo::toolchain::runCaptured(compiler, copy ["--help"]);
+    for i in 0us .. out.len if out.len - i >= option.len && out[i .. i + option.len] == option {
+        return true;
+    }
+
+    false
+}
+
+/**
+ * @params:
  *    - line: a single line of a compiler's '--version' output
  * @returns: the version on 'line' if it reads "Midgard version <version> ...", "" otherwise
  * */

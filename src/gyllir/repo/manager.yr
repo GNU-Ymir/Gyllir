@@ -972,6 +972,7 @@ pub class GyllirManager {
     pub fn verifyTargets(mut self, cwd: Path, args: &Config, declared: GyllirPackageConfiguration, selected: [[c8] => ()])
         throws AssertError, RecursiveDependency
     {
+        self:.checkWritesQueries(cwd, declared);
         let verifiers = self:.verifiersOf(cwd, args, declared, selected);
         for name in self.sortedNames(declared.pathTargets()) if name in selected {
             utils::log::info("Skipping", "target ", name, " is a sub-package, 'gyllir verify ", name, "' verifies it");
@@ -984,6 +985,26 @@ pub class GyllirManager {
 
         if (changed.len != 0us) {
             self:.buildTargets(cwd, args, declared, changed);
+        }
+    }
+
+    /**
+     * Refuse to verify a package with a compiler writing no SMT queries
+     * @params:
+     *    - cwd: the root directory of the package
+     *    - declared: its configuration
+     * @throws:
+     *    - AssertError: the compiler of the run writes none
+     * */
+    pub fn checkWritesQueries(mut self, cwd: Path, declared: GyllirPackageConfiguration)
+        throws AssertError
+    {
+        let compiler = self:.withRunCompiler(cwd, declared).compiler;
+        if (!gyllir::args::compilerWritesQueries(compiler-> compiler)) {
+            let version = gyllir::args::compilerVersion(compiler-> compiler);
+            throw copy AssertError("the compiler '" ~ compiler ~ "'" ~ (if (version != "") { " (" ~ version ~ ")" } else { "" })
+                                   ~ " writes no SMT queries, the verification needs brokkr "
+                                   ~ __FIRST_QUERIES_RELEASE__ ~ " or later");
         }
     }
 
