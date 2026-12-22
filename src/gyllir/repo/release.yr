@@ -246,7 +246,7 @@ class ReleasePlan {
         let key = keyOf(cwd);
         if (key in self._walking) {
             throw copy AssertError("'" ~ cwd.toStr() ~ "' is reached again through the path targets it leads to, "
-                                   ~ "a package cannot be its own sub-package");
+                                   ~ "a package cannot be its own sub-package, nor link one linking it back");
         }
 
         self._walking[key] = ();
@@ -258,7 +258,7 @@ class ReleasePlan {
             self._targets[key ~ "|" ~ name] = ();
         }
 
-        let paths = cfg.pathTargets();
+        let paths = cfg.linkablePaths();
         for name in context.sortedNames(paths) if let Ok(p) = paths[name] {
             if (name in selected) {
                 let (dir, conf) = context:.loadPathTarget(cwd, p);

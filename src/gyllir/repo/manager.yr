@@ -141,6 +141,10 @@ pub class GyllirManager {
     // A package missing from the map keeps its dependencies in its own '.deps/'
     let dmut _depsHome: [[c8] => Path] = copy [];
 
+    // The directory of the package declaring each package as a path target, by package directory: whose
+    // path targets the package can link as well(see 'siblingsOf')
+    let dmut _declaring: [[c8] => Path] = copy [];
+
     // The version and commit each dependency checkout was resolved at by this run, and the directory
     // of the package it was resolved for, by checkout directory: a checkout shared by several
     // packages is resolved once, and has to pass the version filter of every package resolving it
@@ -339,8 +343,9 @@ pub class GyllirManager {
         // 'gyllir.toml' has to be valid on its own, it is the file every other machine reads: an
         // error that only shows once the override is laid on top of it is the override's own
         let cfg = self:.readPackage(path, defaults::__GYLLIR_CONFIG_FILENAME__, tracked, root);
-        if (!withOverride || !fs::isFile(path.push(defaults::__GYLLIR_OVERRIDE_FILENAME__))) {
-            return cfg;
+        if (!withOverride) { return cfg; }
+        if (!fs::isFile(path.push(defaults::__GYLLIR_OVERRIDE_FILENAME__))) {
+            return self:.withSiblings(path, cfg);
         }
 
         let overriding = self.parseToml(path, defaults::__GYLLIR_OVERRIDE_FILENAME__);
@@ -349,7 +354,9 @@ pub class GyllirManager {
             self._machineLocal[file] = ();
         }
 
-        self:.readPackage(path, defaults::__GYLLIR_OVERRIDE_FILENAME__, mergeOverride(tracked, overriding), root)
+        self:.withSiblings(path,
+                           self:.readPackage(path, defaults::__GYLLIR_OVERRIDE_FILENAME__,
+                                             mergeOverride(tracked, overriding), root))
     }
 
     /**
@@ -740,8 +747,8 @@ pub class GyllirManager {
 
     /**
      * The roots of the lock file of a package: its dependencies, and the ones of the
-     * sub-package of every path target, recursively, built by this run or not: what an unvisited one
-     * resolves stays locked
+     * sub-package of every path target, the linked siblings included, recursively, built by this run or
+     * not: what an unvisited one resolves stays locked
      * @params:
      *    - cwd: the root directory of the package
      *    - cfg: its configuration
@@ -753,6 +760,14 @@ pub class GyllirManager {
         let mut res = copy [d.url for _, d in cfg.dependencies[]];
 
         for _, p in cfg.pathTargets() {
+            let dir = p.directory(cwd);
+            if (dir.toStr() !in visited) {
+                res ~= self.lockRoots(dir, self.tryLoadToml(dir), alias visited);
+            }
+        }
+
+        let (_, siblings) = self.siblingsOf(cwd, cfg);
+        for _, p in siblings {
             let dir = p.directory(cwd);
             if (dir.toStr() !in visited) {
                 res ~= self.lockRoots(dir, self.tryLoadToml(dir), alias visited);
@@ -824,7 +839,7 @@ pub class GyllirManager {
         if (key in self._building) {
             throw copy AssertError("'" ~ cwd.toStr() ~ "' is reached again through the path targets it leads to, "
                                    ~ "a package cannot be the sub-package of itself, nor of one of its own "
-                                   ~ "sub-packages");
+                                   ~ "sub-packages, nor link a sub-package linking it back");
         }
 
         self._building[key] = ();
@@ -852,12 +867,12 @@ pub class GyllirManager {
     {
         let cfg     = self:.withRunCompiler(cwd, declared);
         let targets = cfg.targets();
-        let paths   = cfg.pathTargets();
+        let paths   = cfg.linkablePaths();
         let ordered = self.orderedTargets(cfg, targets);
         let linked  = self.linkedTargets(targets, selected);
 
         // the documentation of a package producing several artifacts is one site per target
-        let multiSite = targets.len + paths.len > 1us;
+        let multiSite = targets.len + cfg.pathTargets().len > 1us;
 
         let toolchain = if (dry) { "" } else { self:.toolchainOf(cfg) };
 
@@ -1079,10 +1094,89 @@ pub class GyllirManager {
         }
 
         self._depsHome[dir.toStr()] = self.depsHome(cwd);
+        if (dir.toStr() !in self._declaring) { self._declaring[dir.toStr()] = cwd; }
+
         let cfg = self:.loadToml(dir, root-> false);
         if let Ok(output) = self._releaseOutput[dir.toStr()] { return (dir, withOutputDirOverride(cfg, output)); }
 
         (dir, cfg)
+    }
+
+    /**
+     * Let the targets of a package link its siblings(see 'siblingsOf')
+     * @params:
+     *    - path: the root directory of the package
+     *    - cfg: its configuration
+     * @returns: 'cfg', knowing the siblings its targets name
+     * */
+    prv fn withSiblings(mut self, path: Path, cfg: GyllirPackageConfiguration)-> GyllirPackageConfiguration {
+        let (declaring, siblings) = self.siblingsOf(path, cfg);
+        if (siblings.len == 0us) { return cfg; }
+
+        // a sibling is declared by the same package, not by the one linking it
+        for _, p in siblings { self._declaring[p.path] = declaring; }
+
+        let mut res = cfg;
+        res:.setSiblings(siblings);
+        res
+    }
+
+    /**
+     * The siblings of a package its targets link: the path targets of the package declaring it as a path
+     * target, looked up for the names the package does not declare itself. That package is the one
+     * the run came from, or else the closest one above whose path targets name this directory, so
+     * that a sub-package still builds from its own folder. Nothing is read when every name is declared
+     * @params:
+     *    - path: the root directory of the package
+     *    - cfg: its configuration
+     * @returns:
+     *    - .0: the root directory of the package declaring them
+     *    - .1: the siblings by name, each with an absolute path. A name found nowhere is left out, it is
+     *      reported when the targets are ordered(see 'validateTargets')
+     * */
+    prv fn siblingsOf(self, path: Path, cfg: GyllirPackageConfiguration)-> (Path, [[c8] => PathTarget]) {
+        let targets = cfg.targets();
+        let own     = cfg.pathTargets();
+
+        let dmut missing: [[c8] => ()] = copy [];
+        for _, t in targets {
+            for d in t.targets {
+                let (head, _) = splitTargetRef(d);
+                if (head !in targets && head !in own) { missing[head] = (); }
+            }
+        }
+
+        let dmut res: [[c8] => PathTarget] = copy [];
+        if (missing.len == 0us) { return (path, res); }
+
+        let here = canonicalDir(path);
+        let mut candidates: [Path] = [];
+        if let Ok(d) = self._declaring[path.normalize().toStr()] { candidates ~= [d]; }
+
+        let mut dir = here;
+        while dir.parent().toStr() != dir.toStr() && dir.parent().toStr() != "" {
+            dir = dir.parent();
+            if (fs::isFile(dir.push(defaults::__GYLLIR_CONFIG_FILENAME__))) { candidates ~= [dir]; }
+        }
+
+        for c in candidates {
+            let paths = self.tryLoadToml(c).pathTargets();
+
+            let mut declares = false;
+            for _, p in paths if canonicalDir(p.directory(c)) == here { declares = true; }
+            if (!declares) { continue; }
+
+            for name, _ in missing if let Ok(p) = paths[name] {
+                // the package itself is no sibling of its own
+                if (canonicalDir(p.directory(c)) != here) {
+                    res[name] = PathTarget(name, p.directory(c).toStr(), description-> p.description);
+                }
+            }
+
+            if (res.len != 0us) { return (c, res); }
+        }
+
+        (path, res)
     }
 
     /**
@@ -1707,7 +1801,7 @@ pub class GyllirManager {
             for name in remaining if let Ok(t) = targets[name] {
                 // a path target is built before every target of the package, see 'buildTargets'
                 let mut ready = true;
-                for d in t.targets if d !in done && !isPathRef(cfg, d) {
+                for d in t.targets if d !in done && !isLinkedPathRef(cfg, d) {
                     ready = false;
                 }
 
@@ -1731,7 +1825,7 @@ pub class GyllirManager {
     }
 
     /**
-     * Check that every name a target refers to is declared by the package: a target, a path target,
+     * Check that every name a target refers to is declared: a target, a path target, a sibling,
      * or a qualified name starting with a path target(what follows is checked against its
      * sub-package when it is linked, see 'linkPathTarget')
      * @throws:
@@ -1747,7 +1841,7 @@ pub class GyllirManager {
                     throw copy AssertError("target '" ~ name ~ "' links itself");
                 }
 
-                if (d !in targets && !isPathRef(cfg, d)) {
+                if (d !in targets && !isLinkedPathRef(cfg, d)) {
                     throw copy AssertError("target '" ~ name ~ "' links the unknown target '" ~ d ~ "', "
                                            ~ self.allTargetNames(cfg));
                 }
@@ -2690,6 +2784,25 @@ pub fn withoutEntry(args: &Config, key: [c8])-> &Config {
  * */
 pub fn isPathRef(cfg: GyllirPackageConfiguration, name: [c8])-> bool {
     splitTargetRef(name)._0 in cfg.pathTargets()
+}
+
+/**
+ * @params:
+ *    - cfg: the configuration of a package
+ *    - name: an entry of the 'targets' of one of its targets
+ * @returns: 'isPathRef', the siblings the package links included
+ * */
+pub fn isLinkedPathRef(cfg: GyllirPackageConfiguration, name: [c8])-> bool {
+    splitTargetRef(name)._0 in cfg.linkablePaths()
+}
+
+/**
+ * @returns: a directory with its links followed, normalized only when it does not exist
+ * */
+prv fn canonicalDir(dir: Path)-> Path {
+    fs::canonicalize(dir)
+} catch {
+    _ => { dir.normalize() }
 }
 
 /**
