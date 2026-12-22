@@ -322,6 +322,18 @@ __test test_runner_options_are_forwarded {
            "unexpected forwarded arguments");
 }
 
+__test test_takes_several_filters {
+    // '--filter' can be repeated, its value is never taken for the target
+    let test = sub(parse(copy ["gyllir", "test", "-f", "test/a.yr", "--filter", "b::*", "app"]), "test");
+
+    assert(testFilters(test) == ["test/a.yr", "b::*"], "every filter should be kept, in order");
+    assert(testRunnerArguments(test) == ["--filter", "test/a.yr", "--filter", "b::*"], "unexpected forwarded arguments");
+    assert(testRunnerArguments(test, copy ["a::*"]) == ["--filter", "a::*"], "the given filters should replace them");
+    if let Ok(Str(value-> t)) = test["target"]? {
+        assert(t == "app", "unexpected target: " ~ t);
+    } else assert(false, "the target should be parsed");
+}
+
 __test test_j_sets_the_test_workers {
     // In 'gyllir test', '-j' is the number of test workers, compiling the tests uses '--build-jobs'
     let test = sub(parse(copy ["gyllir", "test", "-j", "4"]), "test");

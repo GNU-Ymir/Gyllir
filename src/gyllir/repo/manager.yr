@@ -271,6 +271,7 @@ pub class GyllirManager {
 
             // read before compiling anything, a typo in its name is not worth a whole build
             let vars = if let Ok(Str(value-> file)) = c["env-file"]? { readEnvFile(Path(file)) } else { [] };
+            self.readTestFilters(c);
 
             self:.loadLock(cwd, c, root);
             let (built, _, _) = self:.buildTargets(pcwd, pc, cfg, self.selectTestTargets(cfg, pc),
@@ -1754,19 +1755,105 @@ pub class GyllirManager {
      *      to every executable
      *    - env: the variables to set in the environment of the executables
      * @returns: the exit code of the first failing one, 0 if they all passed
+     * @throws:
+     *    - AssertError: a path given to '--filter' holds no test of any target, or the filters need
+     *      several ones of a test runner taking a single one
+     * @info: when the command line filters the tests by path, an executable none of whose tests is
+     *    selected is not run
      * */
     pub fn runUnitTests(self, targets: [BuiltTarget], args: &Config, env: [([c8], [c8])] = [])-> i32
         throws AssertError, FsError
     {
+        let runners = copy [RepoRunner(t.cwd, args, t.cfg, t.target, forUnitTest-> true, env-> env) for t in targets];
+        let filters = self.readTestFilters(args);
+
+        let mut byPath = false;
+        for f in filters if f.isPath() { byPath = true; }
+
         let mut res = 0;
-        for t in targets {
-            let code = RepoRunner(t.cwd, args, t.cfg, t.target, forUnitTest-> true, env-> env).run();
-            if (code != 0 && res == 0) {
-                res = code;
+        if (!byPath) {
+            if (filters.len > 1us) {
+                for i, t in targets { self.checkSeveralFilters(t, runners[i]); }
             }
+
+            for r in runners {
+                let code = r.run();
+                if (code != 0 && res == 0) { res = code; }
+            }
+
+            return res;
+        }
+
+        // every executable is asked before the first one runs, a filter selecting nothing is an error
+        let mut selections: [TestSelection] = [];
+        for i, t in targets {
+            let roots = copy [t.cwd.push(t.target.testDir), t.cwd.push(t.target.sourceDir)];
+            selections ~= [selectTests(filters, locateTests(runners[i].listTests(), roots))];
+        }
+
+        self.checkSelections(targets, runners, filters, selections);
+        for i, s in selections if !s.isEmpty() {
+            let code = runners[i].run(s.filters);
+            if (code != 0 && res == 0) { res = code; }
         }
 
         res
+    }
+
+    /**
+     * @params:
+     *    - args: the configuration of the 'test' sub command
+     * @returns: the filters of the command line
+     * @throws:
+     *    - AssertError: one is a path naming no source file nor directory
+     * */
+    prv fn readTestFilters(self, args: &Config)-> [TestFilter]
+        throws AssertError
+    {
+        let mut res: [TestFilter] = [];
+        for f in testFilters(args) { res ~= [readTestFilter(f)]; }
+
+        res
+    }
+
+    /**
+     * Refuse the filters that cannot be run: one selecting no test of any executable, or several ones
+     * for a test runner taking a single one
+     * @params:
+     *    - targets: the targets whose tests are run
+     *    - runners: the runner of each target
+     *    - filters: the filters of the command line
+     *    - selections: what the filters select in each target
+     * */
+    prv fn checkSelections(self, targets: [BuiltTarget], runners: [RepoRunner], filters: [TestFilter], selections: [TestSelection])
+        throws AssertError
+    {
+        for i, f in filters {
+            let mut found = false;
+            for s in selections if s.matched[i] { found = true; }
+            if (!found) { throw copy AssertError("no test in '" ~ f.text ~ "'"); }
+        }
+
+        for i, s in selections if s.filters.len > 1us {
+            self.checkSeveralFilters(targets[i], runners[i]);
+        }
+    }
+
+    /**
+     * @params:
+     *    - target: a target whose tests are run with several filters
+     *    - runner: its runner
+     * @throws:
+     *    - AssertError: its test runner takes a single one
+     * */
+    prv fn checkSeveralFilters(self, target: BuiltTarget, runner: RepoRunner)
+        throws AssertError
+    {
+        if (!runner.takesSeveralFilters()) {
+            throw copy AssertError("selecting tests of several modules of '" ~ target.name
+                                   ~ "' needs the test runner of brokkr " ~ __FIRST_FILTERS_RELEASE__
+                                   ~ " or later, this one takes a single filter: name one module, or one test");
+        }
     }
 
     /*!

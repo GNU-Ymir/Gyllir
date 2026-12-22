@@ -4,6 +4,7 @@ use gyllir::args;
 use gyllir::config::_;
 
 use std::{config, env, io, stream};
+use std::algorithm::iteration;
 use std::concurrency;
 use std::fs;
 
@@ -52,13 +53,24 @@ pub record RepoRunner {
     pub fn run(self)-> i32
         throws AssertError, FsError
     {
+        self.run(testFilters(self._args))
+    }
+
+    /**
+     * Run the build executable, see 'run'
+     * @params:
+     *    - filters: the filters of the test runner, in place of the ones of the command line
+     * */
+    pub fn run(self, filters: [[c8]])-> i32
+        throws AssertError, FsError
+    {
         let output = self._target.outputName();
         if (self._forUnitTest) {
             utils::log::info("Executing", "tests ", output, " v", self._cfg.version[]);
             std::io::println("\n");
             std::io::flush();
             let (cmd, options) = self.withEnv(self.artifact(output ~ defaults::__TEST_EXECUTABLE_SUFFIX__),
-                                              testRunnerArguments(self._args));
+                                              testRunnerArguments(self._args, filters));
             let dmut subProc   = copy SubProcess(cmd, options, cwd-> self._cwd);
             subProc:.start(redirect-> false);
 
@@ -89,6 +101,64 @@ pub record RepoRunner {
 
             subProc:.waitBlocking()
         }
+    }
+
+    /**
+     * @returns: the names of the tests of the unittest executable, a parameterized one being followed
+     *    by '[*]'
+     * @throws:
+     *    - AssertError: the executable failed to list them
+     * */
+    pub fn listTests(self)-> [[c8]]
+        throws AssertError
+    {
+        let (code, out) = self.askTests("--list");
+        if (code != 0) {
+            throw copy AssertError("could not list the tests of '" ~ self._target.name ~ "'");
+        }
+
+        let mut res: [[c8]] = [];
+        for l in out.split('\n') if l.len != 0us {
+            res ~= [l];
+        }
+
+        res
+    }
+
+    /**
+     * @returns: true iif the unittest executable takes several filters. Its '--help' is asked rather
+     *    than the version of the compiler: a brokkr built from source keeps the one of the last release
+     * */
+    pub fn takesSeveralFilters(self)-> bool {
+        let option   = "can be repeated";
+        let (_, out) = self.askTests("--help");
+        for i in 0us .. out.len if out.len - i >= option.len && out[i .. i + option.len] == option {
+            return true;
+        }
+
+        false
+    }
+
+    /**
+     * Run the unittest executable with a single option, one that runs no test
+     * @returns: its exit code(-1 when it could not be started), and what it wrote on its output
+     * */
+    prv fn askTests(self, option: [c8])-> (i32, [c8]) {
+        let (cmd, options) = self.withEnv(self.artifact(self._target.outputName() ~ defaults::__TEST_EXECUTABLE_SUFFIX__),
+                                          copy [option]);
+        let dmut proc = copy SubProcess(cmd, options, cwd-> self._cwd);
+        proc:.start();
+
+        // read before waiting: a long list fills the pipe, which would block the executable
+        let mut out: [c8] = [];
+        {
+            let dmut pipe = alias proc.stdout;
+            while let Ok(c) = pipe:.readBlocking!c8()? { out ~= [c]; }
+        }
+
+        (proc:.waitBlocking(), out)
+    } catch {
+        _ => { (-1, "") }
     }
 
     /**

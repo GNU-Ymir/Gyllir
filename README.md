@@ -32,6 +32,7 @@ with `gyc --version`) — this repo does not build `gyc` itself, only the `gylli
   - `manager.yr` (`resolveDependency`/`selectDependencyVersion`) — clones/symlinks dependencies
     into `.deps/<name>`, checks out the version matching each dependency's `VersionFilter`.
   - `runner.yr` — `gyllir run`/the run step of `gyllir test`: executes the built binary.
+  - `test_filter.yr` — the paths given to `gyllir test -f`, turned into filters of the test runner.
   - `cleaner.yr` — `gyllir clean`: removes generated outputs (`.target/`), docs (`__doc/`), and
     optionally resolved dependencies.
   - `bump.yr` — `gyllir bump`: computes the next package version and writes it back to
@@ -116,6 +117,11 @@ tools/install.sh --destdir /pkg   # stage the layout under a directory instead, 
   [--output-dir <dir>] [-v] [runner options] [-- raw runner args]` — build and run the unit test suite (`--dry` to only
   compile, not run). The test runner options (`-f/--filter`, `-sf`, `-cov`, `-ct`, `-m`,
   `--resume`, `-d`, `-l`, `-s`, `-j/--jobs N` test workers) are passed to `<output-dir>/<name>.test`;
+  `-f` takes the path of a source file or of a directory, whose every test is run (`-f
+  test/config/url.yr`, `-f test/config`), a file followed by the name of a test
+  (`-f test/config/url.yr::parse_git`, `-f test/config/url.yr::parse[2]` for a case of a parameterized
+  one, `*` standing for any characters), or a module pattern of the test runner (`-f 'config::url::*'`).
+  It can be repeated; selecting the tests of several modules needs brokkr 1.21.0 or later.
   `--env-file` sets the `KEY=VALUE` lines of a file in its environment. `--dry` refuses them,
   but `-cov`, `-m` and `-ct`, which build the test executable instrumented for coverage: `gyllir
   test --dry -cov` builds the executable a later `./<name>.test -cov` reports the coverage of.
