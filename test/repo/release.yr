@@ -1,0 +1,179 @@
+/**
+ * 'gyllir release': the build, the tests and the verification of a package and of its sub-packages in
+ * release mode, then its final artifacts. The verification needs a compiler writing SMT queries, the
+ * solver is a script(see 'repo::solver::mkFakeSolver')
+ * */
+use ::repo::{fixture, solver, verifier};
+
+use gyllir::config::_;
+use gyllir::repo::{defaults, manager, release};
+
+use std::{config, config::json, config::toml, fs};
+use std::concurrency;
+
+/**
+ * @returns: the command line of 'gyllir release', asking the release build it makes
+ * */
+fn mkReleaseArgs()-> &Config {
+    withEntry(mkBuildArgs(), "release", copy Bool(true))
+}
+
+/**
+ * A package whose executable 'app' links the library of its sub-package 'engine'(its path target
+ * 'eng'), both having unit tests, and the library a goal only a solver proves
+ * @params:
+ *    - solver: the solver the sub-package is verified with
+ *    - passing: false for the unit tests of the sub-package to fail
+ * @returns: the root directory of the package, and its configuration
+ * */
+fn mkReleasedTree(solver: Path, passing: bool = true)-> (Path, GyllirPackageConfiguration)
+    throws FsError, AssertError
+{
+    let root   = fs::tempDirectory(prefix-> "gyllir_it_release_");
+    let engine = root.push("engine");
+
+    writeSource(engine.push("src").push("alpha.yr"),
+                "in alpha;\n\nfn half (x: i32)-> i32\n    requires x % 2 == 0\n{\n    x / 2\n}\n\n"
+                ~ "pub fn twice (n: i32)-> i32 {\n    half (n * 2)\n}\n");
+    if (passing) {
+        addUnitTests(engine);
+    } else {
+        writeSource(engine.push(defaults::__TEST_DIR__).push(defaults::__FST_TEST_FILE__),
+                    "use std::env;\n\n__test {\n    assert(currentDir().toStr().len == 0us, \"it fails\");\n}\n");
+    }
+
+    writeSource(engine.push(defaults::__GYLLIR_CONFIG_FILENAME__),
+                "name = \"engine\"\nlicense = \"MIT\"\ndescription = \"d\"\nversion = \"1.0.0\"\n"
+                ~ "[targets.alpha]\ntype = \"library\"\n[verify]\nsolver = \"" ~ solver.toStr() ~ "\"\n");
+
+    writeSource(root.push("src").push("app.yr"),
+                "in app;\n\nuse alpha;\n\nfn main()-> i32 {\n    if (twice(21) == 21) { 0 } else { 1 }\n}\n");
+
+    let cfg = mkTargetsConfig("tree", json #{
+        "eng" : {"path" : "engine"},
+        "app" : {"targets" : ["eng"], "tests" : false}
+    });
+
+    (root, cfg)
+}
+
+/**
+ * Release a whole package, as 'gyllir release' does
+ * @returns: the message of the error stopping it, "" when it is released
+ * */
+fn releaseAll(root: Path, cfg: GyllirPackageConfiguration, outputDir: [c8] = "")-> [c8]
+    throws RecursiveDependency
+{
+    let dmut mgr = copy GyllirManager(copy ["gyllir", "release"]);
+    let releaser = RepoReleaser(root, mkReleaseArgs(), cfg, mgr.packageSelection(cfg), outputDir-> outputDir);
+    let mut msg  = "";
+    {
+        let packages = releaser.plan(alias mgr);
+        releaser.build(alias mgr);
+        releaser.finish(alias mgr, packages);
+    } catch {
+        err: &AssertError => { msg = err.msg; }
+        err: &RecursiveDependency => throw err;
+    }
+
+    msg
+}
+
+/**
+ * @returns: true iif 'text' contains 'part'
+ * */
+fn contains(text: [c8], part: [c8])-> bool {
+    for i in 0us .. text.len if text[i .. $].len >= part.len && text[i .. i + part.len] == part { return true; }
+    false
+}
+
+__test release_plans_the_sub_packages_first {
+    // The sub-package is released before the package linking it, with the targets it links only when
+    // it is not selected itself
+    let (root, cfg) = mkReleasedTree(Path("z3"));
+    let dmut mgr    = copy GyllirManager(copy ["gyllir", "release"]);
+
+    let packages = RepoReleaser(root, mkReleaseArgs(), cfg, copy ["app" => ()]).plan(alias mgr);
+    assert(packages.len == 2us, "the sub-package linked by the target should be released too");
+    assert(packages[0].cfg.name == "engine" && "alpha" in packages[0].targets, "the sub-package should come first");
+    assert(packages[1].cfg.name == "tree" && "app" in packages[1].targets, "the package should come last");
+    assert(packages[0].testable().len == 1us && packages[1].testable().len == 0us,
+           "a target opting out of the unit tests should not be tested");
+}
+
+__test release_refuses_two_artifacts_of_the_same_name {
+    // Two packages writing the same file of the directory are refused, and may write their own
+    let (root, _) = mkReleasedTree(Path("z3"));
+    let cfg       = mkTargetsConfig("tree", json #{
+        "eng" : {"path" : "engine"},
+        "other" : {"type" : "library", "output" : "alpha", "tests" : false}
+    });
+
+    let dmut mgr = copy GyllirManager(copy ["gyllir", "release"]);
+    let selected = mgr.packageSelection(cfg);
+    assert(RepoReleaser(root, mkReleaseArgs(), cfg, selected).plan(alias mgr).len == 2us, "each package has its own directory");
+
+    let mut msg = "";
+    {
+        RepoReleaser(root, mkReleaseArgs(), cfg, selected, outputDir-> root.push("dist").toStr()).plan(alias mgr);
+    } catch {
+        err: &AssertError => { msg = err.msg; }
+    }
+
+    assert(contains(msg, "both write"), "the clash should be refused: " ~ msg);
+}
+
+__test release_stops_at_a_failing_test {
+    // A failing test of a sub-package stops the release, nothing being written into the directory
+    let (root, cfg) = mkReleasedTree(Path("z3"), passing-> false);
+    let dist        = root.push("dist");
+
+    let msg = releaseAll(root, cfg, outputDir-> dist.toStr());
+    assert(contains(msg, "stopped at the tests") && contains(msg, "'engine'"), "unexpected error: " ~ msg);
+    assert(!fs::isDir(dist), "the destination directory should be left alone");
+}
+
+__test release_writes_the_verified_artifacts_into_the_directory {
+    // Every final artifact goes to the directory, the proven goals gone from the sub-package, and the
+    // executable links it
+    if (!compilerWritesQueries("release_writes_the_verified_artifacts_into_the_directory")) { return; }
+
+    let (root, cfg) = mkReleasedTree(mkFakeSolver("unsat"));
+    let dist        = root.push("dist");
+
+    let msg = releaseAll(root, cfg, outputDir-> dist.toStr());
+    assert(msg == "", "the package should be released: " ~ msg);
+    assert(hasFile(dist, "app") && hasFile(dist, libFile("alpha")), "the artifacts of both packages should be in the directory");
+    assert(!hasFile(dist, "alpha" ~ defaults::__TEST_EXECUTABLE_SUFFIX__), "the test executable should not be");
+
+    let cache = defaults::targetCacheDir(root.push("engine"), "alpha", defaults::__CACHE_RELEASE_DIR__);
+    let kept  = cache.push(defaults::__YIL_UNVERIFIED_DIR__).push("alpha.yil");
+    assert(fs::isFile(kept), "the proven goals should be gone from the YIL of the sub-package");
+
+    let dmut proc = copy SubProcess(dist.push("app").toStr(), []);
+    proc:.start();
+    assert(proc:.waitBlocking() == 0, "the released executable should run");
+}
+
+__test release_without_a_directory_leaves_the_artifacts_in_place {
+    // Without a directory, the artifacts are where 'gyllir build --release' writes them
+    if (!compilerWritesQueries("release_without_a_directory_leaves_the_artifacts_in_place")) { return; }
+
+    let (root, cfg) = mkReleasedTree(mkFakeSolver("unsat"));
+    let msg         = releaseAll(root, cfg);
+    assert(msg == "", "the package should be released: " ~ msg);
+    assert(hasFile(root, "app") && hasFile(root.push("engine"), libFile("alpha")), "each package should keep its artifacts");
+}
+
+__test release_stops_at_a_counterexample {
+    // Values failing an obligation of a sub-package stop the release, nothing being written into the
+    // directory
+    if (!compilerWritesQueries("release_stops_at_a_counterexample")) { return; }
+
+    let (root, cfg) = mkReleasedTree(mkFakeSolver("sat"));
+    let dist        = root.push("dist");
+
+    let msg = releaseAll(root, cfg, outputDir-> dist.toStr());
+    assert(contains(msg, "stopped at the verification"), "unexpected error: " ~ msg);
+    assert(!fs::isDir(dist), "the destination directory should be left alone");
+}

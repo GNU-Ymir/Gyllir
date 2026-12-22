@@ -617,6 +617,20 @@ __test doc_serve_target_may_appear_among_flags {
     assert(target(doc) == "cli", "the target should be parsed among the flags");
 }
 
+__test release_with_every_option {
+    // the value of '--output-dir' is never mistaken for the name of a target
+    let release = sub(parse(copy ["gyllir", "release", "--output-dir", "dist", "cli", "-j", "2", "--locked"]), "release");
+
+    assert(flag(release, "locked"), "--locked should be parsed");
+    assert(gyllir::args::outputDirOption(release) == "dist", "--output-dir should be parsed");
+    if let Ok(Str(value-> t)) = release["target"]? {
+        assert(t == "cli", "unexpected target: " ~ t);
+    } else assert(false, "the target should be extracted");
+
+    let bare = sub(parse(copy ["gyllir", "release"]), "release");
+    assert("target" !in bare && "output-dir" !in bare, "neither a target nor a directory should be set by default");
+}
+
 __test install_flag_defaults {
     // 'install' defaults: nothing is installed under another prefix, and nothing is dry
     let install = sub(parse(copy ["gyllir", "install"]), "install");
