@@ -323,6 +323,14 @@ calls `run()`; every sub-command is dispatched and implemented from there.
     model), which brokkr reads; gyllir parses no model.
   - `runner.yr` — `RepoRunner`: executes the built executable or test binary, from the target's
     `output-dir`, as a subprocess whose working directory stays the package directory.
+  - `test_filter.yr` — the filters of `gyllir test -f`. `readTestFilter` tells a path (a `/`, a `.yr`
+    or an existing directory before the first `::`) from a pattern of the test runner, and refuses a
+    missing one before anything is built. `manager.yr`'s `runUnitTests`, given a path, asks every
+    executable its tests first (`RepoRunner::listTests`, `--list`), `locateTests` finds the source file
+    of each (the deepest file its module path names, what is left being inline modules), and
+    `selectTests` makes one `<module>::*` per module selected, none when every test is. A target with no
+    selected test is not run, a path selecting nothing anywhere is an error. Several filters need the
+    test runner of `__FIRST_FILTERS_RELEASE__`, told by its `--help` (`takesSeveralFilters`).
   - `installer.yr` — `RepoInstaller`: `gyllir install`. `steps()` is the plan: the declared
     `[install.<name>]` command lines (once per package, placeholders from
     `installPlaceholderValues`: no `target.*`, plus `{{prefix}}`), or by default an `install -D -m
