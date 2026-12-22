@@ -152,6 +152,10 @@ pub record GyllirPackageConfiguration {
     //   synthesizes a single target from the top level fields
     let mut _targets: &TargetList = copy TargetList();
 
+    // The path targets the targets of the package link without the package declaring them: the ones of
+    // the package declaring it as a path target, by name(see 'linkablePaths'). Never serialized
+    let mut _siblings: [[c8] => PathTarget] = copy [];
+
     // The list of custom commands to run when building the project
     let mut _commands: &CustomCommandList = copy CustomCommandList();
 
@@ -425,6 +429,21 @@ pub record GyllirPackageConfiguration {
     }
 
     /**
+     * The path targets a target of the package can link: its own, and the siblings of the package, the
+     * path targets of the package declaring it, that its targets name('setSiblings'). A sibling is only
+     * ever linked: it is not a target of this package, which no command on it builds, tests or cleans
+     * for itself
+     * @returns: the path targets, by name
+     * */
+    pub fn linkablePaths(self)-> [[c8] => PathTarget] {
+        let dmut res: [[c8] => PathTarget] = copy [];
+        for k, p in self._siblings { res[k] = p; }
+        for k, p in self.pathTargets() { res[k] = p; }
+
+        res
+    }
+
+    /**
      * @returns: the directory the artifacts of the targets are written to, as the package declares
      *    it at its top level ("" when it declares none)
      * */
@@ -622,6 +641,16 @@ pub record GyllirPackageConfiguration {
      * */
     pub fn setOutputDirOverride(mut self, dir: [c8]) {
         self._outputDirOverride = dir;
+    }
+
+    /**
+     * Set the path targets of the package declaring this one that its targets link
+     * @params:
+     *    - siblings: the path targets by name, each with an absolute path
+     * @info: never written back by 'serialize', they are declared by the other package
+     * */
+    pub fn setSiblings(mut self, siblings: [[c8] => PathTarget]) {
+        self._siblings = siblings;
     }
 
     /**
