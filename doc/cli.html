@@ -437,6 +437,35 @@ gyllir release --output-dir dist   # every artifact in dist/</code></pre>
     anything is built.</li>
 </ul>
 
+<h2 id="fmt">gyllir fmt</h2>
+
+<pre><code>gyllir fmt [target] [--check] [--offline]</code></pre>
+
+<div class="table-wrap">
+<table>
+    <tr><th>Flag</th><th>Effect</th></tr>
+    <tr><td><code>--check</code></td><td>Write nothing, print the changes to make, and exit with an error if there are some. The CI flag.</td></tr>
+    <tr><td><code>--offline</code></td><td>Fail instead of downloading the release of brokkr.</td></tr>
+</table>
+</div>
+
+<p>Rewrites the <code>.yr</code> files of the source and test directories of every target, or of the
+one named, in their canonical form. The sub-packages of the
+<a href="targets.html#path-targets">path targets</a> are formatted too, the dependencies never.
+Nothing is compiled and no dependency is resolved: a package that does not build can be formatted.</p>
+
+<ul>
+    <li>The formatter is the <code>ymirfmt</code> of the release of brokkr the
+    <a href="manifest.html#compiler-release"><code>[compiler]</code></a> table of the package pins,
+    installed in the <a href="#cache">cache</a> when it is not there yet, so that everyone gets the
+    same form. The one on <code>PATH</code> is never used: a package pinning no release of brokkr, or
+    one that ships no <code>ymirfmt</code>, is an error.</li>
+    <li>A file that does not parse is reported and left as it is, the others are formatted, and the
+    command exits with an error.</li>
+    <li>Links, hidden directories, and directories holding a <code>gyllir.toml</code> of their own
+    are not entered.</li>
+</ul>
+
 <h2 id="cache">gyllir cache</h2>
 
 <pre><code>gyllir cache [--rm &lt;item&gt; | --prune] [-y]</code></pre>
