@@ -1,0 +1,167 @@
+use ::repo::fixture;
+use gyllir::repo::{manager, test_filter};
+
+use std::{config, fs};
+
+/**
+ * Create a source tree, whose module 'a' has a sub module 'a::b' in a file of its own
+ * */
+fn mkTree()-> Path
+    throws FsError
+{
+    let dir = fs::tempDirectory(prefix-> "gyllir_test_filter_");
+    writeSource(dir.push("src/app.yr"), "");
+    writeSource(dir.push("test/__test__.yr"), "");
+    writeSource(dir.push("test/a.yr"), "");
+    writeSource(dir.push("test/a/b.yr"), "");
+    writeSource(dir.push("test/empty.yr"), "");
+
+    dir
+}
+
+/**
+ * The tests of the tree, as the test runner lists them
+ * */
+fn listed()-> [[c8]] {
+    copy ["__test__::root", "a::Inl::in_inline", "a::in_a", "a::par[*]", "a::b::1", "a::b::in_b", "app::in_app"]
+}
+
+/**
+ * Select the tests of the tree with filters relative to it, a pattern being given as it is
+ * */
+fn select(dir: Path, filters: [[c8]])-> TestSelection
+    throws AssertError
+{
+    let mut read: [TestFilter] = [];
+    for f in filters {
+        let mut isPath = false;
+        for c in f if c == '/' { isPath = true; }
+        read ~= [readTestFilter(if (isPath) { dir.toStr() ~ "/" ~ f } else { f })];
+    }
+
+    selectTests(read, locateTests(listed(), copy [dir.push("test"), dir.push("src")]))
+}
+
+/**
+ * @returns: the message of the error reading a filter throws, "" if it throws none
+ * */
+fn readError(text: [c8])-> [c8] {
+    readTestFilter(text);
+    ""
+} catch {
+    e: &AssertError => { e.msg }
+}
+
+__test a_file_selects_its_tests_and_the_ones_of_its_inline_modules {
+    // The tests of 'a/b.yr' are not the ones of 'a.yr', though their names start with the same module
+    let dir = mkTree();
+    assert(select(dir, copy ["test/a.yr"]).filters == ["a::Inl::*", "a::*"], "unexpected filters of a.yr");
+    assert(select(dir, copy ["test/a/b.yr"]).filters == ["a::b::*"], "unexpected filters of b.yr");
+    assert(select(dir, copy ["src/app.yr"]).filters == ["app::*"], "a file of the sources declares tests too");
+}
+
+__test a_directory_selects_the_tests_of_its_files {
+    let dir = mkTree();
+    assert(select(dir, copy ["test/a"]).filters == ["a::b::*"], "a.yr is not in the directory a");
+    assert(select(dir, copy ["test/"]).filters == ["__test__::*", "a::Inl::*", "a::*", "a::b::*"],
+           "unexpected filters of the test directory");
+}
+
+__test selecting_every_test_takes_no_filter {
+    let dir = mkTree();
+    let res = select(dir, copy ["test/", "src/"]);
+    assert(res.filters.len == 0us && !res.isEmpty(), "every test should run, without a filter");
+}
+
+__test a_name_selects_the_tests_of_a_file {
+    let dir = mkTree();
+    assert(select(dir, copy ["test/a.yr::in_a"]).filters == ["a::in_a"], "unexpected filter of a test");
+    assert(select(dir, copy ["test/a.yr::in_*"]).filters == ["a::in_*"], "unexpected filter of a pattern");
+    assert(select(dir, copy ["test/a.yr::Inl::in_inline"]).filters == ["a::Inl::in_inline"],
+           "unexpected filter of a test of an inline module");
+    assert(select(dir, copy ["test/a/b.yr::1"]).filters == ["a::b::1"], "a test without a name has a number");
+}
+
+__test a_name_selects_the_cases_of_a_parameterized_test {
+    let dir = mkTree();
+    assert(select(dir, copy ["test/a.yr::par"]).filters == ["a::par[*]"], "the name should select every case");
+    assert(select(dir, copy ["test/a.yr::par[2]"]).filters == ["a::par[2]"], "an index should select one case");
+    assert(select(dir, copy ["test/a.yr::p*"]).filters == ["a::p*"], "a pattern matches the cases by itself");
+}
+
+__test a_filter_selecting_nothing_is_told {
+    let dir = mkTree();
+    let res = select(dir, copy ["test/empty.yr", "test/a.yr::nope", "test/a.yr::in_a", "test/a.yr::in_a[0]"]);
+    assert(res.matched == [false, false, true, false], "unexpected matched filters");
+    assert(select(dir, copy ["test/empty.yr"]).isEmpty(), "a file without a test selects nothing");
+}
+
+__test filters_add_up {
+    // A pattern of the test runner is kept as it is, next to the ones of the paths
+    let dir = mkTree();
+    let res = select(dir, copy ["x::*", "test/a/b.yr", "test/a/b.yr", "src/app.yr::in_app"]);
+    assert(res.filters == ["x::*", "a::b::*", "app::in_app"], "unexpected filters");
+}
+
+__test a_link_selects_the_tests_of_its_file {
+    // The file of a test can be named by its path in the tree or by the one it is a link to
+    let dir = mkTree();
+    writeSource(dir.push("shared/l.yr"), "");
+    fs::symlink(dir.push("shared/l.yr"), dir.push("test/l.yr"));
+
+    let tests = locateTests(copy ["l::one", "a::in_a"], copy [dir.push("test")]);
+    for p in ["test/l.yr", "shared/l.yr", "shared"] {
+        let res = selectTests(copy [readTestFilter(dir.push(p).toStr())], tests);
+        assert(res.filters == ["l::*"], "unexpected filters of " ~ p);
+    }
+}
+
+__test patterns_are_not_paths {
+    for p in ["a::*", "*::b", "a::b::in_b", "a", ""] {
+        assert(!readTestFilter(p).isPath(), "'" ~ p ~ "' should be a pattern");
+    }
+}
+
+__test invalid_paths_are_refused {
+    let dir = mkTree().toStr();
+    writeSource(Path(dir ~ "/notes.txt"), "");
+
+    assert(readError("nope.yr") == "no file or directory 'nope.yr' to run the tests of", "a missing file is an error");
+    assert(readError(dir ~ "/nope::x") == "no file or directory '" ~ dir ~ "/nope' to run the tests of",
+           "a missing directory is an error");
+    assert(readError(dir ~ "/test::x") != "", "a directory declares no test by itself");
+    assert(readError(dir ~ "/notes.txt") != "", "only a source file declares tests");
+    assert(readError(dir ~ "/test/a.yr::") != "", "a '::' should be followed by a name");
+}
+
+/**
+ * @returns: the message of the error running the tests with a filter throws, "" if they all pass
+ * */
+fn runError(mgr: &GyllirManager, built: [BuiltTarget], filters: [[c8]])-> [c8] {
+    let dmut args = copy Dict();
+    args["filter"] = copy Array(copy [copy Str(f) for f in filters]);
+    if (mgr.runUnitTests(built, args) == 0) { "" } else { "failed" }
+} catch {
+    e: &AssertError => { e.msg }
+    _: &FsError     => { "FsError" }
+}
+
+__test gyllir_test_runs_the_tests_of_a_file {
+    // The test of 'bad.yr' fails: a run passes only when it is not selected
+    let dir = mkLibraryProject();
+    writeSource(dir.push("test/__test__.yr"), "mod .good;\nmod .bad;\n");
+    let head = "use std::env;\n\n__test it {\n    assert(currentDir().toStr().len ";
+    writeSource(dir.push("test/good.yr"), head ~ "> 0us, \"good\");\n}\n");
+    writeSource(dir.push("test/bad.yr"), head ~ "== 0us, \"bad\");\n}\n");
+
+    let cfg           = mkConfig("filtered", "library");
+    let dmut mgr      = copy GyllirManager(copy ["gyllir", "test"]);
+    let (built, _, _) = mgr:.buildTargets(dir, mkBuildArgs(), cfg, mgr.selectTargets(cfg, copy Dict()), forUnitTest-> true);
+
+    let test = dir.push("test").toStr();
+    assert(runError(mgr, built, copy [test ~ "/good.yr"]) == "", "only the passing test should run");
+    assert(runError(mgr, built, copy [test ~ "/bad.yr::it"]) == "failed", "the failing test should run");
+    assert(runError(mgr, built, copy [test]) == "failed", "every test should run");
+    assert(runError(mgr, built, copy [test ~ "/good.yr::nope"]) == "no test in '" ~ test ~ "/good.yr::nope'",
+           "a filter selecting nothing should be an error");
+}
