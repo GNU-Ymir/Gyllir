@@ -1100,8 +1100,10 @@ pub record RepoBuilder {
                 if (weights[i] < weights[lightest]) { lightest = i; }
             }
 
+            // an empty file(the YIL of a module not attached to the target) has to weigh something,
+            // its block would otherwise stay the lightest and get the next one, leaving another empty
             blocks[lightest] ~= [s._1];
-            weights[lightest] += s._0;
+            weights[lightest] += if (s._0 == 0us) { 1us } else { s._0 };
         }
 
         blocks
