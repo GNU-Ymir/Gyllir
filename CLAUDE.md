@@ -290,8 +290,9 @@ calls `run()`; every sub-command is dispatched and implemented from there.
     `proofs/<t>/` no query names, runs the solver on the queries without a proof (or with an unknown
     `SmtSolver::retries`), one thread per block, then has brokkr rewrite the YILs with the proofs
     (`-fproofs <proofs> -fyil yils-proven`): a failure is values failing an obligation, reported by
-    brokkr, the build left as it was. The rewritten YILs replace the ones of the build, the YIL the
-    compiler wrote kept in `yils-unverified/` when it differs: the queries are always written from
+    brokkr, the build left as it was. `summary` counts the proven goals and the others only: brokkr holds
+    a `sat` whose values are not certain (past a loop or a call) for unknown, which a proof does not tell.
+    The rewritten YILs replace the ones of the build, the YIL the compiler wrote kept in `yils-unverified/` when it differs: the queries are always written from
     that one, so the proofs of the goals already removed stay in use. A changed YIL removes the
     object, and `verifyTargets` runs a plain build of those targets, which only generates it again.
     The builder removes the kept copy of a module it recompiles or prunes.
