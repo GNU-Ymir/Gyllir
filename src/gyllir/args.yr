@@ -528,6 +528,10 @@ pub class GyllirArgumentParser {
         self._mainParser:.sub("release", &self.parseRelease,
                               comments-> "build, test and verify the project in release mode, and write its final artifacts",
                               hyphenated-> false);
+        self._mainParser:.sub("fmt", &self.parseFmt,
+                              comments-> "format the sources of the project with the ymirfmt of the release of brokkr "
+                                         ~ "pinned by '[compiler]'",
+                              hyphenated-> false);
         self._mainParser:.sub("update", &self.parseUpdate,
                               comments-> "resolve the dependencies again, and rewrite "
                                          ~ repo::defaults::__GYLLIR_LOCK_FILENAME__,
@@ -549,7 +553,7 @@ pub class GyllirArgumentParser {
             }
 
             let mut found = false;
-            for i in ["init", "build", "run", "install", "bump", "clean", "doc", "test", "update", "cache", "verify", "release"] {
+            for i in ["init", "build", "run", "install", "bump", "clean", "doc", "test", "update", "cache", "verify", "release", "fmt"] {
                 if (i in ret) {
                     found = true;
                     break;
@@ -683,6 +687,30 @@ pub class GyllirArgumentParser {
         } catch {
             err: &std::config::args::HelpRequestError => {
                 std::io::eprintln(parser.explain(err, usage-> "gyllir release [target]"));
+                etc::c::process::_yrt_exit(-1);
+                panic;
+            }
+            e => throw e;
+        })?;
+    }
+
+    /**
+     * Parse the fmt sub command
+     * @params:
+     *    - args: the argument passed to the sub command
+     * */
+    prv fn parseFmt(self, args: [[c8]])-> (&Config)? {
+        let parser = (copy ArgumentParser)
+            :.help("help", short-> "h", comments-> "print this help and exit")
+            :.flag("check", comments-> "write nothing, print the changes to make and fail if there are some")
+            :.flag("offline", comments-> "fail if the release of brokkr has to be downloaded");
+
+        let (rest, target) = self.extractTarget(args, []);
+        return ({
+            self.withTarget(parser.parse(rest), target)
+        } catch {
+            err: &std::config::args::HelpRequestError => {
+                std::io::eprintln(parser.explain(err, usage-> "gyllir fmt [target]"));
                 etc::c::process::_yrt_exit(-1);
                 panic;
             }

@@ -1,0 +1,223 @@
+in formatter;
+
+use gyllir::config::_;
+use gyllir::repo::{manager, toolchain};
+
+use std::{config, fs, io};
+use std::concurrency;
+
+/**
+ * The number of files a single run of ymirfmt is given, far below what a command line can hold
+ * */
+def __FILES_PER_RUN__ = 1000us;
+
+/**
+ * 'gyllir fmt': rewrites the sources of a package in their canonical form, or checks them, with the
+ * ymirfmt of the release of brokkr its '[compiler]' table pins.
+ *
+ * Nothing is compiled and no dependency is resolved, a package that does not build can be formatted.
+ * */
+pub record RepoFormatter {
+
+    // The root directory of the package the command runs from
+    let _cwd: Path;
+
+    // The command line options
+    let _args: &Config;
+
+    // The configuration of that package, whose '[compiler]' table names the release of brokkr
+    let _cfg: GyllirPackageConfiguration;
+
+    // Installs that release
+    let _installer: CompilerInstaller;
+
+    /**
+     * @params:
+     *    - path: the root directory of the package the command runs from
+     *    - args: the command line options
+     *    - cfg: the configuration of the package
+     *    - installer: installs the release of brokkr ymirfmt is taken from
+     * */
+    pub self (path: Path, args: &Config, cfg: GyllirPackageConfiguration, installer: CompilerInstaller = CompilerInstaller())
+        with _cwd = path.normalize()
+        , _args = args
+        , _cfg = cfg
+        , _installer = installer
+    {}
+
+    /**
+     * Format the sources the command line selects, or check them('--check')
+     * @returns: the code to exit with, 0 unless ymirfmt refused a file, or found one out of its
+     *    canonical form when checking
+     * @throws:
+     *    - AssertError: there is no ymirfmt to run, or the command line names an unknown target
+     * */
+    pub fn run(self, dmut context: &GyllirManager)-> i32
+        throws AssertError
+    {
+        let files = self.files(alias context);
+        let fmt   = self.executable().toStr();
+        let check = if let Ok(Bool(value-> _ = true)) = self._args["check"]? { true } else { false };
+
+        utils::log::info(if (check) { "Checking" } else { "Formatting" }, self._cfg.name, ", ", files.len, " files");
+        std::io::flush();
+
+        let mut options: [[c8]] = [];
+        if (check) { options ~= ["--check"]; }
+
+        let mut res   = 0;
+        let mut start = 0us;
+        while start < files.len {
+            let end  = if (files.len - start > __FILES_PER_RUN__) { start + __FILES_PER_RUN__ } else { files.len };
+            let code = self.runFormatter(fmt, options ~ files[start .. end]);
+            if (code != 0 && res == 0) { res = code; }
+            start = end;
+        }
+
+        if (res != 0) {
+            utils::log::error("Error", if (check) {
+                "some files are not in their canonical form, 'gyllir fmt' rewrites them"
+            } else {
+                "some files could not be formatted, they are left as they were"
+            });
+        }
+
+        res
+    }
+
+    /**
+     * The ymirfmt of the release of brokkr the package pins, the release being installed in the gyllir
+     * cache when it is not there yet
+     * @throws:
+     *    - AssertError: the package pins no release of brokkr, or one without ymirfmt, or it could not
+     *      be installed
+     * */
+    pub fn executable(self)-> Path
+        throws AssertError
+    {
+        if (!self._cfg.hasCompilerVersion || self._cfg.compilerName != defaults::__BROKKR_NAME__) {
+            throw copy AssertError("'gyllir fmt' runs the ymirfmt of the release of brokkr the package pins, and '"
+                                   ~ self._cfg.name ~ "' pins none, set the 'version' of the [compiler] table of "
+                                   ~ defaults::__GYLLIR_CONFIG_FILENAME__);
+        }
+
+        let version = self._cfg.compilerVersion[];
+        let offline = if let Ok(Bool(value-> _ = true)) = self._args["offline"]? { true } else { false };
+        let res     = self._installer.install(defaults::__BROKKR_NAME__, version, offline-> offline).push(defaults::__YMIRFMT_BINARY__);
+        if (!fs::isFile(res)) {
+            throw copy AssertError("there is no ymirfmt in the release " ~ version ~ " of brokkr, pin a later one in the "
+                                   ~ "[compiler] table of " ~ defaults::__GYLLIR_CONFIG_FILENAME__);
+        }
+
+        res
+    }
+
+    /**
+     * The sources the command line selects: the '.yr' files of the source and test directories of the
+     * targets, the ones of the sub-packages of the path targets included, never the ones of a
+     * dependency
+     * @returns: the files, sorted, each once, relative to the package directory when they are in it
+     * @throws:
+     *    - AssertError: the command line names an unknown target, or a directory cannot be read
+     * */
+    pub fn files(self, dmut context: &GyllirManager)-> [[c8]]
+        throws AssertError
+    {
+        let mut cwd  = self._cwd;
+        let mut cfg  = self._cfg;
+        let mut args = self._args;
+        while let Ok(Str(value-> name)) = args["target"]? {
+            let (head, rest) = splitTargetRef(name);
+            if let Ok(p) = cfg.pathTargets()[head] {
+                let (dir, conf) = context:.loadPathTarget(cwd, p);
+                cwd = dir;
+                cfg = conf;
+                args = if (rest == "") { withoutEntry(args, "target") } else { withEntry(args, "target", copy Str(rest)) };
+            } else {
+                break;
+            }
+        }
+
+        let dmut found: [[c8] => ()]   = copy [];
+        let dmut visited: [[c8] => ()] = copy [];
+        self.addPackage(alias context, cwd, cfg, context.selectTargets(cfg, args), alias found, alias visited);
+        context.sortedNames(found)
+    }
+
+    /*!
+     * ====================================================================================================
+     * ====================================================================================================
+     * ====================================          PRIVATE          =====================================
+     * ====================================================================================================
+     * ====================================================================================================
+     */
+
+    /**
+     * Add the sources of the selected targets of a package, and the ones of its selected sub-packages
+     * @params:
+     *    - cwd: the root directory of the package
+     *    - cfg: its configuration
+     *    - selected: the names of the targets, path targets included
+     *    - found: the files found so far
+     *    - visited: the packages already added, by directory
+     * */
+    prv fn addPackage(self, dmut context: &GyllirManager, cwd: Path, cfg: GyllirPackageConfiguration,
+                      selected: [[c8] => ()], dmut found: [[c8] => ()], dmut visited: [[c8] => ()])
+        throws AssertError
+    {
+        let key = cwd.normalize().toStr();
+        if (key in visited) { return; }
+        visited[key] = ();
+
+        for name, t in cfg.targets() if name in selected {
+            self.addDirectory(cwd.push(t.sourceDir).normalize(), alias found);
+
+            // the test directory of a target without tests is the default one, maybe another target's
+            if (t.tests) { self.addDirectory(cwd.push(t.testDir).normalize(), alias found); }
+        }
+
+        for name, p in cfg.pathTargets() if name in selected {
+            let (dir, conf) = context:.loadPathTarget(cwd, p);
+            self.addPackage(alias context, dir, conf, context.packageSelection(conf), alias found, alias visited);
+        }
+    }
+
+    /**
+     * Add the sources of a directory, recursively. The links are not followed, and neither the hidden
+     * directories('.deps/', '.target/') nor the ones of another package are entered
+     * */
+    prv fn addDirectory(self, dir: Path, dmut found: [[c8] => ()])
+        throws AssertError
+    {
+        if (!fs::isDir(dir)) { return; }
+
+        for entry in fs::readDir(dir) match entry {
+            FsEntry(path-> p, kind-> FsEntryKind::DIR) => {
+                if (p.file()[0] != '.' && !fs::isFile(p.push(defaults::__GYLLIR_CONFIG_FILENAME__))) {
+                    self.addDirectory(p, alias found);
+                }
+            }
+            FsEntry(path-> p, kind-> FsEntryKind::FILE) if (p.extension() == defaults::__YMIR_EXTENSION__) => {
+                found[if (self._cwd.isPrefix(p)) { p.removePrefix(self._cwd).toStr() } else { p.toStr() }] = ();
+            }
+            _ => {}
+        }
+    } catch {
+        err: &FsError => throw copy AssertError("could not read the directory '" ~ dir.toStr() ~ "': " ~ err.msg);
+        err: &AssertError => throw err;
+    }
+
+    /**
+     * Run ymirfmt from the package directory, its output being the one of gyllir
+     * @returns: its exit code
+     * */
+    prv fn runFormatter(self, fmt: [c8], args: [[c8]])-> i32
+        throws AssertError
+    {
+        let dmut proc = copy SubProcess(fmt, args, cwd-> self._cwd);
+        proc:.start(redirect-> false);
+        proc:.waitBlocking()
+    } catch {
+        _ => throw copy AssertError("could not run '" ~ fmt ~ "'");
+    }
+}
