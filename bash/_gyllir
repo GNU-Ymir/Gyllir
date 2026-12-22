@@ -21,6 +21,7 @@ _gyllir() {
 		doc
 		update
 		verify
+		release
 		cache"
 
     GLOBAL_OPTIONS="\
@@ -54,6 +55,9 @@ _gyllir() {
 
     VERIFY_OPTIONS="\
 	     -h --help -j --locked --offline -v --verbose"
+
+    RELEASE_OPTIONS="\
+	     -h --help --output-dir -j --locked --offline -v --verbose"
 
     UPDATE_OPTIONS="\
     		-h --help -v --verbose"
@@ -115,6 +119,11 @@ _gyllir() {
 	verify)
 	    complete_options="$VERIFY_OPTIONS"
 	    complete_words="$(_gyllir_get_targets)"
+	    ;;
+	release)
+	    complete_options="$RELEASE_OPTIONS"
+	    complete_words="$(_gyllir_get_targets)"
+	    [[ $prev == "--output-dir" ]] && complete_words="$(compgen -d -- "$cur")"
 	    ;;
 	cache)
 	    complete_options="$CACHE_OPTIONS"

@@ -103,7 +103,7 @@ calls `run()`; every sub-command is dispatched and implemented from there.
 
 - `src/gyllir/args.yr` — `GyllirArgumentParser`, built on `std::config::ArgumentParser`: one
   sub-parser per command (`init`, `build`, `run`, `install`, `test`, `clean`, `doc`, `bump`,
-  `update`, `cache`, `verify`), each returning a `&Config` of parsed flags consumed by the matching `repo/*.yr`
+  `update`, `cache`, `verify`, `release`), each returning a `&Config` of parsed flags consumed by the matching `repo/*.yr`
   runner.
 - `src/gyllir/config/` — the `gyllir.toml` schema, all `Serializable`/deserializable via
   `std::config`:
@@ -283,7 +283,9 @@ calls `run()`; every sub-command is dispatched and implemented from there.
     real `lib<output>.a` (`ar`), the std lib and the C libraries left to the program linking it; it hands
     what it links through, like an executable.
   - `verifier.yr` — `RepoVerifier`: `gyllir verify`, run by `manager.yr`'s `verifyTargets` on the
-    release build only. `check` refuses a target whose release build is missing or outdated
+    release build only, with a compiler writing SMT queries
+    (`checkWritesQueries`: brokkr from `__FIRST_QUERIES_RELEASE__` on, told by its `--help`, since a brokkr
+    built from source keeps the version of the last release). `check` refuses a target whose release build is missing or outdated
     (`builder.yr`'s `outdatedReason`: no object, another stamp, a module changed, added or removed;
     it compiles nothing), before any target is verified. `run` has brokkr write the queries of the
     YILs (`-fsmt-queries`, into `.target/<t>/release/queries`, emptied first), removes the proofs of
@@ -296,6 +298,15 @@ calls `run()`; every sub-command is dispatched and implemented from there.
     that one, so the proofs of the goals already removed stay in use. A changed YIL removes the
     object, and `verifyTargets` runs a plain build of those targets, which only generates it again.
     The builder removes the kept copy of a module it recompiles or prunes.
+  - `release.yr` — `RepoReleaser`: `gyllir release`. `plan` lists the packages to release
+    (`ReleasePlan`): the one the command runs on and the sub-packages of the path targets selected or
+    linked, each after the ones it links, with the linked targets too; with an `--output-dir`, two
+    targets writing the same file are refused. Then `build`, and `finish`: per package, the unit tests
+    in release mode then `verifyTargets`, and a last `buildTargets` of the whole, since what links a
+    verified library was not built again. Only that one writes into the `--output-dir`
+    (`setReleaseOutput`, which `loadPathTarget` applies to the released sub-packages, never to the ones
+    of a dependency), after `verifiersOf` checked that no source changed since. The dependencies are
+    not verified. The `.deb` depends on z3 (`packaging/control.in`).
   - `solver.yr` — `SmtSolver`, found by `findSolver` (`--version` answering), runs a query as a
     process: the file on stdin (`z3 -in rlimit=N`, `cvc5 --incremental --rlimit=N`, the limit never in
     the query, which keeps its hash), its verdict read on stdout, then `(get-model)` on `sat`,

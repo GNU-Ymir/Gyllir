@@ -38,8 +38,9 @@ RUN test -n "$LLVM_VERSION" || \
     (echo "LLVM_VERSION build-arg is required - see YMIR_VERSION" >&2 && exit 1)
 
 # libllvm<major>: brokkr generates its code through LLVM, and links its shared library
+# z3: the solver of `gyllir verify`, installed here until the gyllir of YMIR_VERSION depends on it
 RUN apt-get update && apt-get install -y --no-install-recommends \
-        ca-certificates curl build-essential git "libllvm${LLVM_VERSION}" \
+        ca-certificates curl build-essential git z3 "libllvm${LLVM_VERSION}" \
     && rm -rf /var/lib/apt/lists/*
 
 # The compiler of a package declaring no [compiler] table, which the end to end tests build with,

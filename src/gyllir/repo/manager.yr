@@ -154,6 +154,10 @@ pub class GyllirManager {
     // selection of targets(see 'linkPathTarget')
     let mut _linkedPaths: [[c8] => mut ([Path], [Path])] = copy [];
 
+    // The directory the artifacts of a sub-package are written to instead of its own, by package
+    // directory, set for the last build of 'gyllir release'(see 'setReleaseOutput')
+    let mut _releaseOutput: [[c8] => mut [c8]] = copy [];
+
     /**
      * Create a Gyllir builder from an argument
      * @params:
@@ -226,6 +230,20 @@ pub class GyllirManager {
             self:.loadLock(cwd, c, root);
             self:.verifyTargets(pcwd, pc, cfg, self.selectTargets(cfg, pc));
             self.writeLock(cwd, root);
+        } else if let Ok(c) = self._args["release"]? {
+            let cwd                   = env::currentDir();
+            let root                  = self:.loadToml(cwd);
+            let (pcwd, cfg, named, _) = self:.enterNamed(cwd, root, c);
+            let pc                    = withEntry(withoutEntry(named, "output-dir"), "release", copy Bool(true));
+            let dir                   = gyllir::args::outputDirOption(c);
+            let outputDir             = if (dir == "" || Path(dir).isAbsolute()) { dir } else { cwd.push(dir).normalize().toStr() };
+            let releaser              = RepoReleaser(pcwd, pc, cfg, self.selectTargets(cfg, pc), outputDir-> outputDir);
+            let packages              = releaser.plan(alias self);
+
+            self:.loadLock(cwd, c, root);
+            releaser.build(alias self);
+            self.writeLock(cwd, root);
+            releaser.finish(alias self, packages);
         } else if let Ok(c) = self._args["update"]? {
             let cwd = env::currentDir();
             let cfg = self:.loadToml(cwd);
@@ -954,6 +972,51 @@ pub class GyllirManager {
     pub fn verifyTargets(mut self, cwd: Path, args: &Config, declared: GyllirPackageConfiguration, selected: [[c8] => ()])
         throws AssertError, RecursiveDependency
     {
+        self:.checkWritesQueries(cwd, declared);
+        let verifiers = self:.verifiersOf(cwd, args, declared, selected);
+        for name in self.sortedNames(declared.pathTargets()) if name in selected {
+            utils::log::info("Skipping", "target ", name, " is a sub-package, 'gyllir verify ", name, "' verifies it");
+        }
+
+        let dmut changed: [[c8] => ()] = copy [];
+        for v in verifiers {
+            if (v.run(alias self)) { changed[v.target.name] = (); }
+        }
+
+        if (changed.len != 0us) {
+            self:.buildTargets(cwd, args, declared, changed);
+        }
+    }
+
+    /**
+     * Refuse to verify a package with a compiler writing no SMT queries
+     * @params:
+     *    - cwd: the root directory of the package
+     *    - declared: its configuration
+     * @throws:
+     *    - AssertError: the compiler of the run writes none
+     * */
+    pub fn checkWritesQueries(mut self, cwd: Path, declared: GyllirPackageConfiguration)
+        throws AssertError
+    {
+        let compiler = self:.withRunCompiler(cwd, declared).compiler;
+        if (!gyllir::args::compilerWritesQueries(compiler-> compiler)) {
+            let version = gyllir::args::compilerVersion(compiler-> compiler);
+            throw copy AssertError("the compiler '" ~ compiler ~ "'" ~ (if (version != "") { " (" ~ version ~ ")" } else { "" })
+                                   ~ " writes no SMT queries, the verification needs brokkr "
+                                   ~ __FIRST_QUERIES_RELEASE__ ~ " or later");
+        }
+    }
+
+    /**
+     * @params: see 'verifyTargets'
+     * @returns: the verifiers of the selected targets, in the order they are built
+     * @throws:
+     *    - AssertError: the release build of a target is missing, or is not the one of its sources
+     * */
+    pub fn verifiersOf(mut self, cwd: Path, args: &Config, declared: GyllirPackageConfiguration, selected: [[c8] => ()])-> [RepoVerifier]
+        throws AssertError, RecursiveDependency
+    {
         let cfg       = self:.withRunCompiler(cwd, declared);
         let toolchain = self:.toolchainOf(cfg);
 
@@ -968,17 +1031,20 @@ pub class GyllirManager {
             verifiers ~= [v];
         }
 
-        for name in self.sortedNames(cfg.pathTargets()) if name in selected {
-            utils::log::info("Skipping", "target ", name, " is a sub-package, 'gyllir verify ", name, "' verifies it");
-        }
+        verifiers
+    }
 
-        let dmut changed: [[c8] => ()] = copy [];
-        for v in verifiers {
-            if (v.run(alias self)) { changed[v.target.name] = (); }
-        }
-
-        if (changed.len != 0us) {
-            self:.buildTargets(cwd, args, declared, changed);
+    /**
+     * Set where the next builds write the artifacts of the sub-packages 'gyllir release' releases, and
+     * have the ones linked so far built again
+     * @params:
+     *    - packages: the root directories of the released packages
+     *    - dir: the absolute directory, "" to leave each package its own
+     * */
+    pub fn setReleaseOutput(mut self, packages: [Path], dir: [c8]) {
+        self._linkedPaths = copy [];
+        for p in packages if dir != "" {
+            self._releaseOutput[p.normalize().toStr()] = dir;
         }
     }
 
@@ -1013,7 +1079,10 @@ pub class GyllirManager {
         }
 
         self._depsHome[dir.toStr()] = self.depsHome(cwd);
-        (dir, self:.loadToml(dir, root-> false))
+        let cfg = self:.loadToml(dir, root-> false);
+        if let Ok(output) = self._releaseOutput[dir.toStr()] { return (dir, withOutputDirOverride(cfg, output)); }
+
+        (dir, cfg)
     }
 
     /**
@@ -1713,7 +1782,7 @@ pub class GyllirManager {
      *    - selected: the names of the targets to start from
      * @returns: the names of the targets that have to be built as artifacts for 'selected' to link
      * */
-    prv fn linkedTargets(self, targets: [[c8] => Target], selected: [[c8] => ()])-> [[c8] => ()] {
+    pub fn linkedTargets(self, targets: [[c8] => Target], selected: [[c8] => ()])-> [[c8] => ()] {
         let dmut res: [[c8] => ()] = copy [];
         let mut front: [[c8]]      = [];
         for k, _ in selected {
@@ -1848,7 +1917,7 @@ pub class GyllirManager {
      *    two targets that do not link each other, or the order two dependencies are named in an
      *    error message, does not depend on the iteration order of a map
      * */
-    prv fn sortedNames {T} (self, elements: [[c8] => T])-> [[c8]] {
+    pub fn sortedNames {T} (self, elements: [[c8] => T])-> [[c8]] {
         let names: [[c8]]       = copy [k for k, _ in elements];
         let mut res: [mut [c8]] = copy names;
         sorting::sort(alias res, |x, y| {
@@ -2538,7 +2607,7 @@ pub class GyllirManager {
  * @info: only ever applied to the package the command runs on, a dependency keeps writing its
  *   artifacts where its own 'gyllir.toml' says, and is linked from there
  * */
-prv fn withOutputDirOverride(cfg: GyllirPackageConfiguration, dir: [c8])-> GyllirPackageConfiguration {
+pub fn withOutputDirOverride(cfg: GyllirPackageConfiguration, dir: [c8])-> GyllirPackageConfiguration {
     if (dir == "") { return cfg; }
 
     let mut res = cfg;

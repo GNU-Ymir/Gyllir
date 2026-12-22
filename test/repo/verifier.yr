@@ -1,6 +1,6 @@
 use ::repo::{fixture, solver};
 use gyllir::config::_;
-use gyllir::repo::{builder, defaults, manager, solver, toolchain, verifier};
+use gyllir::repo::{builder, defaults, manager, solver, verifier};
 
 use std::{config, config::toml, fs, io};
 
@@ -8,11 +8,8 @@ use std::{config, config::toml, fs, io};
  * @returns: true iif the compiler on PATH writes the SMT queries of YIL files, which the tests
  *    verifying a build need, saying so when it does not
  * */
-fn compilerWritesQueries(test: [c8])-> bool {
-    let (_, out) = toolchain::runCaptured("brokkr", copy ["--help"]);
-    for i in 0us .. out.len if out[i .. $].len >= 12us && out[i .. i + 12us] == "fsmt-queries" {
-        return true;
-    }
+pub fn compilerWritesQueries(test: [c8])-> bool {
+    if (gyllir::args::compilerWritesQueries()) { return true; }
 
     eprintln("skipped ", test, ": the brokkr on PATH writes no SMT queries");
     false
@@ -23,7 +20,7 @@ fn compilerWritesQueries(test: [c8])-> bool {
  * requiring an even argument, and an access no zone decides
  * @returns: the root directory of the project
  * */
-fn mkContractProject()-> Path
+pub fn mkContractProject()-> Path
     throws FsError
 {
     let dir = fs::tempDirectory(prefix-> "gyllir_it_");
