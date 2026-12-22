@@ -206,7 +206,8 @@ The std lib is the one the compiler ships (`include/ymir/<major.minor>`, the
 a sub-package that still declares it, or a top level `compiler = "..."`, is read with a warning,
 the entry ignored.
 
-Dependencies are resolved into `.deps/<name>` (git-cloned or symlinked for `local:` urls),
+Dependencies are resolved into `.deps/<name>` (git-cloned or symlinked for `local:` urls,
+whose relative path is read from the directory of the package declaring the dependency),
 version-filtered per the declared `VersionFilter` (`>`, `>=`, `<`, `<=`, `=`, `!=`), and built
 recursively before the current package.
 

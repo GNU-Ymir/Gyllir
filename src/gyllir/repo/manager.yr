@@ -2166,7 +2166,7 @@ pub class GyllirManager {
 
                 (false, r._0, r._1)
             } else {
-                let (c, v, h) = self:.fetchDependency(cwd, home, depPath, name, dependency);
+                let (c, v, h) = self:.fetchDependency(cwd, depPath, name, dependency);
                 self._resolvedDirs[depPath.toStr()] = (v, h, cwd.toStr());
                 (c, v, h)
             };
@@ -2335,8 +2335,7 @@ pub class GyllirManager {
      * Fetch a dependency into its checkout, and check it out at the version it resolves to
      * @params:
      *    - cwd: the root directory of the package declaring the dependency
-     *    - home: the directory whose '.deps/' holds the checkout(see 'depsHome')
-     *    - depPath: the checkout
+     *    - depPath: the checkout, in the '.deps/' of 'depsHome'
      *    - name: the name of the dependency
      *    - dependency: its declaration
      * @returns:
@@ -2344,7 +2343,7 @@ pub class GyllirManager {
      *    - .1: the version it was checked out at
      *    - .2: the commit it was checked out at, "" for a 'local:' dependency
      * */
-    prv fn fetchDependency(mut self, cwd: Path, home: Path, depPath: Path, name: [c8], dependency: Dependency)
+    prv fn fetchDependency(mut self, cwd: Path, depPath: Path, name: [c8], dependency: Dependency)
         -> (bool, Version, [c8])
         throws GitError, FsError, AssertError
     {
@@ -2353,10 +2352,8 @@ pub class GyllirManager {
         let locked = self.lockedEntry(name, dependency);
 
         let hasCloned = if (dependency.url.type == UrlType::LOCAL) {
-            // a relative path is the one the link would hold in the '.deps/' of the package itself
-            let linkTarget = if (home.toStr() != cwd.toStr() && !dependency.url.path.isAbsolute()) {
-                cwd.push(defaults::__DEPENCY_DIR__).push(dependency.url.path).normalize().toStr()
-            } else { dependency.url.path.toStr() };
+            // before anything is removed: a wrong path leaves the current checkout as it is
+            let checkout = localCheckout(cwd, name, dependency.url);
 
             if !isDir(depPath.parent()) {
                 fs::createDir(depPath.parent(), recursive-> true);
@@ -2373,7 +2370,7 @@ pub class GyllirManager {
                 removeDir(depPath, recursive-> true);
             }
 
-            self.runProcess("ln"s8, copy ["-s"s8, linkTarget, depPath.toStr()]);
+            self.runProcess("ln"s8, copy ["-s"s8, checkout.toStr(), depPath.toStr()]);
             utils::log::info("Fetched", "local dependency ", name);
             false
         } else {
@@ -2794,6 +2791,34 @@ pub fn isPathRef(cfg: GyllirPackageConfiguration, name: [c8])-> bool {
  * */
 pub fn isLinkedPathRef(cfg: GyllirPackageConfiguration, name: [c8])-> bool {
     splitTargetRef(name)._0 in cfg.linkablePaths()
+}
+
+/**
+ * @params:
+ *    - cwd: the root directory of the package declaring the dependency
+ *    - name: the name of the dependency, for error reporting
+ *    - url: its 'local:' url
+ * @returns: the directory the url names, a relative path being read from 'cwd', its links followed: the
+ *    package of a transitive dependency is reached through the link of its '.deps/<name>'
+ * @throws:
+ *    - AssertError: it is not a directory
+ * */
+pub fn localCheckout(cwd: Path, name: [c8], url: Url)-> Path
+    throws AssertError
+{
+    let dir = if (url.path.isAbsolute()) {
+        url.path
+    } else { canonicalDir(canonicalDir(cwd).push(url.path)) };
+
+    if (!isDir(dir)) {
+        let from = if (url.path.isAbsolute()) { "" } else {
+            " ('" ~ url.toStr() ~ "' is read from the directory of the package declaring it)"
+        };
+        throw copy AssertError("dependency '" ~ name ~ "' is taken from '" ~ dir.toStr()
+                               ~ "', which is not a directory" ~ from);
+    }
+
+    dir
 }
 
 /**
