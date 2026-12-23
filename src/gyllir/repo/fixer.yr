@@ -1,0 +1,433 @@
+in fixer;
+
+use gyllir::config::_;
+use gyllir::repo::{builder, formatter, manager, toolchain};
+
+use std::{concurrency, fs};
+use std::config;
+use std::config::json;
+
+/**
+ * The code of the warning of brokkr about an import no symbol is resolved through
+ * */
+def __UNUSED_USE_CODE__ = "E3038";
+
+/**
+ * A run of the compiler validating the sources of a target, or its tests, without generating code
+ * */
+pub record PackageCheck {
+
+    // The compiler, and the options it is given
+    let _compiler: [c8];
+    let _options: [[c8]];
+
+    // The directory it runs in, the root of the package of the target
+    let _cwd: Path;
+
+    // The directory whose files it tells the unused imports of, "" when it only tells whether they
+    // compile: an import only the tests of a module use is not used without them
+    let _reported: [c8];
+
+    pub self (compiler: [c8], options: [[c8]], cwd: Path, reported: [c8] = "")
+        with _compiler = compiler
+        , _options = options
+        , _cwd = cwd
+        , _reported = reported
+    {}
+
+    /**
+     * Validate the sources, the diagnostics being read rather than printed
+     * @returns:
+     *    - .0: true iif they compile
+     *    - .1: the unused imports of the files of the reported directory
+     * */
+    pub fn run(self)-> (bool, [UnusedImport]) {
+        let dmut proc = copy SubProcess(
+            self._compiler,
+            self._options ~ ["-fdiagnostics-format=json"],
+            cwd-> self._cwd,
+        );
+        proc:.start();
+
+        // read before waiting: a compiler with more to say than what a pipe holds would never end
+        let mut res: [UnusedImport] = [];
+        let mut line                = "";
+        let dmut pipe               = alias proc.stderr;
+        while let Ok(c) = pipe:.readBlocking!c8()? {
+            if (c != '\n') {
+                line ~= [c];
+                continue;
+            }
+
+            if let Ok(u) = readUnusedImport(line) && self.reports(u.file) { res ~= [u]; }
+            line = "";
+        }
+
+        (proc:.waitBlocking() == 0, res)
+    } catch {
+        _ => { (false, []) }
+    }
+
+    /**
+     * Validate the sources, the diagnostics being printed
+     * @returns: true iif they compile
+     * */
+    pub fn show(self, context: &GyllirManager)-> bool {
+        context.runProcess(self._compiler, self._options, cwd-> self._cwd)
+    }
+
+    /**
+     * @returns: true iif 'file' is in the directory whose unused imports are told
+     * */
+    prv fn reports(self, file: [c8])-> bool {
+        self._reported != "" && Path(self._reported).isPrefix(Path(file))
+    }
+}
+
+/**
+ * An import the compiler reports as unused
+ * */
+pub record UnusedImport {
+
+    // The absolute path of the file
+    let _file: [c8];
+
+    // Where the path it imports ends, 'LINE:COLUMN' from 1, as ymirfmt takes it
+    let _position: [c8];
+
+    pub self (file: [c8], position: [c8])
+        with _file = file
+        , _position = position
+    {}
+
+    @field
+    pub fn file(self)-> [c8] {
+        self._file
+    }
+
+    @field
+    pub fn position(self)-> [c8] {
+        self._position
+    }
+}
+
+/**
+ * 'gyllir fix': removes the imports the compiler reports as unused(E3038) from the sources and the
+ * tests of a package, with the ymirfmt of its compiler(see 'RepoFormatter')
+ *
+ * The package is only validated, no code is generated. It has to compile before, and is validated
+ * again after: the files are restored if it no longer compiles.
+ * */
+pub record RepoFixer {
+
+    // The root directory of the package the command runs from
+    let _cwd: Path;
+
+    // The command line options
+    let _args: &Config;
+
+    // The configuration of that package
+    let _cfg: GyllirPackageConfiguration;
+
+    // Finds the sources of the package, and its ymirfmt
+    let _formatter: RepoFormatter;
+
+    /**
+     * @params:
+     *    - path: the root directory of the package the command runs from
+     *    - args: the command line options
+     *    - cfg: the configuration of the package
+     *    - installer: installs the release of brokkr ymirfmt is taken from
+     * */
+    pub self (
+        path: Path,
+        args: &Config,
+        cfg: GyllirPackageConfiguration,
+        installer: CompilerInstaller = CompilerInstaller(),
+    )
+        with _cwd = path.normalize()
+        , _args = args
+        , _cfg = cfg
+        , _formatter = RepoFormatter(path, args, cfg, installer-> installer, command-> "fix")
+    {}
+
+    /**
+     * Remove the unused imports of the targets the command line selects
+     * @returns: the code to exit with, 0 unless the package does not compile, or an import could not
+     *    be removed
+     * @throws:
+     *    - AssertError: the compiler or its ymirfmt is too old, or the command line names an unknown target
+     * */
+    pub fn run(self, dmut context: &GyllirManager)-> i32
+        throws AssertError, RecursiveDependency, FsError
+    {
+        let fmt = self._formatter.executable().toStr();
+        if (!gyllir::args::formatterRemovesImports(fmt)) {
+            throw copy AssertError("the ymirfmt '" ~ fmt
+                                   ~ "' removes no import, 'gyllir fix' needs a brokkr later than "
+                                   ~ __LAST_RELEASE_WITHOUT_FIX__);
+        }
+
+        let (pcwd, declared, args, _) = context:.enterNamed(self._cwd, self._cfg, self._args);
+        context:.loadLock(self._cwd, self._args, self._cfg);
+        let targets = context:.resolveTargets(pcwd, args, declared, context.selectTargets(declared, args));
+        context.writeLock(self._cwd, self._cfg);
+
+        let checks = self.checksOf(alias context, targets, args);
+        utils::log::info("Checking", self._cfg.name, ", ", targets.len, " targets");
+        std::io::flush();
+
+        let (compiles, unused) = self.runChecks(checks);
+        if (!compiles) {
+            self.showErrors(context, checks);
+            utils::log::error("Error", "'", self._cfg.name, "' does not compile, it is left as it is");
+            return 1;
+        }
+
+        self.fix(context, fmt, checks, self.positionsOf(unused, self._formatter.files(alias context)))
+    }
+
+    /*!
+     * ====================================================================================================
+     * ====================================================================================================
+     * ====================================          PRIVATE          =====================================
+     * ====================================================================================================
+     * ====================================================================================================
+     */
+
+    /**
+     * Remove imports, and restore the files if the package no longer compiles without them
+     * @params:
+     *    - fmt: the ymirfmt to run
+     *    - checks: what validates the package
+     *    - positions: the positions of the imports to remove, by file
+     * @returns: the code to exit with
+     * */
+    prv fn fix(
+        self,
+        context: &GyllirManager,
+        fmt: [c8],
+        checks: [PackageCheck],
+        positions: [[c8] => [[c8]]],
+    )-> i32
+        throws FsError
+    {
+        let dmut before: [[c8] => [c8]] = copy [];
+        let mut left                    = false;
+        let mut changed                 = false;
+        for file in context.sortedNames(positions) if let Ok(ps) = positions[file] {
+            before[file] = fs::readFile(Path(file));
+            let shown = Path(file).removePrefix(self._cwd).toStr();
+            if (!context.runProcess(fmt, copy ["--remove-use", joined(ps), file], cwd-> self._cwd)) {
+                left = true;
+            }
+
+            if (fs::readFile(Path(file)) != (before[file] ?? "")) {
+                changed = true;
+                utils::log::info("Fixed", shown);
+            }
+        }
+
+        if (changed) {
+            let (compiles, _) = self.runChecks(checks);
+            if (!compiles) {
+                self.showErrors(context, checks);
+                for file, text in before { fs::writeFile(Path(file), text); }
+                utils::log::error(
+                    "Error",
+                    "'",
+                    self._cfg.name,
+                    "' no longer compiles without them, the files are restored",
+                );
+                return 1;
+            }
+        } else if (!left) {
+            utils::log::info("Fixed", "nothing, there is no unused import");
+        }
+
+        if (left) {
+            utils::log::error("Error", "some unused imports could not be removed, they are left as they were");
+            return 1;
+        }
+
+        0
+    }
+
+    /**
+     * @returns: what validates the targets: their sources with their unit tests compiled in, which
+     *    tells the unused imports, and without them, and their tests
+     * */
+    prv fn checksOf(self, dmut context: &GyllirManager, targets: [BuiltTarget], args: &Config)-> [PackageCheck]
+        throws AssertError
+    {
+        let mut res: [PackageCheck] = [];
+        for t in targets {
+            if (!gyllir::args::compilerWritesJsonDiagnostics(t.cfg.compiler)) {
+                throw copy AssertError("the compiler '" ~ t.cfg.compiler ~ "' writes no JSON diagnostics, 'gyllir fix' "
+                                       ~ "needs a brokkr later than " ~ __LAST_RELEASE_WITHOUT_FIX__);
+            }
+
+            let plain    = RepoBuilder(t.cwd, args, t.cfg, t.target, forUnitTest-> false);
+            let unittest = RepoBuilder(t.cwd, args, t.cfg, t.target, forUnitTest-> true);
+
+            // they may write sources
+            plain.runPreCommands(alias context);
+
+            let sources = t.cwd.push(t.target.sourceDir).normalize().toStr();
+            res ~= [
+                PackageCheck(t.cfg.compiler, unittest.checkOptions(t.includes), t.cwd, reported-> sources),
+                PackageCheck(t.cfg.compiler, plain.checkOptions(t.includes), t.cwd),
+            ];
+
+            if let Ok(options) = unittest.checkTestOptions(t.includes) {
+                let tests = t.cwd.push(t.target.testDir).normalize().toStr();
+                res ~= [PackageCheck(t.cfg.compiler, options, t.cwd, reported-> tests)];
+            }
+        }
+
+        res
+    }
+
+    /**
+     * Run a list of checks, a thread waiting for each of the compilers running at once
+     * @returns:
+     *    - .0: true iif they all compile
+     *    - .1: the unused imports they report
+     * */
+    prv fn runChecks(self, checks: [PackageCheck])-> (bool, [UnusedImport]) {
+        let nb = if let Ok(Int(value-> n)) = self._args["j"]? && n > 0i64 {
+            cast!usize(n)
+        } else {
+            cast!usize(etc::runtime::threads::_yrt_get_nprocs())
+        };
+
+        let mut workers: [mut future-> (bool, [UnusedImport])] = [];
+        for i in 0us .. nb if i < checks.len {
+            workers ~= copy [spawn self.runEvery(checks, i, nb)];
+        }
+
+        let mut compiles               = true;
+        let mut unused: [UnusedImport] = [];
+        for i in 0us .. workers.len {
+            let (ok, us) = workers[i].value;
+            compiles = compiles && ok;
+            unused ~= us;
+        }
+
+        (compiles, unused)
+    }
+
+    /**
+     * Run one check out of 'step', starting at the 'first'th one, by a thread of 'runChecks'
+     * @returns: see 'runChecks'
+     * */
+    prv fn runEvery(self, checks: [PackageCheck], first: usize, step: usize)-> (bool, [UnusedImport]) {
+        let mut compiles               = true;
+        let mut unused: [UnusedImport] = [];
+        let mut i                      = first;
+        while i < checks.len {
+            let (ok, us) = checks[i].run();
+            compiles = compiles && ok;
+            unused ~= us;
+            i += step;
+        }
+
+        (compiles, unused)
+    }
+
+    /**
+     * Print the errors of the first check that fails
+     * */
+    prv fn showErrors(self, context: &GyllirManager, checks: [PackageCheck]) {
+        for c in checks {
+            if (!c.show(context)) { return; }
+        }
+    }
+
+    /**
+     * @params:
+     *    - unused: the unused imports, the ones of a file several targets hold being there several times
+     *    - files: the sources of the package, as 'RepoFormatter' finds them
+     * @returns: the positions of the ones in the sources of the package, by file
+     * */
+    prv fn positionsOf(self, unused: [UnusedImport], files: [[c8]])-> [[c8] => [[c8]]] {
+        let dmut known: [[c8] => ()] = copy [];
+        for f in files {
+            known[if (Path(f).isAbsolute()) { f } else { self._cwd.push(f).normalize().toStr() }] = ();
+        }
+
+        let mut res: [[c8] => mut [[c8]]] = copy [];
+        for u in unused if u.file in known {
+            let ps = res[u.file] ?? [];
+            if (u.position !in ps) { res[u.file] = ps ~ [u.position]; }
+        }
+
+        res
+    }
+}
+
+/**
+ * @params:
+ *    - line: a line of the error output of a brokkr printing its diagnostics as JSON
+ * @returns: the unused import it reports, none when it reports something else, or is no diagnostic
+ * */
+pub fn readUnusedImport(line: [c8])-> (UnusedImport)? {
+    if (line.len == 0us || line[0] != '{') { return none; }
+
+    let d = json::parse(line);
+    if let Ok(Str(value-> code)) = d["code"]? && code == __UNUSED_USE_CODE__ {
+        if let Ok(Str(value-> uri)) = d["uri"]? {
+            let start = d["range"]["start"];
+
+            // the ones of a diagnostic start at 0
+            let position = std::format::format(
+                "{}:{}",
+                start["line"].to!{i64} () + 1i64,
+                start["character"].to!{i64} () + 1i64,
+            );
+            return (UnusedImport(pathOfUri(uri), position))?;
+        }
+    }
+
+    none
+} catch {
+    _ => { none }
+}
+
+/**
+ * @returns: the path of a 'file://' URI, its percent-encoded bytes decoded
+ * */
+pub fn pathOfUri(uri: [c8])-> [c8] {
+    let scheme  = "file://";
+    let mut res = "";
+    let mut i   = if (uri.len >= scheme.len && uri[0us .. scheme.len] == scheme) { scheme.len } else { 0us };
+    while i < uri.len {
+        if (uri[i] == '%' && i + 2us < uri.len) {
+            res ~= [cast!c8((digitOf(uri[i + 1us]) << 4u8) | digitOf(uri[i + 2us]))];
+            i += 3us;
+        } else {
+            res ~= [uri[i]];
+            i += 1us;
+        }
+    }
+
+    res
+}
+
+/**
+ * @returns: the value of a hexadecimal digit
+ * */
+fn digitOf(c: c8)-> u8 {
+    if (c >= '0' && c <= '9') { return cast!u8(c) - cast!u8('0'c8); }
+    if (c >= 'a' && c <= 'f') { return cast!u8(c) - cast!u8('a'c8) + 10u8; }
+    cast!u8(c) - cast!u8('A'c8) + 10u8
+}
+
+/**
+ * @returns: 'elements' separated by commas
+ * */
+fn joined(elements: [[c8]])-> [c8] {
+    let mut res = "";
+    for i, e in elements { res ~= (if (i != 0us) { "," } else { "" }) ~ e; }
+    res
+}

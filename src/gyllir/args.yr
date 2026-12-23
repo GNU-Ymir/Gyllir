@@ -255,6 +255,24 @@ pub fn compilerSplitsCodegen(compiler: [c8])-> bool {
 /**
  * @params:
  *    - compiler: the name of the compiler binary
+ * @returns: true iif the compiler writes its diagnostics as JSON when asked to('-fdiagnostics-format')
+ * */
+pub fn compilerWritesJsonDiagnostics(compiler: [c8])-> bool {
+    compilerKnowsOption(compiler, "fdiagnostics-format")
+}
+
+/**
+ * @params:
+ *    - formatter: the path of a ymirfmt
+ * @returns: true iif it removes the imports at given positions('--remove-use')
+ * */
+pub fn formatterRemovesImports(formatter: [c8])-> bool {
+    compilerKnowsOption(formatter, "remove-use")
+}
+
+/**
+ * @params:
+ *    - compiler: the name of the compiler binary
  *    - option: the name of an option, without its hyphens
  * @returns: true iif the '--help' of the compiler lists 'option'
  * */
@@ -584,6 +602,12 @@ pub class GyllirArgumentParser {
             hyphenated-> false,
         );
         self._mainParser:.sub(
+            "fix",
+            &self.parseFix,
+            comments-> "remove the unused imports of the project",
+            hyphenated-> false,
+        );
+        self._mainParser:.sub(
             "update",
             &self.parseUpdate,
             comments-> "resolve the dependencies again, and rewrite " ~ repo::defaults::__GYLLIR_LOCK_FILENAME__,
@@ -620,6 +644,7 @@ pub class GyllirArgumentParser {
                 "verify",
                 "release",
                 "fmt",
+                "fix",
             ] {
                 if (i in ret) {
                     found = true;
@@ -788,6 +813,35 @@ pub class GyllirArgumentParser {
         } catch {
             err: &std::config::args::HelpRequestError => {
                 std::io::eprintln(parser.explain(err, usage-> "gyllir fmt [target]"));
+                etc::c::process::_yrt_exit(-1);
+                panic;
+            }
+            e => throw e;
+        })?;
+    }
+
+    /**
+     * Parse the fix sub command
+     * @params:
+     *    - args: the argument passed to the sub command
+     * */
+    prv fn parseFix(self, args: [[c8]])-> (&Config)? {
+        let parser = (copy ArgumentParser)
+            :.help("help", short-> "h", comments-> "print this help and exit")
+            :.option!{i32} ("j", comments-> "number of compilers to run at once")
+            :.flag(
+                "locked",
+                comments-> "fail if the dependency versions differ from the ones "
+                           ~ repo::defaults::__GYLLIR_LOCK_FILENAME__ ~ " pins",
+            )
+            :.flag("offline", comments-> "resolve the dependencies without any network access (implies --locked)");
+
+        let (rest, target) = self.extractTarget(args, copy ["j"]);
+        return ({
+            self.withTarget(parser.parse(rest), target)
+        } catch {
+            err: &std::config::args::HelpRequestError => {
+                std::io::eprintln(parser.explain(err, usage-> "gyllir fix [target]"));
                 etc::c::process::_yrt_exit(-1);
                 panic;
             }
