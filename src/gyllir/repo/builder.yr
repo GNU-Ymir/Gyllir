@@ -657,9 +657,13 @@ pub record RepoBuilder {
             self.finalizeExecutable(alias context, cacheDir, links, cObjects);
             links
         } else if self._target.type.isStatic() {
-            // no package links a static library: like an executable, it hands what it links through
-            self.finalizeStatic(alias context, cacheDir, cObjects);
-            links
+            // before the C archives its code calls, and without the libraries of YIL it holds the code of
+            let mut left: [Path] = [];
+            for l in links if !defaults::isLibraryOfYIL(l) {
+                left ~= [l];
+            }
+
+            [self.finalizeStatic(alias context, cacheDir, cObjects)] ~ left
         } else if self._target.type.isShared() {
             // what the shared library holds is not linked a second time into what links it, what
             // it leaves to its host is: the executable loading it is the one defining those symbols
@@ -1562,10 +1566,10 @@ pub record RepoBuilder {
     /**
      * Finalize a static library: 'lib<output>.a', a real archive of the object of the target(its code
      * and the one of the libraries of YIL it links, see 'compiledLibraries') and of the objects of its
-     * C sources, for a program gyllir does not build. The std lib and the C libraries it links are left
-     * to that program
+     * C sources. The std lib and the C libraries it links are left to the program linking it
+     * @returns: the archive
      * */
-    prv fn finalizeStatic(self, dmut context: &GyllirManager, cacheDir: Path, cObjects: [Path]) {
+    prv fn finalizeStatic(self, dmut context: &GyllirManager, cacheDir: Path, cObjects: [Path])-> Path {
         let output   = self._target.outputName();
         let object   = cacheDir.push(output).addExtension(defaults::__LIBRARY_EXTENSION__);
         let library  = defaults::libraryFileName(output);
@@ -1584,6 +1588,7 @@ pub record RepoBuilder {
         }
 
         utils::log::info("Produced", "static library file ", self._target.artifactDisplay(library));
+        archive
     }
 
     /**
