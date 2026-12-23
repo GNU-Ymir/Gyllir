@@ -909,6 +909,62 @@ pub record RepoBuilder {
     }
 
     /**
+     * @returns: the options validating the sources of the target as they are compiled, without
+     *    generating code nor writing anything in the build cache
+     * @params:
+     *    - includes: the root files the target is compiled against, its own among them
+     * @throws:
+     *    - AssertError: the root module of the target is missing
+     * */
+    pub fn checkOptions(self, includes: [Path])-> [[c8]]
+        throws AssertError
+    {
+        self.createCheckOptions(self.findRootSourceFile(), includes)
+    }
+
+    /**
+     * @returns: the options validating the tests of the target, none when it has none
+     * @params: see 'checkOptions'
+     * @throws:
+     *    - AssertError: the 'test-root' of the target does not exist
+     * */
+    pub fn checkTestOptions(self, includes: [Path])-> ([[c8]])?
+        throws AssertError
+    {
+        let declared = if let name = self._target.testRoot && name != "" { true } else { false };
+        let default  = self._cwd.push(self._target.testDir).push(defaults::__FST_TEST_FILE__);
+        if (!self._target.tests || (!declared && !fs::isFile(default))) { return none; }
+
+        let root = self.findRootTestFile();
+        (self.createCheckOptions(root, includes))?
+    }
+
+    /**
+     * @params:
+     *    - root: the root file to validate
+     *    - includes: the root files it is compiled against, 'root' being left out
+     * */
+    prv fn createCheckOptions(self, root: Path, includes: [Path])-> [[c8]] {
+        let mut options: [[c8]] = copy [root.toStr(), "-fsyntax-only"];
+        options ~= self.unittestOptions();
+        for p in includes if p != root {
+            options ~= ["-I", p.toStr()];
+        }
+
+        options ~= self.buildModeOptions();
+        options ~= self.versionOptions();
+
+        options ~ self._target.flags
+    }
+
+    /**
+     * Run the commands of the package that come before the build of the target
+     * */
+    pub fn runPreCommands(self, dmut context: &GyllirManager) {
+        self.runCommands(alias context, post-> false);
+    }
+
+    /**
      * @returns: the options compiling the tests in, for a unittest build: '-funittest', and
      *    '-fno-coverage' unless the run reports the coverage(gyc instruments the code of a unittest
      *    build for coverage by default, see 'withCoverage')
