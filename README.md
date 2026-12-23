@@ -47,6 +47,7 @@ with `gyc --version`) — this repo does not build `gyc` itself, only the `gylli
   - `release.yr` — `gyllir release`: the build, the tests and the verification of a package and of its
     sub-packages, then the final artifacts.
   - `formatter.yr` — `gyllir fmt`: runs the `ymirfmt` of the pinned release of brokkr on the sources.
+  - `fixer.yr` — `gyllir fix`: removes the unused imports the compiler reports.
   - `defaults.yr` — shared filenames/paths/extensions (`gyllir.toml`, `.deps/`, `.target/`, ...).
 - `src/gyllir/doc/` — documentation generator: `comment/` parses doc comments into a small AST
   (`node/{text,code,list,style}.yr`), `symbols/` models documented Ymir symbols (classes,
@@ -152,6 +153,11 @@ tools/install.sh --destdir /pkg   # stage the layout under a directory instead, 
   one next to the `bin` that table names;
   `--check` writes nothing, prints the changes and fails if there are some. Nothing is compiled. It is
   an error for the package to declare no brokkr, or one that has no `ymirfmt`.
+- `gyllir fix [target] [-j n] [--locked] [--offline]` — remove the imports the compiler reports as
+  unused (E3038) from the sources and the tests, those of the path targets included, the dependencies
+  never. The `use` declarations rewritten get their canonical form, nothing else is formatted. A
+  package that does not compile is left as it is, and one that no longer would is restored. It needs
+  a brokkr later than 1.21.2, with its `ymirfmt`.
 - `gyllir verify [target]` — prove the goals of the release build the compiler leaves undecided
   (the obligations of the contracts and the bounds checks) with an SMT solver, the proofs written
   into `proofs/<target>/` to be committed, then build again without the proven ones. It refuses a

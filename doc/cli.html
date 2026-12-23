@@ -468,6 +468,30 @@ Nothing is compiled and no dependency is resolved: a package that does not build
     are not entered.</li>
 </ul>
 
+<h2 id="fix">gyllir fix</h2>
+
+<pre><code>gyllir fix [target] [-j n] [--locked] [--offline]</code></pre>
+
+<p>Removes the unused imports of every target, or of the one named: the <code>use</code> declarations
+the compiler reports with the warning <code>E3038</code>, in the sources and in the tests. The
+sub-packages of the <a href="targets.html#path-targets">path targets</a> are fixed too, the
+dependencies never. It needs a brokkr later than 1.21.2, whose <code>ymirfmt</code> is found as
+<a href="#fmt"><code>gyllir fmt</code></a> finds it.</p>
+
+<ul>
+    <li>The sources are only checked, no code is generated: with their unit tests, without them, and
+    the tests. The commands declared to run before a build are run first. A dependency whose sources a
+    command writes has to be built once before.</li>
+    <li>A package that does not compile is left as it is. It is checked again without the imports, and
+    the files are restored if it no longer compiles.</li>
+    <li>The <code>use</code> declarations around a removed import are written in their canonical form,
+    the rest of the file is not formatted.</li>
+    <li>An import only a <code>__version</code> block needs is unused in the other versions, and is
+    removed: it belongs in that block.</li>
+    <li>An import that cannot be removed, one inside a function or next to a comment for instance, is
+    reported, the others are removed, and the command exits with an error.</li>
+</ul>
+
 <h2 id="cache">gyllir cache</h2>
 
 <pre><code>gyllir cache [--rm &lt;item&gt; | --prune] [-y]</code></pre>
