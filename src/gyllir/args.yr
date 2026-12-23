@@ -234,7 +234,26 @@ pub fn compilerWritesLibraryOfYIL(compiler: [c8] = __DEFAULT_COMPILER__)-> bool 
  *    brokkr built from source writes them before the release does, under the version of the last one
  * */
 pub fn compilerWritesQueries(compiler: [c8] = __DEFAULT_COMPILER__)-> bool {
-    let option   = "fsmt-queries";
+    compilerKnowsOption(compiler, "fsmt-queries")
+}
+
+/**
+ * @params:
+ *    - compiler: the name of the compiler binary
+ * @returns: true iif the compiler splits the code generation of an object between threads
+ *    ('-fcodegen-jobs')
+ * */
+pub fn compilerSplitsCodegen(compiler: [c8] = __DEFAULT_COMPILER__)-> bool {
+    compilerKnowsOption(compiler, "fcodegen-jobs")
+}
+
+/**
+ * @params:
+ *    - compiler: the name of the compiler binary
+ *    - option: the name of an option, without its hyphens
+ * @returns: true iif the '--help' of the compiler lists 'option'
+ * */
+fn compilerKnowsOption(compiler: [c8], option: [c8])-> bool {
     let (_, out) = gyllir::repo::toolchain::runCaptured(compiler, copy ["--help"]);
     for i in 0us .. out.len if out.len - i >= option.len && out[i .. i + option.len] == option {
         return true;
