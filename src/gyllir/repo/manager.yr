@@ -1237,7 +1237,7 @@ pub class GyllirManager {
         } else if let Ok(t) = targets[head] {
             if (rest != "" || !(t.type.isLibrary() || t.type.isShared())) {
                 let why = if (t.type.isStatic()) {
-                    ", a static library is only meant for what gyllir does not build"
+                    ", a static library is only linked by the targets of its own package"
                 } else { "" };
                 throw copy AssertError("target '" ~ p.name ~ "." ~ sub ~ "' is linked, but '" ~ head
                                        ~ "' of the sub-package in '" ~ p.path ~ "' is not a library" ~ why);
@@ -2193,7 +2193,7 @@ pub class GyllirManager {
             if (t !in libTargets) {
                 if let Ok(target) = targets[t] {
                     let why = if (target.type.isStatic()) {
-                        ", a static library is only meant for what gyllir does not build"
+                        ", a static library is only linked by the targets of its own package"
                     } else { "" };
                     throw copy AssertError("dependency '" ~ name ~ "' links target '" ~ t
                                            ~ "', which is not a library" ~ why);
