@@ -5,6 +5,32 @@ use gyllir::repo::manager;
 
 use std::{config, env, fs, io, stream};
 
+/**
+ * @params:
+ *    - name: the name of the package
+ *    - author: its author
+ *    - descr: its description
+ *    - license: its license
+ *    - type: "executable" or "library"
+ * @returns: the configuration 'gyllir init' writes: it names the running release of gyllir, and pins
+ *    the release of brokkr built into it, so that nothing is asked to a remote
+ * */
+pub fn newPackage(name: [c8], author: [c8], descr: [c8], license: [c8], type: [c8])-> GyllirPackageConfiguration
+    throws AssertError
+{
+    let mut cfg = GyllirPackageConfiguration(
+        name-> name,
+        license-> license,
+        description-> descr,
+        authors-> copy [author],
+        type-> BuildType(type),
+        version-> Version(0, 1, 0),
+    );
+    cfg:.setGyllirVersion(Version(__GYLLIR_VERSION__));
+    cfg:.setCompilerVersion(Version(__DEFAULT_COMPILER_RELEASE__));
+    cfg
+}
+
 pub record RepoInitializer {
 
     // The argument line
@@ -45,17 +71,7 @@ pub record RepoInitializer {
         let license = context.askUserFor("License", default-> "proprietary");
         let type    = context.askUserFor("Type (executable/library)", default-> "executable");
 
-        let mut cfg = GyllirPackageConfiguration(
-            name-> name,
-            license-> license,
-            description-> descr,
-            authors-> copy [author],
-            type-> BuildType(type),
-            version-> Version(0, 1, 0),
-        );
-        cfg:.setGyllirVersion(Version(__GYLLIR_VERSION__));
-
-        self.createEmptyRepo(cfg);
+        self.createEmptyRepo(newPackage(name, author, descr, license, type));
     } catch {
         a: &AssertError => {
             utils::log::error("Error", "in the project creation: ", a.msg);
