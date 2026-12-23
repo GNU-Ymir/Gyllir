@@ -31,23 +31,29 @@ pub record RepoFormatter {
     // Installs that release
     let _installer: CompilerInstaller;
 
+    // The sub command running ymirfmt, named in the errors
+    let _command: [c8];
+
     /**
      * @params:
      *    - path: the root directory of the package the command runs from
      *    - args: the command line options
      *    - cfg: the configuration of the package
      *    - installer: installs the release of brokkr ymirfmt is taken from
+     *    - command: the sub command running ymirfmt, named in the errors
      * */
     pub self (
         path: Path,
         args: &Config,
         cfg: GyllirPackageConfiguration,
         installer: CompilerInstaller = CompilerInstaller(),
+        command: [c8] = "fmt",
     )
         with _cwd = path.normalize()
         , _args = args
         , _cfg = cfg
         , _installer = installer
+        , _command = command
     {}
 
     /**
@@ -106,7 +112,8 @@ pub record RepoFormatter {
         if (self._cfg.compilerBin != "") { return self.siblingOf(self._cfg.compilerBin); }
 
         if (!self._cfg.hasCompilerVersion || self._cfg.compilerName != defaults::__BROKKR_NAME__) {
-            throw copy AssertError("'gyllir fmt' runs the ymirfmt of the release of brokkr the package pins, and '"
+            throw copy AssertError("'gyllir " ~ self._command
+                                   ~ "' runs the ymirfmt of the release of brokkr the package pins, and '"
                                    ~ self._cfg.name ~ "' pins none, set the 'version' of the [compiler] table of "
                                    ~ defaults::__GYLLIR_CONFIG_FILENAME__);
         }
@@ -181,7 +188,7 @@ pub record RepoFormatter {
     {
         let found = gyllir::args::findCompiler(bin);
         if (found == "") {
-            throw copy AssertError("'gyllir fmt' runs the ymirfmt next to the compiler, and '" ~ bin
+            throw copy AssertError("'gyllir " ~ self._command ~ "' runs the ymirfmt next to the compiler, and '" ~ bin
                                    ~ "', the 'bin' of the [compiler] table, is not found");
         }
 

@@ -1,0 +1,248 @@
+/**
+ * 'gyllir fix': the unused imports of a package removed. The compiler and its ymirfmt are scripts,
+ * but for the tests of 'compilerFixes', which run the ones on PATH when they can remove imports
+ * */
+use ::repo::fixture;
+
+use gyllir::config;
+use gyllir::repo::{defaults, fixer, manager};
+
+use std::{fs, io};
+use std::config;
+use std::config::json;
+
+/**
+ * A brokkr reporting every line 'use unused...' of the sources in the directory of its first argument,
+ * and refusing the files with a 'BROKEN' line, or a 'NEEDS unused' one without 'use unused;'
+ * */
+def __FAKE_BROKKR__ = "#!/bin/sh\n" ~ "if [ \"$1\" = \"--help\" ]; then echo '--fdiagnostics-format'; exit 0; fi\n"
+                      ~ "res=0\n" ~ "for f in $(find \"$(dirname \"$1\")\" -name '*.yr'); do\n"
+                      ~ "    grep -q BROKEN \"$f\" && res=1\n"
+                      ~ "    grep -q 'NEEDS unused' \"$f\" && ! grep -q '^use unused;' \"$f\" && res=1\n"
+                      ~ "    case \"$*\" in *-fdiagnostics-format=json*) awk -v f=\"$f\" '/^use unused/ {\n"
+                      ~ "        printf \"{\\\"code\\\": \\\"E3038\\\", \\\"uri\\\": \\\"file://%s\\\", \\\"range\\\": "
+                      ~ "\", f\n"
+                      ~ "        printf \"{\\\"start\\\": {\\\"line\\\": %d, \\\"character\\\": 4}}}\\n\", NR - 1\n"
+                      ~ "    }' \"$f\" >&2;; esac\n" ~ "done\nexit $res\n";
+
+/**
+ * A ymirfmt removing the lines of the positions, but the ones holding 'KEPT', which it refuses
+ * */
+def __FAKE_YMIRFMT__ = "#!/bin/sh\n" ~ "if [ \"$1\" = \"--help\" ]; then echo '--remove-use'; exit 0; fi\n"
+                       ~ "awk -v at=\"$2\" 'BEGIN { n = split(at, p, \",\"); for (i = 1; i <= n; i++) {\n"
+                       ~ "    split(p[i], q, \":\"); if (q[2] == 5) gone[q[1]] = 1 } }\n"
+                       ~ "    !(NR in gone) || /KEPT/' \"$3\" > \"$3.new\"\n" ~ "mv \"$3.new\" \"$3\"\n"
+                       ~ "! grep -q KEPT \"$3\"\n";
+
+/**
+ * Two targets, 'tool' having no tests, a sub-package 'eng', and a dependency, each source with an unused import
+ * @returns: its root directory, and its configuration
+ * */
+fn mkUnusedTree()-> (Path, GyllirPackageConfiguration)
+    throws FsError, AssertError
+{
+    let root = fs::tempDirectory(prefix-> "gyllir_it_fix_");
+    for f in [
+        "src/app.yr",
+        "src/app/sub.yr",
+        "tool/tool.yr",
+        "test/__test__.yr",
+        "engine/src/__lib__.yr",
+        "engine/test/__test__.yr",
+    ] {
+        writeSource(root.push(f), "use a;\nuse unused;\nuse b;\nuse unused_too;\n");
+    }
+
+    writeSource(
+        root.push("engine").push(defaults::__GYLLIR_CONFIG_FILENAME__),
+        "name = \"engine\"\nlicense = \"MIT\"\ndescription = \"d\"\nversion = \"1.0.0\"\ntype = \"library\"\n",
+    );
+
+    let cfg = mkTargetsConfig("tree", json #{
+        "eng" : {"path" : "engine"},
+        "app" : {},
+        "tool" : {"source-dir" : "tool", "tests" : false}
+    });
+
+    (root, withCompilerTable(cfg, json #{"bin" : (mkTools(__FAKE_BROKKR__, __FAKE_YMIRFMT__).toStr())}))
+}
+
+/**
+ * @returns: the path of a brokkr, a script, next to a ymirfmt, another one
+ * */
+fn mkTools(brokkr: [c8], ymirfmt: [c8])-> Path
+    throws FsError
+{
+    let bin = fs::tempDirectory(prefix-> "gyllir_bin_");
+    writeSource(bin.push("brokkr"), brokkr);
+    writeSource(bin.push("ymirfmt"), ymirfmt);
+    for f in ["brokkr", "ymirfmt"] { fs::setPermissions(bin.push(f), 0o755); }
+    bin.push("brokkr")
+}
+
+/**
+ * Run 'gyllir fix [target]' on a package
+ * @returns: the code it exits with
+ * */
+fn fix(root: Path, cfg: GyllirPackageConfiguration, target: [c8] = "")-> i32
+    throws Exception
+{
+    let dmut mgr = copy GyllirManager(copy ["gyllir", "fix"]);
+    let args     = if (target == "") { mkBuildArgs() } else { withEntry(mkBuildArgs(), "target", copy Str(target)) };
+    RepoFixer(root, args, cfg).run(alias mgr)
+}
+
+/**
+ * @returns: the message of the error 'gyllir fix' stops at, "" when there is none
+ * */
+fn errorOf(root: Path, cfg: GyllirPackageConfiguration)-> [c8] {
+    fix(root, cfg);
+    ""
+} catch {
+    err: &AssertError => { err.msg }
+    _                 => { "another error" }
+}
+
+/**
+ * @returns: true iif the brokkr on PATH and the ymirfmt next to it can run 'gyllir fix', saying so
+ *    when they cannot
+ * */
+fn compilerFixes(test: [c8])-> bool {
+    let bin = gyllir::args::compilerPath(__TEST_COMPILER__);
+    if (gyllir::args::compilerWritesJsonDiagnostics(__TEST_COMPILER__)
+        && gyllir::args::formatterRemovesImports(Path(bin).parent().push("ymirfmt").toStr())) {
+        return true;
+    }
+
+    eprintln("skipped ", test, ": the brokkr on PATH cannot remove the unused imports");
+    false
+}
+
+__test fix_reads_the_unused_imports {
+    let line = "{\"code\": \"E3038\", \"uri\": \"file:///a%20b/%C3%A9.yr\", \"range\": {\"start\": {\"line\": 2, "
+               ~ "\"character\": 11}, \"end\": {\"line\": 2, \"character\": 14}}}";
+    let mut found = "";
+    if let Ok(u) = readUnusedImport(line) { found = u.file ~ " " ~ u.position; }
+    assert(found == "/a b/é.yr 3:12", "unexpected import: " ~ found);
+
+    for other in [
+        "",
+        "ld: warning",
+        "{malformed",
+        "{\"code\": \"E3027\", \"uri\": \"file:///a.yr\", \"range\": {\"start\": {\"line\": 2, \"character\": 1}}}",
+        "{\"severity\": 1, \"message\": \"no place\"}",
+        "{\"code\": \"E3038\", \"uri\": \"file:///a.yr\"}",
+    ] {
+        if let Ok(_) = readUnusedImport(other) { assert(false, "there is no unused import in: " ~ other); }
+    }
+}
+
+__test fix_removes_the_unused_imports_once {
+    let (root, cfg) = mkUnusedTree();
+    assert(fix(root, cfg) == 0, "the imports should be removed");
+    for f in ["src/app.yr", "src/app/sub.yr", "tool/tool.yr", "test/__test__.yr", "engine/src/__lib__.yr"] {
+        let text = fs::readFile(root.push(f));
+        assert(text == "use a;\nuse b;\n", "unexpected content of " ~ f ~ ": " ~ text);
+    }
+
+    let date = fs::fileDate(root.push("src/app.yr"));
+    assert(fix(root, cfg) == 0 && fs::fileDate(root.push("src/app.yr")) == date, "a second run should write nothing");
+}
+
+__test fix_takes_a_target {
+    let (root, cfg) = mkUnusedTree();
+    assert(fix(root, cfg, target-> "eng") == 0, "the imports should be removed");
+    assert(fs::readFile(root.push("engine/test/__test__.yr")) == "use a;\nuse b;\n", "the sub-package should be fixed");
+    for f in ["src/app.yr", "tool/tool.yr"] {
+        assert(fs::readFile(root.push(f)).len > 20us, f ~ " should be left as it is");
+    }
+}
+
+__test fix_leaves_a_package_that_does_not_compile {
+    let (root, cfg) = mkUnusedTree();
+    let broken      = "use unused;\nBROKEN\n";
+    writeSource(root.push("tool/tool.yr"), broken);
+    assert(fix(root, cfg) == 1, "the run should fail");
+    assert(fs::readFile(root.push("tool/tool.yr")) == broken, "the broken file should be left as it is");
+    assert(fs::readFile(root.push("src/app.yr")).len > 20us, "the others as well");
+}
+
+__test fix_restores_a_package_that_no_longer_compiles {
+    let (root, cfg) = mkUnusedTree();
+    let needing     = "use unused;\nNEEDS unused\n";
+    writeSource(root.push("tool/tool.yr"), needing);
+    assert(fix(root, cfg) == 1, "the run should fail");
+    assert(fs::readFile(root.push("tool/tool.yr")) == needing, "the file should be restored");
+    assert(
+        fs::readFile(root.push("src/app.yr")) == "use a;\nuse unused;\nuse b;\nuse unused_too;\n",
+        "the others as well",
+    );
+}
+
+__test fix_reports_an_import_it_cannot_remove {
+    let (root, cfg) = mkUnusedTree();
+    writeSource(root.push("tool/tool.yr"), "use unused; KEPT\nuse unused_too;\n");
+    assert(fix(root, cfg) == 1, "the run should fail");
+    assert(fs::readFile(root.push("tool/tool.yr")) == "use unused; KEPT\n", "the other import should be removed");
+    assert(fs::readFile(root.push("src/app.yr")) == "use a;\nuse b;\n", "the other files should be fixed");
+}
+
+__test fix_needs_a_brokkr_with_its_options {
+    let (root, cfg) = mkUnusedTree();
+    let old         = "#!/bin/sh\necho old\n";
+    let formatter   = errorOf(root, withCompilerTable(cfg, json #{"bin" : (mkTools(__FAKE_BROKKR__, old).toStr())}));
+    assert(formatter.len > 13us && formatter[0us .. 13us] == "the ymirfmt '", "unexpected error: " ~ formatter);
+    let compiler = errorOf(root, withCompilerTable(cfg, json #{"bin" : (mkTools(old, __FAKE_YMIRFMT__).toStr())}));
+    assert(compiler.len > 14us && compiler[0us .. 14us] == "the compiler '", "unexpected error: " ~ compiler);
+    assert(fs::readFile(root.push("src/app.yr")).len > 20us, "nothing should be removed");
+}
+
+__test fix_with_the_compiler {
+    // A path of a nested group, several imports of a file, an import only the inline tests use, one of
+    // a test file, two 'use' supplying the same symbol, and the unused import of a dependency
+    if (!compilerFixes("fix_with_the_compiler")) { return; }
+
+    let dep = fs::tempDirectory(prefix-> "gyllir_it_fixdep_");
+    let lib = "use std::env;\n\npub fn seven()-> i32 {\n    7\n}\n";
+    writeSource(dep.push("src/dep.yr"), lib);
+    writeToml(dep, mkTargetsConfig("dep", json #{"dep" : {"type" : "library"}}));
+    gitInit(dep);
+
+    let root = fs::tempDirectory(prefix-> "gyllir_it_fix_");
+    writeSource(
+        root.push("src/app.yr"),
+        "mod ::util;\n\nuse app::util;\nuse app::util;\nuse dep;\nuse std::{config::json, conv, env, fs, io};\n\n"
+        ~ "fn main() {\n    println(answer() + seven());\n}\n\n"
+        ~ "__test {\n    assert(currentDir().toStr().len > 0us);\n}\n",
+    );
+    writeSource(root.push("src/app/util.yr"), "in util;\n\nuse std::fs;\n\npub fn answer()-> i32 {\n    42\n}\n");
+    writeSource(
+        root.push("test/__test__.yr"),
+        "use std::{env, io};\n\n__test {\n    assert(currentDir().toStr().len > 0us);\n}\n",
+    );
+
+    let cfg = mkTargetsConfig("app", json #{
+        "app" : {"dependencies" : ["dep"]}
+    }, depName-> "dep", depPath-> dep);
+    assert(fix(root, cfg) == 0, "the imports should be removed");
+
+    let app = fs::readFile(root.push("src/app.yr"));
+    assert(
+        app
+        == "mod ::util;\n\nuse app::util;\n\nuse dep;\n\nuse std::{env, io};\n\nfn main() {\n    println(answer() + "
+           ~ "seven());\n}\n\n__test {\n    assert(currentDir().toStr().len > 0us);\n}\n",
+        "unexpected source: " ~ app,
+    );
+    assert(
+        fs::readFile(root.push("src/app/util.yr")) == "in util;\n\npub fn answer()-> i32 {\n    42\n}\n",
+        "the import of the module should be removed",
+    );
+    assert(
+        fs::readFile(root.push("test/__test__.yr"))
+        == "use std::env;\n\n__test {\n    assert(currentDir().toStr().len > 0us);\n}\n",
+        "the import of the tests should be removed",
+    );
+    assert(fs::readFile(dep.push("src/dep.yr")) == lib, "the dependency should be left as it is");
+
+    assert(fix(root, cfg) == 0 && fs::readFile(root.push("src/app.yr")) == app, "a second run should write nothing");
+}

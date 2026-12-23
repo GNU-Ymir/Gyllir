@@ -104,7 +104,7 @@ calls `run()`; every sub-command is dispatched and implemented from there.
 
 - `src/gyllir/args.yr` — `GyllirArgumentParser`, built on `std::config::ArgumentParser`: one
   sub-parser per command (`init`, `build`, `run`, `install`, `test`, `clean`, `doc`, `bump`,
-  `update`, `cache`, `verify`, `release`, `fmt`), each returning a `&Config` of parsed flags consumed by the matching `repo/*.yr`
+  `update`, `cache`, `verify`, `release`, `fmt`, `fix`), each returning a `&Config` of parsed flags consumed by the matching `repo/*.yr`
   runner.
 - `src/gyllir/config/` — the `gyllir.toml` schema, all `Serializable`/deserializable via
   `std::config`:
@@ -330,6 +330,16 @@ calls `run()`; every sub-command is dispatched and implemented from there.
     `[compiler]` pins on the package the command runs from, installed by `toolchain.yr`. With a `bin`, it is the
     one next to that binary, or to the file it links to (`siblingOf`). No other `ymirfmt` is ever looked
     for: no brokkr declared, or one without it, is an error.
+  - `fixer.yr` — `RepoFixer`: `gyllir fix`. The dependencies are resolved (`manager.yr`'s
+    `resolveTargets`, a dry build pass whose `BuiltTarget`s carry the `includes` they compile against),
+    then `PackageCheck`s run brokkr with `-fsyntax-only -fdiagnostics-format=json` on a whole tree each,
+    not on blocks of modules, which takes as long (`builder.yr`'s `checkOptions`/`checkTestOptions`, which write nothing in the cache): the
+    sources with `-funittest`, the only ones whose E3038 are read with the tests', an import may only
+    serve the inline tests, and without it, which only has to compile. The imports of the files
+    `RepoFormatter::files` lists are removed by `ymirfmt --remove-use LINE:COL,... FILE`, then every
+    check runs again, the files being restored if one fails. The diagnostics count from 0, in bytes,
+    ymirfmt from 1. Both options need a brokkr later than `__LAST_RELEASE_WITHOUT_FIX__`, told by the
+    `--help` of each, so `fix_with_the_compiler` is skipped with an older one on `PATH`.
   - `solver.yr` — `SmtSolver`, found by `findSolver` (`--version` answering), runs a query as a
     process: the file on stdin (`z3 -in rlimit=N`, `cvc5 --incremental --rlimit=N`, the limit never in
     the query, which keeps its hash), its verdict read on stdout, then `(get-model)` on `sat`,

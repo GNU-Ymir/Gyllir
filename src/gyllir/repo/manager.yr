@@ -39,11 +39,20 @@ pub record BuiltTarget {
     // The built target
     let _target: Target;
 
-    pub self (cwd: Path, cfg: GyllirPackageConfiguration, target: Target)
+    // The root files to include to compile against the target: its own, and the ones of what it links
+    let _includes: [Path];
+
+    pub self (cwd: Path, cfg: GyllirPackageConfiguration, target: Target, includes: [Path] = [])
         with _cwd = cwd
         , _cfg = cfg
         , _target = target
+        , _includes = includes
     {}
+
+    @field
+    pub fn includes(self)-> [Path] {
+        self._includes
+    }
 
     @field
     pub fn cwd(self)-> Path {
@@ -256,6 +265,10 @@ pub class GyllirManager {
             let cwd = env::currentDir();
             let cfg = self:.loadToml(cwd);
             etc::c::process::_yrt_exit(RepoFormatter(cwd, c, cfg, installer-> self._installer).run(alias self));
+        } else if let Ok(c) = self._args["fix"]? {
+            let cwd = env::currentDir();
+            let cfg = self:.loadToml(cwd);
+            etc::c::process::_yrt_exit(RepoFixer(cwd, c, cfg, installer-> self._installer).run(alias self));
         } else if let Ok(c) = self._args["update"]? {
             let cwd = env::currentDir();
             let cfg = self:.loadToml(cwd);
@@ -898,6 +911,26 @@ pub class GyllirManager {
     }
 
     /**
+     * Resolve the dependencies of a set of targets, and install the compiler of the run, without
+     * compiling anything
+     * @params: see 'buildTargets'
+     * @returns: the selected targets, the ones of the selected path targets included, with what they
+     *    are compiled against
+     * */
+    pub fn resolveTargets(
+        mut self,
+        cwd: Path,
+        args: &Config,
+        declared: GyllirPackageConfiguration,
+        selected: [[c8] => ()],
+    )-> [BuiltTarget]
+        throws AssertError, RecursiveDependency
+    {
+        self:.withRunCompiler(cwd, declared);
+        self:.buildTargets(cwd, args, declared, selected, dry-> true)._0
+    }
+
+    /**
      * 'buildTargets', once the package is known not to be built already
      * */
     prv fn buildPackageTargets(
@@ -1018,7 +1051,7 @@ pub class GyllirManager {
                         }
                     }
 
-                    res ~= [BuiltTarget(cwd, cfg, t)];
+                    res ~= [BuiltTarget(cwd, cfg, t, includes-> ownIncludes)];
                     outIncludes ~= ownIncludes;
                     outLinks ~= ownLinks;
                 }

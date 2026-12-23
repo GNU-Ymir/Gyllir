@@ -839,6 +839,16 @@ __test writes_library_of_yil_from_its_first_release {
     assert(!writesLibraryOfYILOfLine(""), "a compiler that cannot be run should write none");
 }
 
+__test fix_options {
+    let cfg = sub(parse(copy ["gyllir", "fix", "-j", "2", "core.lib", "--offline"]), "fix");
+    assert(flag(cfg, "offline") && !flag(cfg, "locked"), "the flags should be read");
+    if let Ok(Str(value-> target)) = cfg["target"]? {
+        assert(target == "core.lib", "unexpected target: " ~ target);
+    } else {
+        assert(false, "the target should be read");
+    }
+}
+
 __test fmt_options {
     // 'gyllir fmt' takes a target before or after its flags
     let cfg = sub(parse(copy ["gyllir", "fmt", "--check", "core.lib", "--offline"]), "fmt");
