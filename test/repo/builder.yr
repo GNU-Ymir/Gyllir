@@ -1575,8 +1575,7 @@ fn contains(haystack: [c8], needle: [c8])-> bool {
 }
 
 __test static_target_archives_the_code_of_what_it_links {
-    // A static target is a real archive holding its code and the one of the library it links, which
-    // is not handed to what would link the static target
+    // A static target is a real archive holding its code and the one of the library it links
     let dir = mkMultiTargetProject();
     writeSource(dir.push(defaults::__SRC_DIR__).push("bundle").addExtension(defaults::__YMIR_EXTENSION__),
                 "use mylib;\n\npub fn bundled()-> i32 {\n    mylib::root() + 1\n}\n");
@@ -1598,4 +1597,39 @@ __test static_target_archives_the_code_of_what_it_links {
     let (_, symbols) = runOutput("nm", copy [archive.toStr()]);
     assert(contains(symbols, "_Y6bundle7bundled"), "the archive should hold its own code");
     assert(contains(symbols, "_Y5mylib4root"), "the archive should hold the code of the library it links");
+}
+
+/**
+ * Lay out a project whose static target links a library calling a C function of its own
+ * @returns: its directory, and its configuration with the target 'app' linking it
+ * */
+fn mkStaticLinkProject()-> (Path, GyllirPackageConfiguration)
+    throws FsError, AssertError
+{
+    let dir = mkMultiTargetProject();
+    let src = dir.push(defaults::__SRC_DIR__);
+    writeSource(src.push("mylib").addExtension(defaults::__YMIR_EXTENSION__),
+                "extern (C) fn mylib_answer()-> i32;\n\npub fn root()-> i32 {\n    mylib_answer()\n}\n");
+    writeSource(dir.push("native").push("answer.c"), "int mylib_answer(void) { return 41; }\n");
+    writeSource(src.push("bundle").addExtension(defaults::__YMIR_EXTENSION__),
+                "use mylib;\n\npub fn bundled()-> i32 {\n    mylib::root() + 1\n}\n");
+    writeSource(src.push("app").addExtension(defaults::__YMIR_EXTENSION__),
+                "use std::io;\nuse bundle;\n\nfn main() {\n    println(\"bundled \", bundle::bundled());\n}\n");
+
+    (dir, mkTargetsConfig("multi", json #{
+        "mylib" : {"type" : "library", "c-sources" : ["native/*.c"]},
+        "bundle" : {"type" : "static", "targets" : ["mylib"]},
+        "app" : {"type" : "executable", "targets" : ["bundle"]}
+    }))
+}
+
+__test static_target_linked_by_a_target_of_its_package {
+    // The archive is linked before the C archive its code calls, and the library it holds only once
+    let (dir, cfg) = mkStaticLinkProject();
+    let dmut mgr   = copy GyllirManager(copy ["gyllir", "build"]);
+
+    mgr:.buildTargets(dir, mkBuildArgs(), cfg, copy ["app" => ()]);
+
+    let (code, out) = runOutput(dir.push("app").toStr(), copy []);
+    assert(code == 0 && out == "bundled 42\n", "the executable should run the code of the archive: " ~ out);
 }
