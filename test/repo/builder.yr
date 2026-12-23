@@ -1180,6 +1180,40 @@ __test cut_yil_list_spreads_the_empty_files {
     );
 }
 
+__test the_object_step_takes_the_threads_of_the_build {
+    // the threads are given to the compiler generating the code, but by the flags of the target when they do
+    let yils = copy [Path("/project/main.yil")];
+    let out  = Path("/project/app.a");
+    for flags in [copy ["-g0"], copy ["-fcodegen-jobs", "2"]] {
+        let dmut app = copy Dict();
+        app["flags"] = copy Array(copy [copy Str(f) for f in flags]);
+        let dmut targets = copy Dict();
+        targets["app"] = app;
+
+        let cfg = mkTargetsConfig("myapp", targets);
+        let builder = RepoBuilder(
+            Path("/project"),
+            mkBuildArgs(flags-> copy ["release"]),
+            cfg,
+            namedTarget(cfg, "app"),
+            forUnitTest-> false,
+        );
+        let options = builder.createObjectOptions(yils, out, jobs-> 8u32);
+        let i       = indexOf(options, "-fcodegen-jobs");
+        let given   = if (flags.len == 1us) { "8" } else { "2" };
+        assert(
+            i + 1us < options.len && options[i + 1us] == given,
+            "the compiler should be given " ~ given ~ " threads",
+        );
+
+        let rest = options[i + 1us .. $];
+        assert(indexOf(rest, "-fcodegen-jobs") == rest.len, "the option should be given once");
+    }
+
+    let plain = mkTargetCommandLines(copy [], release-> true)[2];
+    assert(indexOf(plain, "-fcodegen-jobs") == plain.len, "one thread needs no option");
+}
+
 __test target_flags_reach_the_object_step {
     // The YILs are compiled into the object file by a compiler invocation of its own, where the code
     // is generated: a code generation flag of the target only matters there

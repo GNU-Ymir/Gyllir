@@ -827,9 +827,15 @@ pub record RepoBuilder {
      * @params:
      *    - yilFiles: the YIL files of the target
      *    - dstFile: the object file to write
+     *    - jobs: the threads the compiler generates the code with, unless the flags of the target tell it
      * */
-    pub fn createObjectOptions(self, yilFiles: [Path], dstFile: Path)-> [[c8]] {
-        self.createYILInputOptions(yilFiles, copy ["-c", "-o", dstFile.toStr()])
+    pub fn createObjectOptions(self, yilFiles: [Path], dstFile: Path, jobs: u32 = 1u32)-> [[c8]] {
+        let mut output = copy ["-c", "-o", dstFile.toStr()];
+        if (jobs > 1u32 && !self.hasOption("-fcodegen-jobs")) {
+            output ~= ["-fcodegen-jobs", std::conv::to!{[c8]} (jobs)];
+        }
+
+        self.createYILInputOptions(yilFiles, output)
     }
 
     /**
@@ -1193,12 +1199,14 @@ pub record RepoBuilder {
             self.cleanYILFiles(alias context, yilFiles, cleanDir)
         };
 
+        // the single compiler of a release build generates the code with the threads of the build
+        let jobs = if (release && context:.splitsCodegen(self._cfg.compiler)) { self._nbThreads } else { 1u32 };
         let success = if let Ok(files) = cleaned {
             self.buildObjectInBlocks(alias context, dstFile, self.cutYILList(files, self._nbThreads))
         } else {
             context.runProcess(
                 self._cfg.compiler,
-                self.createObjectOptions(yilFiles ~ libraries, dstFile),
+                self.createObjectOptions(yilFiles ~ libraries, dstFile, jobs-> jobs),
                 cwd-> self._cwd,
                 verbose-> self._verbose,
             )

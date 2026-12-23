@@ -119,6 +119,10 @@ pub class GyllirManager {
     // 'writesLibraryOfYIL')
     let dmut _ylibCompilers: [[c8] => bool] = copy [];
 
+    // Whether each compiler asked about so far splits the code generation between threads, by
+    // compiler(see 'splitsCodegen')
+    let dmut _codegenCompilers: [[c8] => bool] = copy [];
+
     // Installs the release pinned by '[compiler]'
     let _installer: CompilerInstaller;
 
@@ -1634,6 +1638,20 @@ pub class GyllirManager {
 
         let res = gyllir::args::compilerWritesLibraryOfYIL(compiler-> compiler);
         self._ylibCompilers[compiler] = res;
+        res
+    }
+
+    /**
+     * @params:
+     *    - compiler: the compiler a target is built with
+     * @returns: true iif 'compiler' splits the code generation of an object between threads. The
+     *    compiler is asked once per run
+     * */
+    pub fn splitsCodegen(mut self, compiler: [c8])-> bool {
+        if let Ok(known) = self._codegenCompilers[compiler] { return known; }
+
+        let res = gyllir::args::compilerSplitsCodegen(compiler-> compiler);
+        self._codegenCompilers[compiler] = res;
         res
     }
 

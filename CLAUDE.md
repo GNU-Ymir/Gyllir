@@ -264,7 +264,9 @@ calls `run()`; every sub-command is dispatched and implemented from there.
     block of modules (`compileModulesToYIL`, and `csources.yr`'s `compileSources`): std 4's
     `TaskPool` only polls `async` values, and the work here is a blocking subprocess. The YILs are
     then compiled into the object of the target (`buildObject`) by one brokkr over all of them in a
-    release build, where a module inlines the others'. Any other build first has brokkr clean them
+    release build, where a module inlines the others', given the threads of the build (`-fcodegen-jobs`,
+    unless the flags of the target give it) when its `--help` lists the option (`manager.yr`'s
+    `splitsCodegen`, asked once per compiler). Any other build first has brokkr clean them
     (`cleanYILFiles`: `-fyil <dir>` over YIL inputs writes a copy of each without the definitions
     the YIL importer would drop, a template instance being in the file of every module using it,
     so each symbol is left in one file, the importer's choice of the newest one kept), then runs
