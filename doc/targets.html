@@ -68,7 +68,7 @@ output = "myapp"</code></pre>
 <div class="table-wrap">
 <table>
     <tr><th>Key</th><th>Type</th><th>Default</th><th>Description</th></tr>
-    <tr id="type"><td><code>type</code></td><td><code>"executable"</code> / <code>"library"</code> / <code>"shared"</code></td><td><code>"executable"</code></td><td>The kind of artifact produced. See <a href="#shared">Shared libraries</a> for <code>"shared"</code>.</td></tr>
+    <tr id="type"><td><code>type</code></td><td><code>"executable"</code> / <code>"library"</code> / <code>"shared"</code> / <code>"static"</code></td><td><code>"executable"</code></td><td>The kind of artifact produced. See <a href="#shared">Shared libraries</a> for <code>"shared"</code>, and <a href="#static">Static archives</a> for <code>"static"</code>.</td></tr>
     <tr id="source-dir"><td><code>source-dir</code></td><td>string</td><td><code>"src"</code></td><td>Directory holding the sources of the target, relative to the package directory.</td></tr>
     <tr id="package-root"><td><code>package-root</code></td><td>string</td><td>the target name</td><td>Root module, relative to <code>source-dir</code>, without the <code>.yr</code> extension.</td></tr>
     <tr id="test-dir"><td><code>test-dir</code></td><td>string</td><td><code>"test"</code></td><td>Directory holding the unit tests of the target.</td></tr>
@@ -348,6 +348,16 @@ releases fail at link time with an <code>R_X86_64_PC32</code> relocation.</li>
 vtables are its code), can no longer be used once it is closed.</li>
 </ul>
 </div>
+
+<h2 id="static">Static archives</h2>
+
+<p><code>type = "static"</code> builds <code>lib&lt;output&gt;.a</code>, a real archive holding the
+code of the target, of its C sources and of the libraries it links. It is meant for a program Gyllir
+does not build, which links the std lib and the C libraries itself.</p>
+
+<p>The other targets of the package can list it in <code>targets</code>, to test it for instance.
+They must not also list a library it links, whose code would then be linked twice. A package
+depending on this one never links it.</p>
 
 <h2 id="path-targets">Path targets</h2>
 
