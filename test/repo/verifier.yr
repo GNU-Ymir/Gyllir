@@ -11,7 +11,7 @@ use std::config::toml;
  *    verifying a build need, saying so when it does not
  * */
 pub fn compilerWritesQueries(test: [c8])-> bool {
-    if (gyllir::args::compilerWritesQueries()) { return true; }
+    if (gyllir::args::compilerWritesQueries(__TEST_COMPILER__)) { return true; }
 
     eprintln("skipped ", test, ": the brokkr on PATH writes no SMT queries");
     false
@@ -45,7 +45,8 @@ fn mkVerifiedConfig(name: [c8], solver: Path)-> GyllirPackageConfiguration
 {
     let cfg = {
         toml::parse("name = \"" ~ name ~ "\"\nlicense = \"MIT\"\ndescription = \"d\"\nversion = \"1.0.0\"\n"
-                    ~ "type = \"executable\"\n[verify]\nsolver = \"" ~ solver.toStr() ~ "\"\n")
+                    ~ "type = \"executable\"\n[compiler]\nbin = \"brokkr\"\n[verify]\nsolver = \"" ~ solver.toStr()
+                    ~ "\"\n")
     } catch {
         _ => { throw copy AssertError("the configuration of the test does not read"); }
     };

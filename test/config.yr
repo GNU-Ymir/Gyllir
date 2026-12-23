@@ -22,7 +22,7 @@ __test empty_configuration_defaults {
     assert(cfg.name == "", "default name should be empty");
     assert(cfg.license == "", "default license should be empty");
     assert(cfg.descripion == "", "default description should be empty");
-    assert(cfg.compiler == "brokkr", "default compiler should be \"brokkr\"");
+    assert(cfg.compiler == "" && !cfg.hasCompiler, "no compiler should be chosen by default");
     assert(cfg.packageRoot == "", "default package-root should be empty");
     assert(cfg.testRoot == "", "default test-root should be empty");
     assert(cfg.tests, "default tests should be enabled");
@@ -58,7 +58,7 @@ __test explicit_constructor_sets_given_fields {
     assert(cfg.authors == copy ["alice", "bob"], "unexpected authors");
 
     // untouched by this constructor
-    assert(cfg.compiler == "brokkr", "compiler should keep its default");
+    assert(!cfg.hasCompiler, "no compiler should be chosen by default");
     assert(cfg.libraries == [], "libraries should keep its default");
     assert(cfg.dependencies[].len == 0us, "dependencies should keep its default");
     assert(cfg.commands[].len == 0us, "commands should keep its default");
@@ -90,7 +90,7 @@ __test deserialize_full_configuration {
     assert(cfg.type.isExecutable(), "unexpected build type");
     assert(cfg.version == Version(1u32, 2u32, 3u32), "unexpected version");
     assert(cfg.registry.path.toStr() == "some/registry", "unexpected registry path");
-    assert(cfg.compiler == "clang-ymir", "unexpected compiler");
+    assert(cfg.compiler == "clang-ymir" && cfg.hasCompiler, "unexpected compiler");
     assert(cfg.packageRoot == "src", "unexpected package-root");
     assert(cfg.testRoot == "test", "unexpected test-root");
     assert(cfg.authors == copy ["alice", "bob"], "unexpected authors");
@@ -119,7 +119,7 @@ __test deserialize_minimal_configuration {
 
     let cfg = GyllirPackageConfiguration(minimalCfg);
 
-    assert(cfg.compiler == "brokkr", "compiler should default to \"brokkr\"");
+    assert(cfg.compiler == "" && !cfg.hasCompiler, "no compiler should be chosen by default");
     assert(cfg.packageRoot == "", "package-root should default to empty");
     assert(cfg.testRoot == "", "test-root should default to empty");
     assert(cfg.authors == [], "authors should default to empty");
@@ -730,7 +730,7 @@ __test compiler_table_pins_a_release {
     assert(cfg.hasCompilerVersion, "a declared '[compiler]' table should be reported");
     assert(cfg.compilerVersion == Version(1u32, 18u32, 3u32), "unexpected compiler version");
     assert(cfg.compilerName == "brokkr", "the release should be one of brokkr");
-    assert(cfg.compiler == "brokkr", "the compiler binary should keep its default until it is resolved");
+    assert(cfg.hasCompiler && cfg.compiler == "", "the release has no binary until it is resolved");
 }
 
 __test compiler_table_older_than_brokkr_pins_gyc {
@@ -871,7 +871,7 @@ __test compiler_string_ignored_on_another_package {
             ~ "compiler of the root package"],
         "the string should be reported as ignored",
     );
-    assert(cfg.compiler == "brokkr" && !cfg.hasCompilerVersion, "the string should not choose the compiler");
+    assert(cfg.compiler == "" && !cfg.hasCompiler, "the string should not choose the compiler");
 }
 
 __test compiler_table_accepts_a_named_release {
