@@ -8,8 +8,9 @@ use ::repo::{fixture, solver, verifier};
 use gyllir::config::_;
 use gyllir::repo::{defaults, manager, release};
 
-use std::{config, config::json, config::toml, fs};
-use std::concurrency;
+use std::{concurrency, fs};
+use std::config;
+use std::config::{json, toml};
 
 /**
  * @returns: the command line of 'gyllir release', asking the release build it makes
@@ -32,22 +33,30 @@ fn mkReleasedTree(solver: Path, passing: bool = true)-> (Path, GyllirPackageConf
     let root   = fs::tempDirectory(prefix-> "gyllir_it_release_");
     let engine = root.push("engine");
 
-    writeSource(engine.push("src").push("alpha.yr"),
-                "in alpha;\n\nfn half (x: i32)-> i32\n    requires x % 2 == 0\n{\n    x / 2\n}\n\n"
-                ~ "pub fn twice (n: i32)-> i32 {\n    half (n * 2)\n}\n");
+    writeSource(
+        engine.push("src").push("alpha.yr"),
+        "in alpha;\n\nfn half (x: i32)-> i32\n    requires x % 2 == 0\n{\n    x / 2\n}\n\n"
+        ~ "pub fn twice (n: i32)-> i32 {\n    half (n * 2)\n}\n",
+    );
     if (passing) {
         addUnitTests(engine);
     } else {
-        writeSource(engine.push(defaults::__TEST_DIR__).push(defaults::__FST_TEST_FILE__),
-                    "use std::env;\n\n__test {\n    assert(currentDir().toStr().len == 0us, \"it fails\");\n}\n");
+        writeSource(
+            engine.push(defaults::__TEST_DIR__).push(defaults::__FST_TEST_FILE__),
+            "use std::env;\n\n__test {\n    assert(currentDir().toStr().len == 0us, \"it fails\");\n}\n",
+        );
     }
 
-    writeSource(engine.push(defaults::__GYLLIR_CONFIG_FILENAME__),
-                "name = \"engine\"\nlicense = \"MIT\"\ndescription = \"d\"\nversion = \"1.0.0\"\n"
-                ~ "[targets.alpha]\ntype = \"library\"\n[verify]\nsolver = \"" ~ solver.toStr() ~ "\"\n");
+    writeSource(
+        engine.push(defaults::__GYLLIR_CONFIG_FILENAME__),
+        "name = \"engine\"\nlicense = \"MIT\"\ndescription = \"d\"\nversion = \"1.0.0\"\n"
+        ~ "[targets.alpha]\ntype = \"library\"\n[verify]\nsolver = \"" ~ solver.toStr() ~ "\"\n",
+    );
 
-    writeSource(root.push("src").push("app.yr"),
-                "in app;\n\nuse alpha;\n\nfn main()-> i32 {\n    if (twice(21) == 21) { 0 } else { 1 }\n}\n");
+    writeSource(
+        root.push("src").push("app.yr"),
+        "in app;\n\nuse alpha;\n\nfn main()-> i32 {\n    if (twice(21) == 21) { 0 } else { 1 }\n}\n",
+    );
 
     let cfg = mkTargetsConfig("tree", json #{
         "eng" : {"path" : "engine"},
@@ -72,7 +81,7 @@ fn releaseAll(root: Path, cfg: GyllirPackageConfiguration, outputDir: [c8] = "")
         releaser.build(alias mgr);
         releaser.finish(alias mgr, packages);
     } catch {
-        err: &AssertError => { msg = err.msg; }
+        err: &AssertError         => { msg = err.msg; }
         err: &RecursiveDependency => throw err;
     }
 
@@ -97,21 +106,26 @@ __test release_plans_the_sub_packages_first {
     assert(packages.len == 2us, "the sub-package linked by the target should be released too");
     assert(packages[0].cfg.name == "engine" && "alpha" in packages[0].targets, "the sub-package should come first");
     assert(packages[1].cfg.name == "tree" && "app" in packages[1].targets, "the package should come last");
-    assert(packages[0].testable().len == 1us && packages[1].testable().len == 0us,
-           "a target opting out of the unit tests should not be tested");
+    assert(
+        packages[0].testable().len == 1us && packages[1].testable().len == 0us,
+        "a target opting out of the unit tests should not be tested",
+    );
 }
 
 __test release_refuses_two_artifacts_of_the_same_name {
     // Two packages writing the same file of the directory are refused, and may write their own
     let (root, _) = mkReleasedTree(Path("z3"));
-    let cfg       = mkTargetsConfig("tree", json #{
+    let cfg = mkTargetsConfig("tree", json #{
         "eng" : {"path" : "engine"},
         "other" : {"type" : "library", "output" : "alpha", "tests" : false}
     });
 
     let dmut mgr = copy GyllirManager(copy ["gyllir", "release"]);
     let selected = mgr.packageSelection(cfg);
-    assert(RepoReleaser(root, mkReleaseArgs(), cfg, selected).plan(alias mgr).len == 2us, "each package has its own directory");
+    assert(
+        RepoReleaser(root, mkReleaseArgs(), cfg, selected).plan(alias mgr).len == 2us,
+        "each package has its own directory",
+    );
 
     let mut msg = "";
     {
@@ -134,7 +148,10 @@ __test release_refuses_a_compiler_writing_no_queries {
     };
 
     let msg = releaseAll(dir, GyllirPackageConfiguration(cfg));
-    assert(contains(msg, "/bin/true") && contains(msg, "brokkr " ~ __FIRST_QUERIES_RELEASE__), "unexpected error: " ~ msg);
+    assert(
+        contains(msg, "/bin/true") && contains(msg, "brokkr " ~ __FIRST_QUERIES_RELEASE__),
+        "unexpected error: " ~ msg,
+    );
     assert(!fs::isDir(dir.push(".target")), "nothing should be built");
 }
 
@@ -160,7 +177,10 @@ __test release_writes_the_verified_artifacts_into_the_directory {
 
     let msg = releaseAll(root, cfg, outputDir-> dist.toStr());
     assert(msg == "", "the package should be released: " ~ msg);
-    assert(hasFile(dist, "app") && hasFile(dist, libFile("alpha")), "the artifacts of both packages should be in the directory");
+    assert(
+        hasFile(dist, "app") && hasFile(dist, libFile("alpha")),
+        "the artifacts of both packages should be in the directory",
+    );
     assert(!hasFile(dist, "alpha" ~ defaults::__TEST_EXECUTABLE_SUFFIX__), "the test executable should not be");
 
     let cache = defaults::targetCacheDir(root.push("engine"), "alpha", defaults::__CACHE_RELEASE_DIR__);
@@ -179,7 +199,10 @@ __test release_without_a_directory_leaves_the_artifacts_in_place {
     let (root, cfg) = mkReleasedTree(mkFakeSolver("unsat"));
     let msg         = releaseAll(root, cfg);
     assert(msg == "", "the package should be released: " ~ msg);
-    assert(hasFile(root, "app") && hasFile(root.push("engine"), libFile("alpha")), "each package should keep its artifacts");
+    assert(
+        hasFile(root, "app") && hasFile(root.push("engine"), libFile("alpha")),
+        "each package should keep its artifacts",
+    );
 }
 
 __test release_stops_at_a_counterexample {

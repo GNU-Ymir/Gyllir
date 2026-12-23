@@ -213,7 +213,7 @@ pub fn locateTests(names: [[c8]], roots: [Path])-> [ListedTest] {
 
     // many tests share a module, its files are looked up once
     let dmut modules: [[c8] => ModuleFile] = copy [];
-    let mut res: [ListedTest] = [];
+    let mut res: [ListedTest]              = [];
     for n in names {
         let parts = Path(n, sep-> "::").parts();
         if (parts.len < 2us) { continue; }
@@ -243,9 +243,9 @@ pub fn locateTests(names: [[c8]], roots: [Path])-> [ListedTest] {
  *    each of its sub modules
  * */
 pub fn selectTests(filters: [TestFilter], tests: [ListedTest])-> TestSelection {
-    let mut res: [[c8]]       = [];
-    let mut matched: [bool]   = [];
-    let dmut seen: [[c8] => ()] = copy [];
+    let mut res: [[c8]]           = [];
+    let mut matched: [bool]       = [];
+    let dmut seen: [[c8] => ()]   = copy [];
     let dmut whole: [usize => ()] = copy [];
 
     for f in filters {
@@ -314,7 +314,7 @@ fn matchesName(pattern: [c8], name: [c8])-> bool {
     if (pattern.len == 0us) { return name.len == 0us; }
     if (pattern[0us] == '*') {
         return matchesName(pattern[1us .. $], name)
-            || (name.len != 0us && name[0us] != ':' && matchesName(pattern, name[1us .. $]));
+               || (name.len != 0us && name[0us] != ':' && matchesName(pattern, name[1us .. $]));
     }
 
     name.len != 0us && pattern[0us] == name[0us] && matchesName(pattern[1us .. $], name[1us .. $])
@@ -352,7 +352,7 @@ record ModuleFile {
  * */
 fn filesOf(module: [[c8]], dirs: [Path])-> ModuleFile {
     for i in 0us .. module.len {
-        let depth = module.len - i;
+        let depth             = module.len - i;
         let mut files: [Path] = [];
         for d in dirs {
             let mut file = d;

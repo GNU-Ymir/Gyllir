@@ -4,8 +4,7 @@ use gyllir::config;
 use gyllir::doc::index;
 use gyllir::repo::{builder, coverage, defaults, doc, manager};
 
-use std::fs;
-use std::config;
+use std::{config, fs};
 
 /**
  * @returns: the number of html pages generated in 'dir'
@@ -42,8 +41,10 @@ __test doc_build_renders_page_per_module {
     let docDir = dir.push(defaults::__DOC_DIR__);
     assert(fs::isFile(docDir.push("index.html")), "the root module should be rendered as \"index.html\"");
     assert(fs::isFile(docDir.push("main.html")), "the \"main\" module should be rendered as its own page");
-    assert(fs::isDir(docDir.push("css")) && fs::isDir(docDir.push("js")) && fs::isDir(docDir.push("ico")),
-           "the static assets of the pages should be copied next to them");
+    assert(
+        fs::isDir(docDir.push("css")) && fs::isDir(docDir.push("js")) && fs::isDir(docDir.push("ico")),
+        "the static assets of the pages should be copied next to them",
+    );
 }
 
 __test doc_output_flag_changes_render_directory {
@@ -81,7 +82,7 @@ __test doc_input_flag_renders_from_doc_file {
     args["output"] = copy Str(out.toStr());
 
     RepoDocBuilder(out, args, GyllirPackageConfiguration::empty(), input-> input.toStr(), fromFile-> true).run(
-        alias mgr
+        alias mgr,
     );
 
     assert(fs::isFile(out.push("index.html")), "the pages should be rendered from the input documentation file");
@@ -140,29 +141,31 @@ __test doc_build_renders_every_symbol_kind {
     let page   = f:.readAll();
     f:.close();
 
-    for needle in copy ["MAX_SIZE", // a def
-                        "COUNT", // a global
-                        "Color", // an enum, and its fields
-                        "RED",
-                        "add", // a function, its parameters and its doc
-                        "the first one",
-                        "isIntegral", // the test of a templated function
-                        "Printable", // a trait
-                        "Foo", // a class, its assertion, its ctor and its methods
-                        "always",
-                        "Pair", // a record
-                        "skips", // the rules of a macro
-                        "types", // a function taking every kind of type
-                        "[i32 ; 3]",
-                        "[i32 => f64]",
-                        "(i32, bool)",
-                        "(i32)?",
-                        "*(void)",
-                        "fn (i32)-> bool",
-                        "cte assert", // the assertion of a class
-                        "Constructors", // the sections of the members of a class
-                        "Methods",
-                        "Inner modules"] // the table of the sub modules
+    for needle in copy [
+        "MAX_SIZE", // a def
+        "COUNT", // a global
+        "Color", // an enum, and its fields
+        "RED",
+        "add", // a function, its parameters and its doc
+        "the first one",
+        "isIntegral", // the test of a templated function
+        "Printable", // a trait
+        "Foo", // a class, its assertion, its ctor and its methods
+        "always",
+        "Pair", // a record
+        "skips", // the rules of a macro
+        "types", // a function taking every kind of type
+        "[i32 ; 3]",
+        "[i32 => f64]",
+        "(i32, bool)",
+        "(i32)?",
+        "*(void)",
+        "fn (i32)-> bool",
+        "cte assert", // the assertion of a class
+        "Constructors", // the sections of the members of a class
+        "Methods",
+        "Inner modules",
+    ] // the table of the sub modules
     {
         assert(findFirst(page, needle).0, "the rendered page does not mention \"" ~ needle ~ "\"");
     }
@@ -188,8 +191,10 @@ __test doc_multi_target_renders_separate_sites {
 
     let docDir = dir.push(defaults::__DOC_DIR__);
     for name in copy ["cli", "mylib", "tool"] {
-        assert(fs::isFile(docDir.push(name).push("index.html")),
-               "the target '" ~ name ~ "' should have a site of its own");
+        assert(
+            fs::isFile(docDir.push(name).push("index.html")),
+            "the target '" ~ name ~ "' should have a site of its own",
+        );
     }
 
     assert(!fs::isFile(docDir.push("index.html")), "a multi target package should not render a flat site");
@@ -202,8 +207,10 @@ __test doc_multi_target_renders_separate_sites {
     RepoCoverageBuilder(dir, args, cfg).run();
     let cov = fs::readFile(docDir.push(defaults::__COVERAGE_DIR__).push("index.html"));
     for name in copy ["cli", "mylib", "tool"] {
-        assert(contains(cov, "href=\"../" ~ name ~ "/index.html\""),
-               "the coverage pages should link the site of '" ~ name ~ "'");
+        assert(
+            contains(cov, "href=\"../" ~ name ~ "/index.html\""),
+            "the coverage pages should link the site of '" ~ name ~ "'",
+        );
     }
     assert(nbPages(docDir.push("cli")) > 0us, "the pages of a target should sit in its own directory");
 }
@@ -221,10 +228,14 @@ __test doc_target_uses_own_doc_cache {
     let selected = mgr.selectTargets(cfg, args);
     mgr:.buildTargets(dir, args, cfg, selected, forDoc-> true);
 
-    assert(hasCacheFile(dir, "tool", defaults::__CACHE_DOC_DIR__, "tool.doc.json"),
-           "the documentation file should be cached under the target");
-    assert(fs::isFile(dir.push(defaults::__DOC_DIR__).push("tool").push("index.html")),
-           "the site of the named target should be rendered");
+    assert(
+        hasCacheFile(dir, "tool", defaults::__CACHE_DOC_DIR__, "tool.doc.json"),
+        "the documentation file should be cached under the target",
+    );
+    assert(
+        fs::isFile(dir.push(defaults::__DOC_DIR__).push("tool").push("index.html")),
+        "the site of the named target should be rendered",
+    );
     assert(!fs::isDir(dir.push(defaults::__DOC_DIR__).push("cli")), "the other targets should not be documented");
 }
 

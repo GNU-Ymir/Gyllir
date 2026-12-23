@@ -2,8 +2,7 @@ in graph;
 
 use gyllir::doc::hierarchy;
 
-use std::stream;
-use std::fs;
+use std::{fs, stream};
 
 // The inheritance graphs of the documentation pages, drawn from a 'doc::hierarchy::InheritanceGraph'
 // as nested lists ('<ul class="hierarchy-tree">'), each class or trait a box linked to its
@@ -121,19 +120,22 @@ pub fn moduleGraph(graph: &InheritanceGraph, module: [c8])-> [c8] {
  *    - onlyPage: true iif only the classes of the module of the page are followed
  *    - visited: the classes already drawn above it, a cycle is never followed
  * */
-prv fn subtree(graph: &InheritanceGraph,
-               name: [c8],
-               page: [c8],
-               current: [c8] = "",
-               skipTrait: [c8] = "",
-               onlyPage: bool = false,
-               visited: [[c8]] = [])-> [c8]
-{
+prv fn subtree(
+    graph: &InheritanceGraph,
+    name: [c8],
+    page: [c8],
+    current: [c8] = "",
+    skipTrait: [c8] = "",
+    onlyPage: bool = false,
+    visited: [[c8]] = [],
+)-> [c8] {
     let path = visited ~ [name];
 
     let dmut childs = copy StringStream();
     for c in graph.children(name) if (!hierarchy::contains(path, c) && (!onlyPage || moduleOf(graph, c) == page)) {
-        childs:.write(subtree(graph, c, page, current-> current, skipTrait-> skipTrait, onlyPage-> onlyPage, visited-> path));
+        childs:.write(
+            subtree(graph, c, page, current-> current, skipTrait-> skipTrait, onlyPage-> onlyPage, visited-> path),
+        );
     }
 
     let inner = if (childs[].len != 0us) { "<ul>" ~ childs[] ~ "</ul>" } else { "" };
@@ -157,8 +159,8 @@ prv fn nodeHtml(graph: &InheritanceGraph, name: [c8], page: [c8], current: [c8] 
         } else if (!graph.isDocumented(n.page)) {
             "<span class=\"" ~ classes ~ " external\" title=\"" ~ title ~ "\">" ~ label ~ "</span>"
         } else {
-            "<a class=\"" ~ classes ~ " symbol-link\" href=\"" ~ formatter::htmlEscape(linkOf(n, page))
-            ~ "\" title=\"" ~ title ~ "\">" ~ label ~ "</a>"
+            "<a class=\"" ~ classes ~ " symbol-link\" href=\"" ~ formatter::htmlEscape(linkOf(n, page)) ~ "\" title=\""
+            ~ title ~ "\">" ~ label ~ "</a>"
         };
 
         let dmut impls = copy StringStream();
@@ -167,7 +169,8 @@ prv fn nodeHtml(graph: &InheritanceGraph, name: [c8], page: [c8], current: [c8] 
         }
 
         if (impls[].len == 0us) { return box; }
-        return box ~ " <span class=\"hierarchy-impls\"><span class=\"hierarchy-impls-kw\">impl</span>" ~ impls[] ~ "</span>";
+        return box ~ " <span class=\"hierarchy-impls\"><span class=\"hierarchy-impls-kw\">impl</span>" ~ impls[]
+               ~ "</span>";
     }
 
     // a class the site does not document, an ancestor is all it can be in a graph
@@ -187,7 +190,7 @@ prv fn traitHtml(graph: &InheritanceGraph, name: [c8], cond: [c8], page: [c8])->
 
     if let Ok(n) = graph.find(name) && graph.isDocumented(n.page) {
         return "<a class=\"" ~ classes ~ " symbol-link\" href=\"" ~ formatter::htmlEscape(linkOf(n, page))
-            ~ "\" title=\"" ~ title ~ "\">" ~ formatter::htmlEscape(n.display) ~ "</a>";
+               ~ "\" title=\"" ~ title ~ "\">" ~ formatter::htmlEscape(n.display) ~ "</a>";
     }
 
     "<span class=\"" ~ classes ~ " external\" title=\"" ~ title ~ "\">"

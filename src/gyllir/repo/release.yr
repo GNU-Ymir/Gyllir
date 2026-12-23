@@ -139,8 +139,8 @@ pub record RepoReleaser {
         {
             self.test(alias context, packages);
         } catch {
-            err: &AssertError => throw copy AssertError("the release stopped at the tests: " ~ err.msg);
-            err: &FsError => throw copy AssertError("the release stopped at the tests: " ~ err.msg);
+            err: &AssertError         => throw copy AssertError("the release stopped at the tests: " ~ err.msg);
+            err: &FsError             => throw copy AssertError("the release stopped at the tests: " ~ err.msg);
             err: &RecursiveDependency => throw err;
         }
 
@@ -154,7 +154,7 @@ pub record RepoReleaser {
                 context:.verifiersOf(p.cwd, self._args, p.cfg, p.targets);
             }
         } catch {
-            err: &AssertError => throw copy AssertError("the release stopped at the verification: " ~ err.msg);
+            err: &AssertError         => throw copy AssertError("the release stopped at the verification: " ~ err.msg);
             err: &RecursiveDependency => throw err;
         }
 
@@ -162,8 +162,13 @@ pub record RepoReleaser {
         context:.setReleaseOutput(copy [p.cwd for p in packages], self._outputDir);
         context:.buildTargets(self._cwd, self._args, withOutputDirOverride(self._cfg, self._outputDir), self._selected);
 
-        utils::log::info("Released", self._cfg.name, " v", self._cfg.version[],
-                         if (self._outputDir != "") { " in " ~ self._outputDir } else { "" });
+        utils::log::info(
+            "Released",
+            self._cfg.name,
+            " v",
+            self._cfg.version[],
+            if (self._outputDir != "") { " in " ~ self._outputDir } else { "" },
+        );
     }
 
     /*!
@@ -240,7 +245,13 @@ class ReleasePlan {
      *    - cfg: its configuration
      *    - selected: the names of the targets, a path target being its whole sub-package
      * */
-    pub fn add(mut self, dmut context: &GyllirManager, cwd: Path, cfg: GyllirPackageConfiguration, selected: [[c8] => ()])
+    pub fn add(
+        mut self,
+        dmut context: &GyllirManager,
+        cwd: Path,
+        cfg: GyllirPackageConfiguration,
+        selected: [[c8] => ()],
+    )
         throws AssertError
     {
         let key = keyOf(cwd);
@@ -323,7 +334,7 @@ class ReleasePlan {
         }
 
         if let Ok(p) = self._packages[key] {
-            let (cwd, cfg) = p;
+            let (cwd, cfg)                 = p;
             let dmut targets: [[c8] => ()] = copy [];
             for name, _ in cfg.targets() if (key ~ "|" ~ name) in self._targets {
                 targets[name] = ();

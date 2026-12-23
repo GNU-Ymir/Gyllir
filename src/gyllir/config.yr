@@ -66,7 +66,15 @@ pub def __PREVIOUS_DEFAULT_COMPILER__ = "gyc";
  * The fields of a target a templated value can read, through '{{target.<field>}}' for the target
  * being built and '{{targets.<name>.<field>}}' for any target of the package
  * */
-pub def __PLACEHOLDER_TARGET_FIELDS__ = ["name", "type", "description", "output", "output-dir", "source-dir", "test-dir"];
+pub def __PLACEHOLDER_TARGET_FIELDS__ = [
+    "name",
+    "type",
+    "description",
+    "output",
+    "output-dir",
+    "source-dir",
+    "test-dir",
+];
 
 /**
  * Record defining a gyllir configuration
@@ -194,13 +202,15 @@ pub record GyllirPackageConfiguration {
      * */
     pub self empty() {}
 
-    pub self (name: [c8],
-              license: [c8],
-              description: [c8],
-              type: BuildType,
-              version: Version,
-              authors: [[c8]],
-              registry: Url = Url())
+    pub self (
+        name: [c8],
+        license: [c8],
+        description: [c8],
+        type: BuildType,
+        version: Version,
+        authors: [[c8]],
+        registry: Url = Url(),
+    )
         with _name = name
         , _license = license
         , _description = description
@@ -251,8 +261,9 @@ pub record GyllirPackageConfiguration {
             if (newer) {
                 self._warnings ~= [self.requiresGyllir(gyllir) ~ ", which may misread it"];
             } else if (self._hasGyllirVersion && gyllir.major > self._gyllirVersion.major) {
-                self._warnings ~= ["the package is written for gyllir " ~ self._gyllirVersion[] ~ " ('[gyllir]' table), "
-                                   ~ "this is gyllir " ~ gyllir[] ~ ", of a later major release, which may read it differently"];
+                self._warnings ~= ["the package is written for gyllir " ~ self._gyllirVersion[]
+                                   ~ " ('[gyllir]' table), " ~ "this is gyllir " ~ gyllir[]
+                                   ~ ", of a later major release, which may read it differently"];
             }
         } else throw copy AssertError("expecting a table of entries describing the package");
     }
@@ -411,15 +422,18 @@ pub record GyllirPackageConfiguration {
             return res;
         }
 
-        res[self._name] = self.withPackageOutputDir(Target(self._name, self._type,
-                                                           packageRoot-> self._packageRoot,
-                                                           testRoot-> self._testRoot,
-                                                           tests-> self._tests,
-                                                           flags-> self._flags,
-                                                           libraries-> self._libraries,
-                                                           hostProvided-> self._hostProvided,
-                                                           exports-> self._exports,
-                                                           synthesized-> true));
+        res[self._name] = self.withPackageOutputDir(Target(
+            self._name,
+            self._type,
+            packageRoot-> self._packageRoot,
+            testRoot-> self._testRoot,
+            tests-> self._tests,
+            flags-> self._flags,
+            libraries-> self._libraries,
+            hostProvided-> self._hostProvided,
+            exports-> self._exports,
+            synthesized-> true,
+        ));
 
         res
     }
@@ -822,7 +836,12 @@ pub record GyllirPackageConfiguration {
     {
         if (self._commands[].len != 0us) {
             for _, t in self.targets() {
-                self.checkCommandPlaceholders(self._commands, "commands", self.placeholderValues(t), forInstall-> false);
+                self.checkCommandPlaceholders(
+                    self._commands,
+                    "commands",
+                    self.placeholderValues(t),
+                    forInstall-> false,
+                );
                 break;
             }
         }
@@ -840,7 +859,13 @@ pub record GyllirPackageConfiguration {
      * @throws:
      *    - AssertError: see 'checkPlaceholders'
      * */
-    prv fn checkCommandPlaceholders(self, commands: &CustomCommandList, table: [c8], vars: [[c8] => [c8]], forInstall: bool)
+    prv fn checkCommandPlaceholders(
+        self,
+        commands: &CustomCommandList,
+        table: [c8],
+        vars: [[c8] => [c8]],
+        forInstall: bool,
+    )
         throws AssertError
     {
         for k, c in commands[] {
@@ -869,7 +894,8 @@ pub record GyllirPackageConfiguration {
                 };
 
                 for key in keys if (key !in vars) {
-                    throw copy AssertError(ctx ~ "'" ~ entry.0 ~ "', " ~ self.unknownPlaceholder(key, forInstall-> forInstall));
+                    throw copy AssertError(ctx ~ "'" ~ entry.0 ~ "', "
+                                           ~ self.unknownPlaceholder(key, forInstall-> forInstall));
                 }
             }
         }
@@ -888,19 +914,19 @@ pub record GyllirPackageConfiguration {
             fields:.write(f);
         }
 
-        let targets = self.targets();
+        let targets    = self.targets();
         let dmut names = copy StringStream();
-        let mut first = true;
+        let mut first  = true;
         for k, _ in targets {
             if (!first) { names:.write(", "s8); }
             names:.write(k);
             first = false;
         }
 
-        let msg = "unknown placeholder '{{" ~ key ~ "}}'";
+        let msg    = "unknown placeholder '{{" ~ key ~ "}}'";
         let prefix = "targets.";
         if (key.len > prefix.len && key[0us .. prefix.len] == prefix) {
-            let rest = key[prefix.len .. $];
+            let rest     = key[prefix.len .. $];
             let mut name = rest;
             for i, c in rest if (c == '.'c8) {
                 name = rest[0us .. i];
@@ -923,17 +949,17 @@ pub record GyllirPackageConfiguration {
             let target = "target.";
             if (key.len > target.len && key[0us .. target.len] == target) {
                 return msg ~ ", an install command runs once for the whole package, not for a target being built, "
-                    ~ "name the target instead: targets.<name>." ~ key[target.len .. $];
+                       ~ "name the target instead: targets.<name>." ~ key[target.len .. $];
             }
 
             return msg ~ ", expecting one of: name, version, version.major, version.minor, version.patch, license, "
-                ~ "description, authors, prefix, or targets.<name>.<field>, with <field> one of: " ~ fields[]
-                ~ " and <name> one of: " ~ names[];
+                   ~ "description, authors, prefix, or targets.<name>.<field>, with <field> one of: " ~ fields[]
+                   ~ " and <name> one of: " ~ names[];
         }
 
         msg ~ ", expecting one of: name, version, version.major, version.minor, version.patch, license, description, "
-            ~ "authors, target.<field>, or targets.<name>.<field>, with <field> one of: " ~ fields[]
-            ~ " and <name> one of: " ~ names[]
+        ~ "authors, target.<field>, or targets.<name>.<field>, with <field> one of: " ~ fields[]
+        ~ " and <name> one of: " ~ names[]
     }
 
     /**
@@ -973,11 +999,13 @@ pub record GyllirPackageConfiguration {
             self:.parseCompiler(c);
         } else if let Ok(Str(value-> c)) = d["compiler"]? {
             if (root) {
-                throw copy AssertError("'compiler = \"" ~ c ~ "\"' is not read anymore, a binary is named by the '[compiler]' "
+                throw copy AssertError("'compiler = \"" ~ c
+                                       ~ "\"' is not read anymore, a binary is named by the '[compiler]' "
                                        ~ "table: [compiler]\nbin = \"" ~ c ~ "\"");
             }
 
-            self._ignored ~= ["'compiler = \"" ~ c ~ "\"' is not read anymore, it is ignored: the package is built with "
+            self._ignored ~= ["'compiler = \"" ~ c
+                              ~ "\"' is not read anymore, it is ignored: the package is built with "
                               ~ "the compiler of the root package"];
         } else if ("compiler" in d) {
             throw copy AssertError("'compiler' must be a table, pinning a release or naming a binary, for example: "
@@ -1029,31 +1057,33 @@ pub record GyllirPackageConfiguration {
             gyllir::config::errors::rejectUnknown(g, "'[gyllir]', ", "version");
         }
 
-        gyllir::config::errors::rejectUnknown(d,
-                                              "",
-                                              "name",
-                                              "license",
-                                              "description",
-                                              "compiler",
-                                              "package-root",
-                                              "test-root",
-                                              "tests",
-                                              "type",
-                                              "registry",
-                                              "version",
-                                              "authors",
-                                              "libraries",
-                                              "flags",
-                                              "host-provided",
-                                              "exports",
-                                              "output-dir",
-                                              "dependencies",
-                                              "targets",
-                                              "commands",
-                                              "install",
-                                              "std",
-                                              "gyllir",
-                                              "verify");
+        gyllir::config::errors::rejectUnknown(
+            d,
+            "",
+            "name",
+            "license",
+            "description",
+            "compiler",
+            "package-root",
+            "test-root",
+            "tests",
+            "type",
+            "registry",
+            "version",
+            "authors",
+            "libraries",
+            "flags",
+            "host-provided",
+            "exports",
+            "output-dir",
+            "dependencies",
+            "targets",
+            "commands",
+            "install",
+            "std",
+            "gyllir",
+            "verify",
+        );
     }
 
     /**
@@ -1071,13 +1101,14 @@ pub record GyllirPackageConfiguration {
     {
         if ("gyllir" !in d) { return; }
 
-        let ctx = "'[gyllir]', ";
+        let ctx     = "'[gyllir]', ";
         let example = "version = \"" ~ __GYLLIR_VERSION__ ~ "\"";
         if let Ok(g: &Dict) = d["gyllir"]? {
             if let Ok(v) = g["version"]? {
                 self._gyllirVersion = Version(v, entry-> ctx ~ "'version'");
             } else {
-                throw copy AssertError(ctx ~ "missing entry 'version', the release of gyllir the package is written for, "
+                throw copy AssertError(ctx
+                                       ~ "missing entry 'version', the release of gyllir the package is written for, "
                                        ~ "for example: " ~ example);
             }
 
@@ -1087,8 +1118,8 @@ pub record GyllirPackageConfiguration {
 
             self._hasGyllirVersion = true;
         } else {
-            throw copy AssertError("'gyllir' must be a table, declaring the release of gyllir the package is written for: "
-                                   ~ "[gyllir]\n" ~ example);
+            throw copy AssertError("'gyllir' must be a table, declaring the release of gyllir the package is written "
+                                   ~ "for: " ~ "[gyllir]\n" ~ example);
         }
     }
 
@@ -1098,7 +1129,8 @@ pub record GyllirPackageConfiguration {
      * @returns: the package requires a later release of gyllir than the running one
      * */
     prv fn requiresGyllir(self, gyllir: Version)-> [c8] {
-        "the package requires gyllir " ~ self._gyllirVersion[] ~ " or later ('[gyllir]' table), this is gyllir " ~ gyllir[]
+        "the package requires gyllir " ~ self._gyllirVersion[] ~ " or later ('[gyllir]' table), this is gyllir "
+        ~ gyllir[]
     }
 
     /**
@@ -1119,11 +1151,13 @@ pub record GyllirPackageConfiguration {
 
         if ("bin" in d) {
             if ("version" in d) {
-                throw copy AssertError(ctx ~ "'version' installs a release, 'bin' names a binary, declare only one of them");
+                throw copy AssertError(ctx
+                                       ~ "'version' installs a release, 'bin' names a binary, declare only one of them");
             }
 
             if ("name" in d) {
-                throw copy AssertError(ctx ~ "'name' selects the compiler 'version' installs, it is not read with 'bin'");
+                throw copy AssertError(ctx
+                                       ~ "'name' selects the compiler 'version' installs, it is not read with 'bin'");
             }
 
             self._compilerBin = self.readString(d, "bin", default-> "", example-> "bin = \"gyc\"");
@@ -1138,7 +1172,9 @@ pub record GyllirPackageConfiguration {
         if let Ok(v) = d["version"]? {
             self._compilerVersion = Version(v, entry-> ctx ~ "'version'");
         } else {
-            throw copy AssertError(ctx ~ "missing entry 'version' or 'bin', for example: version = \"1.18.0\", or bin = \"gyc\"");
+            throw copy AssertError(ctx
+                                   ~ "missing entry 'version' or 'bin', for example: version = \"1.18.0\", or bin = "
+                                   ~ "\"gyc\"");
         }
 
         if ("name" in d) {
@@ -1164,7 +1200,7 @@ pub record GyllirPackageConfiguration {
         }
 
         // it names a directory of the cache, and a release to download
-        let name = self._compilerVersion[];
+        let name      = self._compilerVersion[];
         let mut valid = !self._compilerVersion.isIgnore() && name != "" && name[0] != '.';
         for c in name {
             if (!std::char::isAlpha(c) && !std::char::isDigit(c) && c != '.' && c != '-' && c != '_') {

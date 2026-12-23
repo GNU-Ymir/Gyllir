@@ -6,8 +6,9 @@ use gyllir::config::version::filter;
 use gyllir::repo::{builder, cache, cleaner, defaults, manager, runner, toolchain};
 use gyllir::utils::{errors, git};
 
-use std::{config, config::json, fs};
-use std::concurrency;
+use std::{concurrency, fs};
+use std::config;
+use std::config::json;
 
 /**
  * The library targets of a package as 'resolveDependency' would compute them: every declared
@@ -34,8 +35,10 @@ __test to_version_list_dedups_and_skips_detached {
     assert(versions.len == 3us, "expected 3 unique, non-detached versions");
     assert(versions[0]._1 == "master" && versions[0]._0[] == "master", "unexpected first entry");
     assert(versions[1]._1 == "v1.0.0" && versions[1]._0[] == "1.0.0", "unexpected second entry");
-    assert(versions[2]._1 == "v2.0.0" && versions[2]._0[] == "2.0.0",
-           "unexpected third entry (duplicate v1.0.0 should be dropped)");
+    assert(
+        versions[2]._1 == "v2.0.0" && versions[2]._0[] == "2.0.0",
+        "unexpected third entry (duplicate v1.0.0 should be dropped)",
+    );
 }
 
 __test to_version_list_empty_input {
@@ -58,8 +61,10 @@ __test run_process_missing_command_reports_failure {
     // runProcess() on a command that doesn't exist reports failure rather than throwing
     let mgr = copy GyllirManager(copy ["gyllir", "clean"]);
 
-    assert(!mgr.runProcess("this-command-does-not-exist-xyz", []),
-           "a missing command should report failure, not throw");
+    assert(
+        !mgr.runProcess("this-command-does-not-exist-xyz", []),
+        "a missing command should report failure, not throw",
+    );
 }
 
 /*!
@@ -83,15 +88,19 @@ __test local_dependency_symlinked_built_and_exported {
 
     let (includes, links) = RepoBuilder(app, mkBuildArgs(), cfg, soleTarget(cfg), forUnitTest-> false).run(alias mgr);
 
-    assert(fs::isLink(app.push(defaults::__DEPENCY_DIR__).push("mylib")),
-           "a local dependency should be symlinked into .deps");
+    assert(
+        fs::isLink(app.push(defaults::__DEPENCY_DIR__).push("mylib")),
+        "a local dependency should be symlinked into .deps",
+    );
     assert(hasFile(lib, libFile("mylib")), "the dependency should have been built");
 
     assert(includes.len == 2us, "both the dependency root file and the project's own should be exported");
     // the dependency is built through its symlink, so it exports paths rooted in ".deps"
     let depPath = app.push(defaults::__DEPENCY_DIR__).push("mylib");
-    assert(includes[0] == depPath.push(defaults::__SRC_DIR__).push(defaults::__LIB_FILE__),
-           "unexpected dependency root file");
+    assert(
+        includes[0] == depPath.push(defaults::__SRC_DIR__).push(defaults::__LIB_FILE__),
+        "unexpected dependency root file",
+    );
     assert(links.len == 1us && links[0] == depPath.push(libFile("mylib")), "the dependency archive should be linked");
     assert(hasFile(app, "myapp"), "the executable should be produced");
 }
@@ -101,9 +110,11 @@ __test dependency_is_compiled_with_the_version_of_its_package {
     // the dependency with the version it is resolved at, here its tag, a cte assert failing to
     // compile otherwise
     let lib = mkLibraryProject();
-    writeSource(lib.push(defaults::__SRC_DIR__).push(defaults::__LIB_FILE__),
-                "pub mod .helper;\n\npub fn root()-> i32 {\n"
-                ~ "    cte assert(__pragma!version_value(PACKAGE_VERSION) == \"2.3.4\");\n    42\n}\n");
+    writeSource(
+        lib.push(defaults::__SRC_DIR__).push(defaults::__LIB_FILE__),
+        "pub mod .helper;\n\npub fn root()-> i32 {\n"
+        ~ "    cte assert(__pragma!version_value(PACKAGE_VERSION) == \"2.3.4\");\n    42\n}\n",
+    );
     let dmut libCfg = mkConfig("mylib", "library");
     libCfg:.setVersion(Version(2u32, 3u32, 4u32));
     writeToml(lib, libCfg);
@@ -111,8 +122,10 @@ __test dependency_is_compiled_with_the_version_of_its_package {
     GitManager(cwd-> lib).createTag("v2.3.4");
 
     let app = mkExecutableProject("myapp");
-    writeSource(app.push(defaults::__SRC_DIR__).push(defaults::__MAIN_FILE__),
-                "fn main() {\n    cte assert(__pragma!version_value(PACKAGE_VERSION) == \"1.0.0\");\n}\n");
+    writeSource(
+        app.push(defaults::__SRC_DIR__).push(defaults::__MAIN_FILE__),
+        "fn main() {\n    cte assert(__pragma!version_value(PACKAGE_VERSION) == \"1.0.0\");\n}\n",
+    );
     let cfg      = mkConfigWithDependency("myapp", "executable", "mylib", lib, version-> ">=2.0.0");
     let dmut mgr = copy GyllirManager(copy ["gyllir", "build"]);
 
@@ -135,8 +148,10 @@ __test resolving_dependency_twice_reuses_symlink {
     RepoBuilder(app, mkBuildArgs(), cfg, soleTarget(cfg), forUnitTest-> false).run(alias mgr);
     RepoBuilder(app, mkBuildArgs(), cfg, soleTarget(cfg), forUnitTest-> false).run(alias mgr);
 
-    assert(fs::isLink(app.push(defaults::__DEPENCY_DIR__).push("mylib")),
-           "the dependency symlink should still be there");
+    assert(
+        fs::isLink(app.push(defaults::__DEPENCY_DIR__).push("mylib")),
+        "the dependency symlink should still be there",
+    );
     assert(hasFile(app, "myapp"), "the executable should be produced");
 }
 
@@ -365,8 +380,10 @@ __test update_of_one_dependency_leaves_the_others_alone {
     buildWithLock(app, cfg, mkBuildArgs(), update-> copy ["libone"]);
 
     assert(lockedPackage(app, "libone").version == Version(2u32, 0u32, 0u32), "the named dependency should be updated");
-    assert(lockedPackage(app, "libtwo").version == Version(1u32, 0u32, 0u32),
-           "a dependency that was not named should keep the version it was locked at");
+    assert(
+        lockedPackage(app, "libtwo").version == Version(1u32, 0u32, 0u32),
+        "a dependency that was not named should keep the version it was locked at",
+    );
 }
 
 __test lock_file_records_the_transitive_graph {
@@ -396,8 +413,10 @@ __test lock_file_records_the_transitive_graph {
     assert(direct.dependencies[0].path.toStr() == sub.toStr(), "unexpected recorded dependency url");
 
     let indirect = lockedPackage(app, "mysub");
-    assert(indirect.version == Version(1u32, 0u32, 0u32),
-           "the indirect dependency should be locked at its resolved version");
+    assert(
+        indirect.version == Version(1u32, 0u32, 0u32),
+        "the indirect dependency should be locked at its resolved version",
+    );
     assert(indirect.pinned(), "the indirect dependency should be pinned to a commit");
 }
 
@@ -426,8 +445,10 @@ __test package_without_dependency_gains_no_lock_file {
 
     buildWithLock(app, cfg, mkBuildArgs());
 
-    assert(!hasFile(app, defaults::__GYLLIR_LOCK_FILENAME__),
-           "a package with no dependency should not gain a lock file");
+    assert(
+        !hasFile(app, defaults::__GYLLIR_LOCK_FILENAME__),
+        "a package with no dependency should not gain a lock file",
+    );
 }
 
 /**
@@ -493,8 +514,10 @@ __test locked_git_dependency_is_built_without_its_remote {
 
     resolveWithLock(app, cfg);
     assert(readLockFile(app).toToml() == first, "a build honoring the lock file should leave it as it is");
-    assert(resolvedCommitOf(app, "mylib") == lockedPackage(app, "mylib").sha,
-           "the checkout should sit at the pinned commit");
+    assert(
+        resolvedCommitOf(app, "mylib") == lockedPackage(app, "mylib").sha,
+        "the checkout should sit at the pinned commit",
+    );
 }
 
 __test dependency_of_an_older_manifest_is_built {
@@ -502,7 +525,7 @@ __test dependency_of_an_older_manifest_is_built {
     // dependency declaring them is resolved, the entries ignored
     let lib = mkLibraryProject();
     let raw = "compiler = \"gyc\"\n" ~ std::config::toml::dump(mkConfig("mylib", "library").serialize())
-        ~ "\n[std]\nversion = \"*\"\n";
+              ~ "\n[std]\nversion = \"*\"\n";
     writeSource(lib.push(defaults::__GYLLIR_CONFIG_FILENAME__), raw);
     gitInit(lib);
     commitAndTag(lib, "v1.0.0");
@@ -527,9 +550,9 @@ __test locked_mode_honors_the_std_entries_of_an_older_lock_file {
     resolveWithLock(app, cfg);
 
     let lockFile = app.push(defaults::__GYLLIR_LOCK_FILENAME__);
-    let older    = fs::readFile(lockFile)
-        ~ "\n[[package]]\nname = \"std\"\nurl = \"git:git@github.com:GNU-Ymir/yruntime.git\"\nversion = \"1.17.0\"\n"
-        ~ "bundled = true\n";
+    let older = fs::readFile(lockFile)
+                ~ "\n[[package]]\nname = \"std\"\nurl = \"git:git@github.com:GNU-Ymir/yruntime.git\"\nversion = "
+                ~ "\"1.17.0\"\n" ~ "bundled = true\n";
     writeSource(lockFile, older);
 
     let dmut mgr = copy GyllirManager(copy ["gyllir", "build"]);
@@ -559,8 +582,10 @@ __test dropping_the_last_dependency_removes_the_lock_file {
     mgr:.loadLock(app, mkBuildArgs(), dropped);
     mgr.writeLock(app, dropped);
 
-    assert(!hasFile(app, defaults::__GYLLIR_LOCK_FILENAME__),
-           "a lock file with nothing left to lock should be removed");
+    assert(
+        !hasFile(app, defaults::__GYLLIR_LOCK_FILENAME__),
+        "a lock file with nothing left to lock should be removed",
+    );
 }
 
 /*!
@@ -778,8 +803,10 @@ __test unique_paths_drops_duplicate_keeps_first {
     let unique = mgr.uniquePaths(copy [Path("/a/libx.a"), Path("/b/liby.a"), Path("/a/libx.a")]);
 
     assert(unique.len == 2us, "the duplicated path should have been dropped");
-    assert(unique[0] == Path("/a/libx.a") && unique[1] == Path("/b/liby.a"),
-           "the first occurrence of each path should be kept");
+    assert(
+        unique[0] == Path("/a/libx.a") && unique[1] == Path("/b/liby.a"),
+        "the first occurrence of each path should be kept",
+    );
 }
 
 __test select_run_target_single_target_no_name {
@@ -842,8 +869,10 @@ __test select_run_target_multi_target_needs_name {
         a: &AssertError => { msg = a.msg; }
     }
 
-    assert(msg == "'gyllir run' needs the name of a target, declared targets are 'cli', 'mylib', 'tool'",
-           "unexpected error: " ~ msg);
+    assert(
+        msg == "'gyllir run' needs the name of a target, declared targets are 'cli', 'mylib', 'tool'",
+        "unexpected error: " ~ msg,
+    );
 }
 
 /*!
@@ -869,20 +898,28 @@ __test build_targets_produces_artifact_per_target {
 
     assert(hasFile(dir, libFile("mylib")), "the library target should produce its archive");
     assert(hasFile(dir, "cli") && hasFile(dir, "tool"), "both executable targets should produce their binary");
-    assert(hasCacheFile(dir, "cli", defaults::__CACHE_DEBUG_DIR__, "cli.a"),
-           "every target should cache under its own name");
-    assert(hasCacheFile(dir, "mylib", defaults::__CACHE_DEBUG_DIR__, cachedLibFile("mylib")),
-           "every target should cache under its own name");
+    assert(
+        hasCacheFile(dir, "cli", defaults::__CACHE_DEBUG_DIR__, "cli.a"),
+        "every target should cache under its own name",
+    );
+    assert(
+        hasCacheFile(dir, "mylib", defaults::__CACHE_DEBUG_DIR__, cachedLibFile("mylib")),
+        "every target should cache under its own name",
+    );
 }
 
 __test build_targets_recompiles_a_module_when_a_linked_target_changes {
     // A module of a target is recompiled when a source of a target it links changes, the two
     // targets having source directories of their own
     let dir = fs::tempDirectory(prefix-> "gyllir_it_linked_");
-    writeSource(dir.push("lib").push("mylib").addExtension(defaults::__YMIR_EXTENSION__),
-                "pub fn root()-> i32 {\n    42\n}\n");
-    writeSource(dir.push("app").push("cli").addExtension(defaults::__YMIR_EXTENSION__),
-                "use std::io;\nuse mylib;\n\nfn main() {\n    println(mylib::root());\n}\n");
+    writeSource(
+        dir.push("lib").push("mylib").addExtension(defaults::__YMIR_EXTENSION__),
+        "pub fn root()-> i32 {\n    42\n}\n",
+    );
+    writeSource(
+        dir.push("app").push("cli").addExtension(defaults::__YMIR_EXTENSION__),
+        "use std::io;\nuse mylib;\n\nfn main() {\n    println(mylib::root());\n}\n",
+    );
 
     let cfg = GyllirPackageConfiguration(json #{
         "name" : "linked",
@@ -906,8 +943,10 @@ __test build_targets_recompiles_a_module_when_a_linked_target_changes {
         .addExtension(defaults::__YIL_EXTENSION__);
     let fstDate = builder::fileDateOf(yil);
 
-    writeSource(dir.push("lib").push("mylib").addExtension(defaults::__YMIR_EXTENSION__),
-                "pub fn root()-> i32 {\n    43\n}\n");
+    writeSource(
+        dir.push("lib").push("mylib").addExtension(defaults::__YMIR_EXTENSION__),
+        "pub fn root()-> i32 {\n    43\n}\n",
+    );
     mgr:.buildTargets(dir, mkBuildArgs(), cfg, selected);
 
     assert(builder::fileDateOf(yil) != fstDate, "the module using the linked target should be recompiled");
@@ -943,10 +982,14 @@ __test test_builds_and_runs_unittest_per_target {
     let selected      = mgr.selectTargets(cfg, copy Dict());
     let (built, _, _) = mgr:.buildTargets(dir, mkBuildArgs(), cfg, selected, forUnitTest-> true);
 
-    assert(hasFile(dir, "cli.test") && hasFile(dir, "mylib.test") && hasFile(dir, "tool.test"),
-           "every target should produce a unittest executable of its own");
-    assert(hasCacheFile(dir, "tool", defaults::__CACHE_UNIT_DEBUG_DIR__, "tool.a"),
-           "the unittest build has a cache of its own");
+    assert(
+        hasFile(dir, "cli.test") && hasFile(dir, "mylib.test") && hasFile(dir, "tool.test"),
+        "every target should produce a unittest executable of its own",
+    );
+    assert(
+        hasCacheFile(dir, "tool", defaults::__CACHE_UNIT_DEBUG_DIR__, "tool.a"),
+        "the unittest build has a cache of its own",
+    );
 
     assert(mgr.runUnitTests(built, copy Dict()) == 0, "the tests of every target should pass");
 }
@@ -1034,10 +1077,12 @@ __test select_dependency_targets_empty_selection_keeps_all {
     let cfg        = mkMultiTargetConfig();
     let libTargets = libTargetsOf(cfg);
 
-    let selected = mgr.selectDependencyTargets("multi",
-                                               Dependency(VersionFilter(copy ["*"]), Url("local:some/dir")),
-                                               cfg.targets(),
-                                               libTargets);
+    let selected = mgr.selectDependencyTargets(
+        "multi",
+        Dependency(VersionFilter(copy ["*"]), Url("local:some/dir")),
+        cfg.targets(),
+        libTargets,
+    );
 
     assert(selected.len == 1us && "mylib" in selected, "an empty selection should keep every library target");
 }
@@ -1056,8 +1101,10 @@ __test select_dependency_targets_unknown_target_rejected {
         a: &AssertError => { msg = a.msg; }
     }
 
-    assert(msg == "dependency 'multi' links the unknown target 'nope', declared targets are 'cli', 'mylib', 'tool'",
-           "unexpected error: " ~ msg);
+    assert(
+        msg == "dependency 'multi' links the unknown target 'nope', declared targets are 'cli', 'mylib', 'tool'",
+        "unexpected error: " ~ msg,
+    );
 }
 
 __test select_dependency_targets_executable_rejected {
@@ -1093,7 +1140,10 @@ __test link_targets_names_synthesized_target {
     let (includes, links) = RepoBuilder(app, mkBuildArgs(), cfg, soleTarget(cfg), forUnitTest-> false).run(alias mgr);
 
     let depPath = app.push(defaults::__DEPENCY_DIR__).push("mylib");
-    assert(links.len == 1us && links[0] == depPath.push(libFile("mylib")), "the synthesized target should still be linked");
+    assert(
+        links.len == 1us && links[0] == depPath.push(libFile("mylib")),
+        "the synthesized target should still be linked",
+    );
     assert(includes.len == 2us, "both root files should still be exported");
     assert(hasFile(app, "myapp"), "the executable should be produced");
 }
@@ -1124,8 +1174,10 @@ __test override_is_read_on_top_of_the_configuration {
 
     let dmut mgr = copy GyllirManager(copy ["gyllir", "build"]);
     assert(mgr:.loadToml(app).compiler == "/opt/ymir/bin/gyc", "the override should be read on top of gyllir.toml");
-    assert(mgr:.loadToml(app, withOverride-> false).compiler == "brokkr",
-           "the configuration of gyllir.toml alone should not see the override");
+    assert(
+        mgr:.loadToml(app, withOverride-> false).compiler == "brokkr",
+        "the configuration of gyllir.toml alone should not see the override",
+    );
 }
 
 __test override_takes_a_git_dependency_from_a_local_checkout {
@@ -1158,8 +1210,10 @@ __test override_takes_a_git_dependency_from_a_local_checkout {
     assert(hasFile(checkout, libFile("mylib")), "the local checkout should be the one built");
 
     let locked = lockedPackage(app, "mylib");
-    assert(locked.url.type == UrlType::GIT && locked.sha == pinned.sha,
-           "the lock file should not record a resolution the override made");
+    assert(
+        locked.url.type == UrlType::GIT && locked.sha == pinned.sha,
+        "the lock file should not record a resolution the override made",
+    );
 
     fs::removeFile(app.push(defaults::__GYLLIR_OVERRIDE_FILENAME__));
     buildWithLock(app, cfg, mkBuildArgs());
@@ -1214,9 +1268,12 @@ __test local_checkout_refuses_what_is_not_a_directory {
         a: &AssertError => { msg = a.msg; }
     }
 
-    assert(msg == "dependency 'mylib' is taken from '" ~ missing.toStr() ~ "', which is not a directory "
+    assert(
+        msg
+        == "dependency 'mylib' is taken from '" ~ missing.toStr() ~ "', which is not a directory "
            ~ "('local:../gyllir_it_no_such_dir' is read from the directory of the package declaring it)",
-           "unexpected error: " ~ msg);
+        "unexpected error: " ~ msg,
+    );
 
     msg = "";
     {
@@ -1225,8 +1282,10 @@ __test local_checkout_refuses_what_is_not_a_directory {
         a: &AssertError => { msg = a.msg; }
     }
 
-    assert(msg == "dependency 'mylib' is taken from '" ~ missing.toStr() ~ "', which is not a directory",
-           "unexpected error: " ~ msg);
+    assert(
+        msg == "dependency 'mylib' is taken from '" ~ missing.toStr() ~ "', which is not a directory",
+        "unexpected error: " ~ msg,
+    );
 }
 
 __test override_of_a_local_dependency_is_read {
@@ -1243,8 +1302,10 @@ __test override_of_a_local_dependency_is_read {
     let (includes, _) = RepoBuilder(app, mkBuildArgs(), cfg, soleTarget(cfg), forUnitTest-> false).run(alias mgr);
 
     let depPath = app.push(defaults::__DEPENCY_DIR__).push("mylib");
-    assert(includes[0] == depPath.push(defaults::__SRC_DIR__).push("helper").addExtension(defaults::__YMIR_EXTENSION__),
-           "the package root declared by the override of the dependency should be used");
+    assert(
+        includes[0] == depPath.push(defaults::__SRC_DIR__).push("helper").addExtension(defaults::__YMIR_EXTENSION__),
+        "the package root declared by the override of the dependency should be used",
+    );
 }
 
 __test override_of_a_git_dependency_is_ignored {
@@ -1263,34 +1324,40 @@ __test override_of_a_git_dependency_is_ignored {
     let (includes, _) = RepoBuilder(app, mkBuildArgs(), cfg, soleTarget(cfg), forUnitTest-> false).run(alias mgr);
 
     let depPath = app.push(defaults::__DEPENCY_DIR__).push("mylib");
-    assert(includes[0] == depPath.push(defaults::__SRC_DIR__).push(defaults::__LIB_FILE__),
-           "the override committed in a git dependency should not be read");
+    assert(
+        includes[0] == depPath.push(defaults::__SRC_DIR__).push(defaults::__LIB_FILE__),
+        "the override committed in a git dependency should not be read",
+    );
 }
 
 /**
  * @returns: an installer of the fake releases of 'mkFakeGycRelease', into a cache of its own
  * */
 fn fakeInstaller(releases: Path, system: Path)-> CompilerInstaller {
-    CompilerInstaller(cache-> GyllirCache(root-> releases.parent().push("cache")),
-                      system-> system,
-                      releases-> "file://" ~ releases.toStr(),
-                      brokkrReleases-> copy ["file://" ~ releases.toStr()])
+    CompilerInstaller(
+        cache-> GyllirCache(root-> releases.parent().push("cache")),
+        system-> system,
+        releases-> "file://" ~ releases.toStr(),
+        brokkrReleases-> copy ["file://" ~ releases.toStr()],
+    )
 }
 
 __test pinned_compiler_is_installed_and_linked {
     // A '[compiler]' table installs its release in the gyllir cache, linked as '.deps/compiler', and
     // the package is built with it
-    let (releases, system)  = mkFakeGycRelease("1.0.7");
-    let installer           = fakeInstaller(releases, system);
-    let dmut builder        = copy GyllirManager(copy ["gyllir", "build"], installer-> installer);
-    let app                 = mkExecutableProject("myapp");
-    let cfg                 = withCompilerRelease(mkConfig("myapp", "executable"), "1.0.7");
+    let (releases, system) = mkFakeGycRelease("1.0.7");
+    let installer          = fakeInstaller(releases, system);
+    let dmut builder       = copy GyllirManager(copy ["gyllir", "build"], installer-> installer);
+    let app                = mkExecutableProject("myapp");
+    let cfg                = withCompilerRelease(mkConfig("myapp", "executable"), "1.0.7");
 
     builder:.buildTargets(app, mkBuildArgs(), cfg, copy ["myapp" => ()]);
 
     let link = app.push(defaults::__DEPENCY_DIR__).push(defaults::__COMPILER_DEP_NAME__);
-    assert(fs::isLink(link) && fs::readLink(link) == installer.cache.compilerDir("gyc", "1.0.7"),
-           "the release should be linked as .deps/compiler");
+    assert(
+        fs::isLink(link) && fs::readLink(link) == installer.cache.compilerDir("gyc", "1.0.7"),
+        "the release should be linked as .deps/compiler",
+    );
     assert(hasFile(app, "myapp"), "the executable should be produced");
 }
 
@@ -1303,8 +1370,10 @@ __test unpinned_compiler_is_not_linked {
 
     builder:.buildTargets(app, mkBuildArgs(), mkConfig("myapp", "executable"), copy ["myapp" => ()]);
 
-    assert(!fs::exists(app.push(defaults::__DEPENCY_DIR__).push(defaults::__COMPILER_DEP_NAME__), followLink-> false),
-           "nothing should be linked as .deps/compiler");
+    assert(
+        !fs::exists(app.push(defaults::__DEPENCY_DIR__).push(defaults::__COMPILER_DEP_NAME__), followLink-> false),
+        "nothing should be linked as .deps/compiler",
+    );
     assert(installer.cache.load()[].len == 0us, "nothing should be installed");
 }
 
@@ -1326,8 +1395,10 @@ __test dependency_is_built_with_the_compiler_of_the_package {
     assert(hasFile(app, "myapp"), "the executable should be produced");
     let items = installer.cache.load()[];
     assert(items.len == 1us && items[0].version == "1.0.9", "only the release of the package should be installed");
-    assert(!fs::exists(lib.push(defaults::__DEPENCY_DIR__).push(defaults::__COMPILER_DEP_NAME__), followLink-> false),
-           "a dependency should not link a compiler of its own");
+    assert(
+        !fs::exists(lib.push(defaults::__DEPENCY_DIR__).push(defaults::__COMPILER_DEP_NAME__), followLink-> false),
+        "a dependency should not link a compiler of its own",
+    );
 }
 
 /*!
@@ -1348,9 +1419,10 @@ fn producedInRoot(dir: Path)-> [[c8]] {
     let prefix          = ".ymir_";
     let mut res: [[c8]] = [];
     for e in fs::readDir(dir) {
-        let name = e.path.file();
+        let name       = e.path.file();
         let runnerFile = name.len >= prefix.len && name[0us .. prefix.len] == prefix;
-        if (!runnerFile && name !in copy [defaults::__SRC_DIR__, defaults::__TEST_DIR__, ".target", defaults::__DEPENCY_DIR__]) {
+        if (!runnerFile
+            && name !in copy [defaults::__SRC_DIR__, defaults::__TEST_DIR__, ".target", defaults::__DEPENCY_DIR__]) {
             res ~= [name];
         }
     }
@@ -1381,7 +1453,7 @@ __test package_with_output_dir_builds_runs_and_tests_outside_its_root {
     assert(RepoRunner(dir, copy Dict(), cfg, soleTarget(cfg), false).run() == 0, "the executable should run");
     assert(mgr.runUnitTests(built, copy Dict()) == 0, "the unittests should run and pass");
 
-    let produced = producedInRoot(dir);
+    let produced  = producedInRoot(dir);
     let mut shown = "";
     for p in produced { shown = shown ~ " " ~ p; }
     assert(produced == copy ["bin"], "nothing but the output directory should be produced in the root:" ~ shown);
@@ -1411,27 +1483,35 @@ __test library_built_into_output_dir_is_linked_by_its_dependent {
     let (_, links) = RepoBuilder(app, mkBuildArgs(), cfg, soleTarget(cfg), forUnitTest-> false).run(alias mgr);
 
     let depPath = app.push(defaults::__DEPENCY_DIR__).push("mylib");
-    assert(hasFile(lib, "out/lib/" ~ libFile("mylib")) && !hasFile(lib, libFile("mylib")),
-           "the dependency should write its archive to its output directory");
-    assert(links.len == 1us && links[0] == depPath.push("out").push("lib").push(libFile("mylib")),
-           "the archive should be linked from the output directory of the dependency");
+    assert(
+        hasFile(lib, "out/lib/" ~ libFile("mylib")) && !hasFile(lib, libFile("mylib")),
+        "the dependency should write its archive to its output directory",
+    );
+    assert(
+        links.len == 1us && links[0] == depPath.push("out").push("lib").push(libFile("mylib")),
+        "the archive should be linked from the output directory of the dependency",
+    );
     assert(hasFile(app, "myapp"), "the dependent, declaring no output directory, should be produced in its root");
 }
 
 __test output_dir_override_moves_every_target {
     // '--output-dir' moves the artifacts of every target, the library another one links included
-    let multi = mkMultiTargetProject();
+    let multi   = mkMultiTargetProject();
     let mut cfg = mkMultiTargetConfig();
     cfg:.setOutputDirOverride("build/out");
 
     let dmut mgr = copy GyllirManager(copy ["gyllir", "build"]);
     mgr:.buildTargets(multi, mkBuildArgs(), cfg, copy ["cli" => ()]);
 
-    assert(hasFile(multi, "build/out/" ~ libFile("mylib")) && hasFile(multi, "build/out/cli"),
-           "every target should write to the overridden directory, the linked library included");
+    assert(
+        hasFile(multi, "build/out/" ~ libFile("mylib")) && hasFile(multi, "build/out/cli"),
+        "every target should write to the overridden directory, the linked library included",
+    );
     assert(!hasFile(multi, libFile("mylib")) && !hasFile(multi, "cli"), "nothing should be produced in the root");
-    assert(RepoRunner(multi, copy Dict(), cfg, namedTarget(cfg, "cli"), false).run() == 0,
-           "the executable linking the library of the output directory should run");
+    assert(
+        RepoRunner(multi, copy Dict(), cfg, namedTarget(cfg, "cli"), false).run() == 0,
+        "the executable linking the library of the output directory should run",
+    );
 }
 
 /*!
@@ -1459,9 +1539,12 @@ __test host_provided_naming_nothing_selected_rejected {
         r: &RecursiveDependency => { msg = r.msg; }
     }
 
-    assert(msg == "target 'game' leaves 'engin' to its host, but neither selects a dependency nor links a target of "
+    assert(
+        msg
+        == "target 'game' leaves 'engin' to its host, but neither selects a dependency nor links a target of "
            ~ "that name: 'host-provided' names an entry of its 'dependencies' or of its 'targets'",
-           "unexpected error: " ~ msg);
+        "unexpected error: " ~ msg,
+    );
 }
 
 __test host_provided_linked_target_accepted {
@@ -1485,18 +1568,20 @@ __test select_dependency_targets_skips_shared_by_default {
         "cli" : {"type" : "executable"}
     });
 
-    let all = mgr.selectDependencyTargets("multi",
-                                          Dependency(VersionFilter(copy ["*"]), Url("local:some/dir")),
-                                          cfg.targets(),
-                                          libTargetsOf(cfg));
+    let all = mgr.selectDependencyTargets(
+        "multi",
+        Dependency(VersionFilter(copy ["*"]), Url("local:some/dir")),
+        cfg.targets(),
+        libTargetsOf(cfg),
+    );
     assert(all.len == 1us && "engine" in all, "only the static library should be linked by default");
 
-    let named = mgr.selectDependencyTargets("multi",
-                                            Dependency(VersionFilter(copy ["*"]),
-                                                       Url("local:some/dir"),
-                                                       targets-> copy ["game"]),
-                                            cfg.targets(),
-                                            libTargetsOf(cfg));
+    let named = mgr.selectDependencyTargets(
+        "multi",
+        Dependency(VersionFilter(copy ["*"]), Url("local:some/dir"), targets-> copy ["game"]),
+        cfg.targets(),
+        libTargetsOf(cfg),
+    );
     assert(named.len == 1us && "game" in named, "a shared target named by 'link-targets' should be linked");
 }
 
@@ -1505,10 +1590,15 @@ __test shared_target_leaves_host_provided_out {
     // to what links it, along with the shared library itself
     let dir = fs::tempDirectory(prefix-> "gyllir_it_shared_");
     writeSource(dir.push("src-engine").push("engine.yr"), "in engine;\n\npub fn engineValue()-> i32 {\n    40\n}\n");
-    writeSource(dir.push("src-game").push("game.yr"),
-                "in game;\n\nuse engine;\n\npub extern (C) fn game_value()-> i32 {\n    engineValue() + 2\n}\n");
-    writeSource(dir.push("src-host").push("host.yr"),
-                "in host;\n\nextern (C) fn game_value()-> i32;\n\nfn main()-> i32 {\n    if (game_value() == 42) { 0 } else { 1 }\n}\n");
+    writeSource(
+        dir.push("src-game").push("game.yr"),
+        "in game;\n\nuse engine;\n\npub extern (C) fn game_value()-> i32 {\n    engineValue() + 2\n}\n",
+    );
+    writeSource(
+        dir.push("src-host").push("host.yr"),
+        "in host;\n\nextern (C) fn game_value()-> i32;\n\nfn main()-> i32 {\n    if (game_value() == 42) { 0 } else { "
+        ~ "1 }\n}\n",
+    );
 
     let cfg = mkTargetsConfig("proj", json #{
         "engine" : {"type" : "library", "source-dir" : "src-engine", "tests" : false},
@@ -1517,16 +1607,18 @@ __test shared_target_leaves_host_provided_out {
         "host" : {"source-dir" : "src-host", "targets" : ["game"], "tests" : false}
     });
 
-    let dmut mgr = copy GyllirManager(copy ["gyllir", "build"]);
+    let dmut mgr      = copy GyllirManager(copy ["gyllir", "build"]);
     let (_, _, links) = mgr:.buildTargets(dir, mkBuildArgs(), cfg, copy ["game" => ()]);
 
-    assert(links.len == 2us && links[0] == dir.push("libgame.so") && links[1] == dir.push(libFile("engine")),
-           "the shared library and what it leaves to its host should be handed on");
+    assert(
+        links.len == 2us && links[0] == dir.push("libgame.so") && links[1] == dir.push(libFile("engine")),
+        "the shared library and what it leaves to its host should be handed on",
+    );
 
     let dmut nm = copy SubProcess("nm", copy ["--defined-only", "-D", dir.push("libgame.so").toStr()]);
     nm:.start();
     assert(nm:.waitBlocking() == 0, "the shared library should be readable by nm");
-    let dmut out = alias nm.stdout;
+    let dmut out       = alias nm.stdout;
     let mut text: [c8] = [];
     while let Ok(c) = out:.readBlocking!c8()? { text ~= [c]; }
     assert(text.len > 0us, "the shared library should define symbols");
@@ -1575,7 +1667,10 @@ __test select_dependency_targets_static_rejected {
         a: &AssertError => { msg = a.msg; }
     }
 
-    assert(msg == "dependency 'kit' links target 'bundle', which is not a library, a static library is only linked "
+    assert(
+        msg
+        == "dependency 'kit' links target 'bundle', which is not a library, a static library is only linked "
            ~ "by the targets of its own package",
-           "unexpected error: " ~ msg);
+        "unexpected error: " ~ msg,
+    );
 }

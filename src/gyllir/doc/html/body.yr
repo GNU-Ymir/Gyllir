@@ -1,12 +1,10 @@
 in body;
 
-use gyllir::doc::{_, symbols::_, types::_};
+use gyllir::doc::{_, hierarchy, reexport, symbols::_, types::_};
 use gyllir::doc::comment::{node, parser};
-use gyllir::doc::{hierarchy, reexport};
 
-use std::{conv, format, stream};
+use std::{conv, format, fs, stream};
 use std::algorithm::sorting;
-use std::fs;
 
 /**
  * Html body of a page
@@ -53,9 +51,12 @@ pub class HtmlBody over HtmlNode {
      *      class or a trait it does not know
      *    - reexports: the re-exports of the site the page belongs to
      */
-    pub self (project: [c8], module: &Module,
-              graph: &InheritanceGraph = hierarchy::EMPTY_GRAPH,
-              reexports: &ReexportTable = reexport::EMPTY_REEXPORTS)
+    pub self (
+        project: [c8],
+        module: &Module,
+        graph: &InheritanceGraph = hierarchy::EMPTY_GRAPH,
+        reexports: &ReexportTable = reexport::EMPTY_REEXPORTS,
+    )
         with _project = project
         , _module = module
         , _path = Path(module.name, sep-> "::")
@@ -155,12 +156,16 @@ pub class HtmlBody over HtmlNode {
                     " <span class=\"y_protection\">" ~ self.dumpProtection(m.protect) ~ "</span>"
                 };
 
-                formatter::format(alias subModule,
-                                  ressources::SUBMODULE,
-                                  copy ["Url" => url.toStr(sep-> "_"),
-                                        "Name" => formatter::htmlEscape(name),
-                                        "Protection" => prot,
-                                        "Doc" => comm.dumpTextShort()]);
+                formatter::format(
+                    alias subModule,
+                    ressources::SUBMODULE,
+                    copy [
+                        "Url" => url.toStr(sep-> "_"),
+                        "Name" => formatter::htmlEscape(name),
+                        "Protection" => prot,
+                        "Doc" => comm.dumpTextShort(),
+                    ],
+                );
             }
 
             formatter::format(alias stream, ressources::MODULE_TABLE, copy ["Content" => subModule[]]);
@@ -181,23 +186,61 @@ pub class HtmlBody over HtmlNode {
      *    - stream: the stream to populate
      *    - sym: the symbol to dump
      */
-    fn dumpContent(self,
-                   dmut stream: &StringStream,
-                   sym: &Symbol,
-                   templates: [&TemplateParam] = [],
-                   templateTest: [c8] = [],
-                   re: &Symbol = NONE_SYMBOL) {
+    fn dumpContent(
+        self,
+        dmut stream: &StringStream,
+        sym: &Symbol,
+        templates: [&TemplateParam] = [],
+        templateTest: [c8] = [],
+        re: &Symbol = NONE_SYMBOL,
+    ) {
         match sym {
-            r: &Reexported  => self.dumpContent(alias stream, r.target, templates-> templates, templateTest-> templateTest, re-> r);
-            d: &Def         => self.dumpDef(alias stream, d, templates-> templates, templateTest-> templateTest, re-> re);
-            c: &ClassSymbol => self.dumpClass(alias stream, c, templates-> templates, templateTest-> templateTest, re-> re);
-            t: &TraitSymbol => self.dumpTrait(alias stream, t, templates-> templates, templateTest-> templateTest, re-> re);
-            e: &EnumSymbol  => self.dumpEnum(alias stream, e, templates-> templates, templateTest-> templateTest, re-> re);
-            f: &Function    => self.dumpFunction(alias stream, f, templates-> templates, templateTest-> templateTest, re-> re);
-            g: &Global      => self.dumpGlobal(alias stream, g, re-> re);
-            m: &Macro       => self.dumpMacro(alias stream, m, re-> re);
-            u: &UnionSymbol => self.dumpUnion(alias stream, u, templates-> templates, templateTest-> templateTest, re-> re);
-            t: &TagSymbol   => self.dumpTag(alias stream, t, templates-> templates, templateTest-> templateTest, re-> re);
+            r: &Reexported => self.dumpContent(
+                    alias stream,
+                    r.target,
+                    templates-> templates,
+                    templateTest-> templateTest,
+                    re-> r,
+                );
+            d: &Def => self.dumpDef(alias stream, d, templates-> templates, templateTest-> templateTest, re-> re);
+            c: &ClassSymbol => self.dumpClass(
+                    alias stream,
+                    c,
+                    templates-> templates,
+                    templateTest-> templateTest,
+                    re-> re,
+                );
+            t: &TraitSymbol => self.dumpTrait(
+                    alias stream,
+                    t,
+                    templates-> templates,
+                    templateTest-> templateTest,
+                    re-> re,
+                );
+            e: &EnumSymbol => self.dumpEnum(
+                    alias stream,
+                    e,
+                    templates-> templates,
+                    templateTest-> templateTest,
+                    re-> re,
+                );
+            f: &Function => self.dumpFunction(
+                    alias stream,
+                    f,
+                    templates-> templates,
+                    templateTest-> templateTest,
+                    re-> re,
+                );
+            g: &Global => self.dumpGlobal(alias stream, g, re-> re);
+            m: &Macro  => self.dumpMacro(alias stream, m, re-> re);
+            u: &UnionSymbol => self.dumpUnion(
+                    alias stream,
+                    u,
+                    templates-> templates,
+                    templateTest-> templateTest,
+                    re-> re,
+                );
+            t: &TagSymbol => self.dumpTag(alias stream, t, templates-> templates, templateTest-> templateTest, re-> re);
             t: &Template => {
                 for c in t.inners {
                     self.dumpContent(alias stream, c, templates-> t.params, templateTest-> t.test, re-> re);
@@ -249,14 +292,18 @@ pub class HtmlBody over HtmlNode {
             // public modules, the declaration being documented here instead
             let origin = if (self._reexports.isDocumented(r.home)) {
                 let anchor = Path(r.origin, sep-> "::").file();
-                let url    = if (r.home == self._module.name) { "#" ~ anchor } else { index::pageUrl(r.home) ~ "#" ~ anchor };
+                let url = if (r.home == self._module.name) {
+                    "#" ~ anchor
+                } else {
+                    index::pageUrl(r.home) ~ "#" ~ anchor
+                };
                 "<a class=\"symbol-link\" href=\"" ~ esc(url) ~ "\">" ~ esc(r.origin) ~ "</a>"
             } else {
                 "<code>" ~ esc(r.origin) ~ "</code>"
             };
 
-            return "<p class=\"doc-reexport\">Re-exported from " ~ origin ~ "</p>"
-                ~ self.dumpComments(r.doc) ~ self.dumpCommonSymbol(s);
+            return "<p class=\"doc-reexport\">Re-exported from " ~ origin ~ "</p>" ~ self.dumpComments(r.doc)
+                   ~ self.dumpCommonSymbol(s);
         }
 
         self.dumpCommonSymbol(s)
@@ -275,16 +322,18 @@ pub class HtmlBody over HtmlNode {
      *    - protect: its protection, written into the page for the explorer to filter the private
      *      declarations out (see 'res/js/main.js')
      * */
-    fn dumpDeclaration(self,
-                       dmut stream: &StringStream,
-                       kind: [c8],
-                       name: [c8],
-                       code: [c8],
-                       doc: [c8],
-                       templates: [c8] = "",
-                       test: [c8] = "",
-                       members: [c8] = "",
-                       protect: Protection = Protection::PUB) {
+    fn dumpDeclaration(
+        self,
+        dmut stream: &StringStream,
+        kind: [c8],
+        name: [c8],
+        code: [c8],
+        doc: [c8],
+        templates: [c8] = "",
+        test: [c8] = "",
+        members: [c8] = "",
+        protect: Protection = Protection::PUB,
+    ) {
         let dmut inner = copy StringStream();
         formatter::format(alias inner, ressources::INLINE_CODE, copy ["Code" => code]);
         inner:.write(doc);
@@ -292,13 +341,17 @@ pub class HtmlBody over HtmlNode {
             formatter::format(alias inner, ressources::MEMBERS, copy ["Content" => members]);
         }
 
-        formatter::format(alias stream,
-                          ressources::DECLARATION,
-                          copy ["Kind" => kind,
-                                "Protection" => self.dumpProtection(protect),
-                                "Name" => formatter::htmlEscape(name),
-                                "Templates" => self.dumpHeaderTemplates(templates, test),
-                                "Content" => inner[]]);
+        formatter::format(
+            alias stream,
+            ressources::DECLARATION,
+            copy [
+                "Kind" => kind,
+                "Protection" => self.dumpProtection(protect),
+                "Name" => formatter::htmlEscape(name),
+                "Templates" => self.dumpHeaderTemplates(templates, test),
+                "Content" => inner[],
+            ],
+        );
     }
 
     /**
@@ -307,17 +360,32 @@ pub class HtmlBody over HtmlNode {
      *    - stream: the stream to populate
      *    - d: the def to dump
      */
-    fn dumpDef(self, dmut stream: &StringStream, d: &Def, templateTest: [c8] = "", templates: [&TemplateParam] = [], re: &Symbol = NONE_SYMBOL) {
+    fn dumpDef(
+        self,
+        dmut stream: &StringStream,
+        d: &Def,
+        templateTest: [c8] = "",
+        templates: [&TemplateParam] = [],
+        re: &Symbol = NONE_SYMBOL,
+    ) {
         let name       = self.nameOf(d.name, re);
         let tempFormat = self.dumpTemplates(templates);
 
         let end = if d.isValue { " = " ~ esc(d.value) } else { ": " ~ self.dumpType(d.type) };
-        let code = self.dumpTags(d.tags, re-> re) ~ self.dumpProtection(d.protect) ~ " def " ~ esc(name) ~ withSpace(tempFormat) ~ end
-            ~ self.dumpTestLine(templateTest);
+        let code = self.dumpTags(d.tags, re-> re) ~ self.dumpProtection(d.protect) ~ " def " ~ esc(name)
+                   ~ withSpace(tempFormat) ~ end ~ self.dumpTestLine(templateTest);
 
         // a 'def' naming a type is listed with the types, under the kind of that type
-        self.dumpDeclaration(alias stream, index::defKind(d), name, code, self.docOf(d, re),
-                             templates-> tempFormat, test-> templateTest, protect-> d.protect);
+        self.dumpDeclaration(
+            alias stream,
+            index::defKind(d),
+            name,
+            code,
+            self.docOf(d, re),
+            templates-> tempFormat,
+            test-> templateTest,
+            protect-> d.protect,
+        );
     }
 
     /*!
@@ -331,17 +399,19 @@ pub class HtmlBody over HtmlNode {
     /**
      * Dump the html representation of a trait
      * */
-    fn dumpTrait(self,
-                 dmut stream: &StringStream,
-                 tr: &TraitSymbol,
-                 templateTest: [c8] = "",
-                 templates: [&TemplateParam] = [],
-                 re: &Symbol = NONE_SYMBOL) {
+    fn dumpTrait(
+        self,
+        dmut stream: &StringStream,
+        tr: &TraitSymbol,
+        templateTest: [c8] = "",
+        templates: [&TemplateParam] = [],
+        re: &Symbol = NONE_SYMBOL,
+    ) {
         let name       = self.nameOf(tr.name, re);
         let tempFormat = self.dumpTemplates(templates);
 
-        let code = self.dumpTags(tr.tags, re-> re) ~ self.dumpProtection(tr.protect) ~ " trait " ~ esc(name) ~ withSpace(tempFormat)
-            ~ self.dumpBody(templateTest, "");
+        let code = self.dumpTags(tr.tags, re-> re) ~ self.dumpProtection(tr.protect) ~ " trait " ~ esc(name)
+                   ~ withSpace(tempFormat) ~ self.dumpBody(templateTest, "");
 
         // the methods without a body are the ones an implementation has to write, the others have
         // a default it can keep
@@ -351,7 +421,9 @@ pub class HtmlBody over HtmlNode {
         }
 
         let dmut contentStream = copy StringStream();
-        contentStream:.write(graph::traitGraph(self._graph, hierarchy::qualify(tr.name, self.homeOf(re)), self._module.name));
+        contentStream:.write(
+            graph::traitGraph(self._graph, hierarchy::qualify(tr.name, self.homeOf(re)), self._module.name),
+        );
         self.dumpClassAssertions(alias contentStream, tr.asserts);
         if (required.len == 0us) {
             self.dumpClassMethods(alias contentStream, provided);
@@ -361,9 +433,17 @@ pub class HtmlBody over HtmlNode {
         }
         self.dumpClassConditionalMethods(alias contentStream, tr.condMethods);
 
-        self.dumpDeclaration(alias stream, "trait", name, code, self.docOf(tr, re),
-                             templates-> tempFormat, test-> templateTest, members-> contentStream[],
-                             protect-> tr.protect);
+        self.dumpDeclaration(
+            alias stream,
+            "trait",
+            name,
+            code,
+            self.docOf(tr, re),
+            templates-> tempFormat,
+            test-> templateTest,
+            members-> contentStream[],
+            protect-> tr.protect,
+        );
     }
 
     /*!
@@ -380,12 +460,14 @@ pub class HtmlBody over HtmlNode {
      *    - stream: the stream to populate
      *    - c: the class to dump
      */
-    fn dumpClass(self,
-                 dmut stream: &StringStream,
-                 c: &ClassSymbol,
-                 templateTest: [c8] = "",
-                 templates: [&TemplateParam] = [],
-                 re: &Symbol = NONE_SYMBOL) {
+    fn dumpClass(
+        self,
+        dmut stream: &StringStream,
+        c: &ClassSymbol,
+        templateTest: [c8] = "",
+        templates: [&TemplateParam] = [],
+        re: &Symbol = NONE_SYMBOL,
+    ) {
         let name       = self.nameOf(c.name, re);
         let tempFormat = self.dumpTemplates(templates);
 
@@ -415,11 +497,13 @@ pub class HtmlBody over HtmlNode {
             "@abstract\n"
         } else { "" };
 
-        let code = self.dumpTags(c.tags, re-> re) ~ attrs ~ self.dumpProtection(c.protect) ~ " " ~ kind ~ " " ~ esc(name) ~ withSpace(tempFormat)
-            ~ ancestor ~ self.dumpBody(templateTest, impls[]);
+        let code = self.dumpTags(c.tags, re-> re) ~ attrs ~ self.dumpProtection(c.protect) ~ " " ~ kind ~ " "
+                   ~ esc(name) ~ withSpace(tempFormat) ~ ancestor ~ self.dumpBody(templateTest, impls[]);
 
         let dmut contentStream = copy StringStream();
-        contentStream:.write(graph::classGraph(self._graph, hierarchy::qualify(c.name, self.homeOf(re)), self._module.name));
+        contentStream:.write(
+            graph::classGraph(self._graph, hierarchy::qualify(c.name, self.homeOf(re)), self._module.name),
+        );
         self.dumpClassAssertions(alias contentStream, c.asserts);
         self.dumpClassFields(alias contentStream, c.fields);
         self.dumpClassConditionalFields(alias contentStream, c.condFields);
@@ -432,9 +516,17 @@ pub class HtmlBody over HtmlNode {
         self.dumpClassTemplateMethods(alias contentStream, c.templateMethods);
         self.dumpClassImplementations(alias contentStream, c.implements);
 
-        self.dumpDeclaration(alias stream, kind, name, code, self.docOf(c, re),
-                             templates-> tempFormat, test-> templateTest, members-> contentStream[],
-                             protect-> c.protect);
+        self.dumpDeclaration(
+            alias stream,
+            kind,
+            name,
+            code,
+            self.docOf(c, re),
+            templates-> tempFormat,
+            test-> templateTest,
+            members-> contentStream[],
+            protect-> c.protect,
+        );
     }
 
     /**
@@ -465,9 +557,11 @@ pub class HtmlBody over HtmlNode {
         }
 
         if (innerStream[].len != 0us)
-            formatter::format(alias stream,
-                              ressources::MEMBER_HEAD,
-                              copy ["Kind" => "Assertions", "Content" => innerStream[]]);
+            formatter::format(
+                alias stream,
+                ressources::MEMBER_HEAD,
+                copy ["Kind" => "Assertions", "Content" => innerStream[]],
+            );
     }
 
     /*!
@@ -493,9 +587,11 @@ pub class HtmlBody over HtmlNode {
         }
 
         if (innerStream[].len != 0us)
-            formatter::format(alias stream,
-                              ressources::MEMBER_HEAD,
-                              copy ["Kind" => "Constructors", "Content" => innerStream[]]);
+            formatter::format(
+                alias stream,
+                ressources::MEMBER_HEAD,
+                copy ["Kind" => "Constructors", "Content" => innerStream[]],
+            );
     }
 
     /**
@@ -513,9 +609,11 @@ pub class HtmlBody over HtmlNode {
         }
 
         if (innerStream[].len != 0us)
-            formatter::format(alias stream,
-                              ressources::MEMBER_HEAD,
-                              copy ["Kind" => "Conditional Constructors", "Content" => innerStream[]]);
+            formatter::format(
+                alias stream,
+                ressources::MEMBER_HEAD,
+                copy ["Kind" => "Conditional Constructors", "Content" => innerStream[]],
+            );
     }
 
     /**
@@ -535,9 +633,11 @@ pub class HtmlBody over HtmlNode {
         }
 
         if (innerStream[].len != 0us)
-            formatter::format(alias stream,
-                              ressources::MEMBER_HEAD,
-                              copy ["Kind" => "Template Constructors", "Content" => innerStream[]]);
+            formatter::format(
+                alias stream,
+                ressources::MEMBER_HEAD,
+                copy ["Kind" => "Template Constructors", "Content" => innerStream[]],
+            );
     }
 
     /*!
@@ -563,9 +663,11 @@ pub class HtmlBody over HtmlNode {
         }
 
         if (innerStream[].len != 0)
-            formatter::format(alias stream,
-                              ressources::MEMBER_HEAD,
-                              copy ["Kind" => "Fields", "Content" => innerStream[]]);
+            formatter::format(
+                alias stream,
+                ressources::MEMBER_HEAD,
+                copy ["Kind" => "Fields", "Content" => innerStream[]],
+            );
     }
 
     /**
@@ -583,9 +685,11 @@ pub class HtmlBody over HtmlNode {
         }
 
         if (innerStream[].len != 0)
-            formatter::format(alias stream,
-                              ressources::MEMBER_HEAD,
-                              copy ["Kind" => "Conditional Fields", "Content" => innerStream[]]);
+            formatter::format(
+                alias stream,
+                ressources::MEMBER_HEAD,
+                copy ["Kind" => "Conditional Fields", "Content" => innerStream[]],
+            );
     }
 
     /**
@@ -596,17 +700,24 @@ pub class HtmlBody over HtmlNode {
 
         let value = if (field.defaultValue.len != 0) { " = " ~ esc(field.defaultValue) } else { "" };
 
-        let type = self.dumpType(field.type);
+        let type  = self.dumpType(field.type);
         let typed = if (type.len != 0us) { ": " ~ type } else { "" };
 
         let isMut = if (field.isMut) { " mut" } else if field.isDMut { " dmut" } else { "" };
         let isRef = if (field.isRef) { " ref" } else { "" };
 
-        let code = self.dumpTags(field.tags) ~ self.dumpProtection(field.protect) ~ " let" ~ isRef ~ isMut ~ " " ~ esc(field.name) ~ typed ~ value
-            ~ ";" ~ self.dumpTestLine(templateTest);
+        let code = self.dumpTags(field.tags) ~ self.dumpProtection(field.protect) ~ " let" ~ isRef ~ isMut ~ " "
+                   ~ esc(field.name) ~ typed ~ value ~ ";" ~ self.dumpTestLine(templateTest);
 
-        self.dumpDeclaration(alias stream, "let", field.name, code, self.dumpCommonSymbol(field), test-> templateTest,
-                             protect-> field.protect);
+        self.dumpDeclaration(
+            alias stream,
+            "let",
+            field.name,
+            code,
+            self.dumpCommonSymbol(field),
+            test-> templateTest,
+            protect-> field.protect,
+        );
     }
 
     /*!
@@ -632,9 +743,11 @@ pub class HtmlBody over HtmlNode {
         }
 
         if (innerStream[].len != 0us)
-            formatter::format(alias stream,
-                              ressources::MEMBER_HEAD,
-                              copy ["Kind" => label, "Content" => innerStream[]]);
+            formatter::format(
+                alias stream,
+                ressources::MEMBER_HEAD,
+                copy ["Kind" => label, "Content" => innerStream[]],
+            );
     }
 
     /**
@@ -644,15 +757,17 @@ pub class HtmlBody over HtmlNode {
     fn dumpClassImplementations(self, dmut stream: &StringStream, impls: [(&Type, [c8], [&Method])]) {
         for im in impls if ((im.2).len != 0us) {
             let dmut innerStream = copy StringStream();
-            let traitHtml = self.dumpType(im.0, andClass-> false);
+            let traitHtml        = self.dumpType(im.0, andClass-> false);
             for m in im.2 {
                 self.dumpMethod(alias innerStream, m, defaultOf-> traitHtml);
             }
 
             if (innerStream[].len != 0us)
-                formatter::format(alias stream,
-                                  ressources::MEMBER_HEAD,
-                                  copy ["Kind" => "impl " ~ esc(shortTypeName(typeFullName(im.0))), "Content" => innerStream[]]);
+                formatter::format(
+                    alias stream,
+                    ressources::MEMBER_HEAD,
+                    copy ["Kind" => "impl " ~ esc(shortTypeName(typeFullName(im.0))), "Content" => innerStream[]],
+                );
         }
     }
 
@@ -671,9 +786,11 @@ pub class HtmlBody over HtmlNode {
         }
 
         if (innerStream[].len != 0us)
-            formatter::format(alias stream,
-                              ressources::MEMBER_HEAD,
-                              copy ["Kind" => "Conditional Methods", "Content" => innerStream[]]);
+            formatter::format(
+                alias stream,
+                ressources::MEMBER_HEAD,
+                copy ["Kind" => "Conditional Methods", "Content" => innerStream[]],
+            );
     }
 
     /**
@@ -693,9 +810,11 @@ pub class HtmlBody over HtmlNode {
         }
 
         if (innerStream[].len != 0us)
-            formatter::format(alias stream,
-                              ressources::MEMBER_HEAD,
-                              copy ["Kind" => "Template Methods", "Content" => innerStream[]]);
+            formatter::format(
+                alias stream,
+                ressources::MEMBER_HEAD,
+                copy ["Kind" => "Template Methods", "Content" => innerStream[]],
+            );
     }
 
     /*!
@@ -709,12 +828,14 @@ pub class HtmlBody over HtmlNode {
     /**
      * Dump the html representation of a function
      */
-    fn dumpFunction(self,
-                    dmut stream: &StringStream,
-                    func: &Function,
-                    templateTest: [c8] = "",
-                    templates: [&TemplateParam] = [],
-                    re: &Symbol = NONE_SYMBOL) {
+    fn dumpFunction(
+        self,
+        dmut stream: &StringStream,
+        func: &Function,
+        templateTest: [c8] = "",
+        templates: [&TemplateParam] = [],
+        re: &Symbol = NONE_SYMBOL,
+    ) {
         let name       = self.nameOf(func.name, re);
         let tempFormat = self.dumpTemplates(templates);
 
@@ -731,23 +852,34 @@ pub class HtmlBody over HtmlNode {
         if (func.isCVariadic) params ~= ["..."];
 
         let keyword = if (func.isYield) { "yield" } else if (func.isAsync) { "async" } else { "fn" };
-        let head = self.dumpProtection(func.protect) ~ dumpLinkage(func.isExtern, func.linkage) ~ " " ~ keyword ~ " " ~ esc(name)
-            ~ withSpace(tempFormat, after-> true);
-        let ret  = producedType(func.retType, func.isYield, func.isAsync);
-        let code = self.dumpTags(func.tags, re-> re) ~ attrs ~ self.signature(head, params, ")-> " ~ self.dumpType(ret), func.throwers, templateTest);
+        let head = self.dumpProtection(func.protect) ~ dumpLinkage(func.isExtern, func.linkage) ~ " " ~ keyword ~ " "
+                   ~ esc(name) ~ withSpace(tempFormat, after-> true);
+        let ret = producedType(func.retType, func.isYield, func.isAsync);
+        let code = self.dumpTags(func.tags, re-> re) ~ attrs
+                   ~ self.signature(head, params, ")-> " ~ self.dumpType(ret), func.throwers, templateTest);
 
-        self.dumpDeclaration(alias stream, "fn", name, code, self.docOf(func, re),
-                             templates-> tempFormat, test-> templateTest, protect-> func.protect);
+        self.dumpDeclaration(
+            alias stream,
+            "fn",
+            name,
+            code,
+            self.docOf(func, re),
+            templates-> tempFormat,
+            test-> templateTest,
+            protect-> func.protect,
+        );
     }
 
     /**
      * Dump the html representation of a constructor
      * */
-    fn dumpCtor(self,
-                dmut stream: &StringStream,
-                ctor: &Ctor,
-                templateTest: [c8] = "",
-                templates: [&TemplateParam] = []) {
+    fn dumpCtor(
+        self,
+        dmut stream: &StringStream,
+        ctor: &Ctor,
+        templateTest: [c8] = "",
+        templates: [&TemplateParam] = [],
+    ) {
         if (!self._reexports.isShown(ctor)) return;
 
         let name       = Path(ctor.name, sep-> "::");
@@ -762,19 +894,29 @@ pub class HtmlBody over HtmlNode {
         let head = self.dumpProtection(ctor.protect) ~ " self" ~ rename ~ withSpace(tempFormat) ~ " ";
         let code = self.dumpTags(ctor.tags) ~ attrs ~ self.signature(head, params, ")", ctor.throwers, templateTest);
 
-        self.dumpDeclaration(alias stream, "ctor", name.file(), code, self.dumpCommonSymbol(ctor),
-                             templates-> tempFormat, test-> templateTest, protect-> ctor.protect);
+        self.dumpDeclaration(
+            alias stream,
+            "ctor",
+            name.file(),
+            code,
+            self.dumpCommonSymbol(ctor),
+            templates-> tempFormat,
+            test-> templateTest,
+            protect-> ctor.protect,
+        );
     }
 
     /**
      * Dump the html representation of a method
      * */
-    fn dumpMethod(self,
-                  dmut stream: &StringStream,
-                  method: &Method,
-                  templateTest: [c8] = "",
-                  templates: [&TemplateParam] = [],
-                  defaultOf: [c8] = "") {
+    fn dumpMethod(
+        self,
+        dmut stream: &StringStream,
+        method: &Method,
+        templateTest: [c8] = "",
+        templates: [&TemplateParam] = [],
+        defaultOf: [c8] = "",
+    ) {
         if (!self._reexports.isShown(method)) return;
 
         let name       = Path(method.name, sep-> "::");
@@ -801,17 +943,27 @@ pub class HtmlBody over HtmlNode {
         for f in method.parameters { params ~= [self.dumpParameter(f)]; }
 
         let keyword = if (method.isYield) { "yield" } else if (method.isAsync) { "async" } else { "fn" };
-        let head = self.dumpProtection(method.protect) ~ " " ~ keyword ~ " " ~ esc(name.file()) ~ withSpace(tempFormat, after-> true);
-        let ret  = producedType(method.retType, method.isYield, method.isAsync);
-        let code = self.dumpTags(method.tags) ~ attrStream[] ~ self.signature(head, params, ")-> " ~ self.dumpType(ret), method.throwers, templateTest);
+        let head = self.dumpProtection(method.protect) ~ " " ~ keyword ~ " " ~ esc(name.file())
+                   ~ withSpace(tempFormat, after-> true);
+        let ret = producedType(method.retType, method.isYield, method.isAsync);
+        let code = self.dumpTags(method.tags) ~ attrStream[]
+                   ~ self.signature(head, params, ")-> " ~ self.dumpType(ret), method.throwers, templateTest);
 
         // a method an impl takes from the defaults of its trait has no body of its own
         let doc = if (method.isDefault && defaultOf.len != 0us) {
             "<p class=\"doc-reexport\">Default implementation of " ~ defaultOf ~ "</p>" ~ self.dumpCommonSymbol(method)
         } else { self.dumpCommonSymbol(method) };
 
-        self.dumpDeclaration(alias stream, "fn", name.file(), code, doc,
-                             templates-> tempFormat, test-> templateTest, protect-> method.protect);
+        self.dumpDeclaration(
+            alias stream,
+            "fn",
+            name.file(),
+            code,
+            doc,
+            templates-> tempFormat,
+            test-> templateTest,
+            protect-> method.protect,
+        );
     }
 
     /**
@@ -891,12 +1043,14 @@ pub class HtmlBody over HtmlNode {
     /**
      * Dump the html representation of a enum symbol
      * */
-    fn dumpEnum(self,
-                dmut stream: &StringStream,
-                e: &EnumSymbol,
-                templateTest: [c8] = "",
-                templates: [&TemplateParam] = [],
-                re: &Symbol = NONE_SYMBOL) {
+    fn dumpEnum(
+        self,
+        dmut stream: &StringStream,
+        e: &EnumSymbol,
+        templateTest: [c8] = "",
+        templates: [&TemplateParam] = [],
+        re: &Symbol = NONE_SYMBOL,
+    ) {
         let name       = self.nameOf(e.name, re);
         let tempFormat = self.dumpTemplates(templates);
 
@@ -904,17 +1058,25 @@ pub class HtmlBody over HtmlNode {
             ": " ~ self.dumpType(en.proxy, withMut-> false)
         } else { "" };
 
-        let code = self.dumpTags(e.tags, re-> re) ~ self.dumpProtection(e.protect) ~ " enum " ~ esc(name) ~ withSpace(tempFormat) ~ type
-            ~ self.dumpTestLine(templateTest);
+        let code = self.dumpTags(e.tags, re-> re) ~ self.dumpProtection(e.protect) ~ " enum " ~ esc(name)
+                   ~ withSpace(tempFormat) ~ type ~ self.dumpTestLine(templateTest);
 
         let dmut contentStream = copy StringStream();
         for c in e.fields {
             self.dumpDeclaration(alias contentStream, "let", c.0, esc(c.0) ~ " = " ~ esc(c.1), self.dumpComments(c.2));
         }
 
-        self.dumpDeclaration(alias stream, "enum", name, code, self.docOf(e, re),
-                             templates-> tempFormat, test-> templateTest, members-> contentStream[],
-                             protect-> e.protect);
+        self.dumpDeclaration(
+            alias stream,
+            "enum",
+            name,
+            code,
+            self.docOf(e, re),
+            templates-> tempFormat,
+            test-> templateTest,
+            members-> contentStream[],
+            protect-> e.protect,
+        );
     }
 
     /*!
@@ -934,9 +1096,18 @@ pub class HtmlBody over HtmlNode {
         let dmut codeStream = copy StringStream();
         if (g.isThreadLocal) { codeStream:.write("@thread\n"); }
 
-        let kind = if (g.isStatic) { "static" } else { "lazy" };
+        let kind  = if (g.isStatic) { "static" } else { "lazy" };
         let isMut = if (g.isMutable) { " mut" } else { "" };
-        codeStream:.write(self.dumpTags(g.tags, re-> re), self.dumpProtection(g.protect), dumpLinkage(g.isExtern, g.linkage), " ", kind, isMut, " ", esc(name));
+        codeStream:.write(
+            self.dumpTags(g.tags, re-> re),
+            self.dumpProtection(g.protect),
+            dumpLinkage(g.isExtern, g.linkage),
+            " ",
+            kind,
+            isMut,
+            " ",
+            esc(name),
+        );
         if let a: &AnyType = g.type {
             if (a.name != "") codeStream:.write(": ", self.dumpType(a, withMut-> !g.isMutable));
         } else {
@@ -962,12 +1133,14 @@ pub class HtmlBody over HtmlNode {
     /**
      * Dump the html representation of a union: its members one per line, each with its comment
      * */
-    fn dumpUnion(self,
-                 dmut stream: &StringStream,
-                 u: &UnionSymbol,
-                 templateTest: [c8] = "",
-                 templates: [&TemplateParam] = [],
-                 re: &Symbol = NONE_SYMBOL) {
+    fn dumpUnion(
+        self,
+        dmut stream: &StringStream,
+        u: &UnionSymbol,
+        templateTest: [c8] = "",
+        templates: [&TemplateParam] = [],
+        re: &Symbol = NONE_SYMBOL,
+    ) {
         let name       = self.nameOf(u.name, re);
         let tempFormat = self.dumpTemplates(templates);
 
@@ -976,26 +1149,49 @@ pub class HtmlBody over HtmlNode {
         };
 
         let dmut code = copy StringStream();
-        code:.write(self.dumpTags(u.tags, re-> re), self.dumpProtection(u.protect), " union ", esc(name), withSpace(tempFormat),
-                    ancestor, self.dumpTestLine(templateTest));
+        code:.write(
+            self.dumpTags(u.tags, re-> re),
+            self.dumpProtection(u.protect),
+            " union ",
+            esc(name),
+            withSpace(tempFormat),
+            ancestor,
+            self.dumpTestLine(templateTest),
+        );
 
         let dmut members = copy StringStream();
         for m in u.members {
             let type = self.dumpType(m.0, andClass-> false, withMut-> false);
             code:.write("\n| ", type);
-            self.dumpDeclaration(alias members, "member", shortTypeName(typeFullName(m.0)), "| " ~ type, self.dumpComments(m.1));
+            self.dumpDeclaration(
+                alias members,
+                "member",
+                shortTypeName(typeFullName(m.0)),
+                "| " ~ type,
+                self.dumpComments(m.1),
+            );
         }
         code:.write(";");
 
         let dmut contentStream = copy StringStream();
         if (members[].len != 0us)
-            formatter::format(alias contentStream,
-                              ressources::MEMBER_HEAD,
-                              copy ["Kind" => "Members", "Content" => members[]]);
+            formatter::format(
+                alias contentStream,
+                ressources::MEMBER_HEAD,
+                copy ["Kind" => "Members", "Content" => members[]],
+            );
 
-        self.dumpDeclaration(alias stream, "union", name, code[], self.docOf(u, re),
-                             templates-> tempFormat, test-> templateTest, members-> contentStream[],
-                             protect-> u.protect);
+        self.dumpDeclaration(
+            alias stream,
+            "union",
+            name,
+            code[],
+            self.docOf(u, re),
+            templates-> tempFormat,
+            test-> templateTest,
+            members-> contentStream[],
+            protect-> u.protect,
+        );
     }
 
     /*!
@@ -1009,12 +1205,14 @@ pub class HtmlBody over HtmlNode {
     /**
      * Dump the html representation of a tag declaration: its parameters, then what it declares
      * */
-    fn dumpTag(self,
-               dmut stream: &StringStream,
-               t: &TagSymbol,
-               templateTest: [c8] = "",
-               templates: [&TemplateParam] = [],
-               re: &Symbol = NONE_SYMBOL) {
+    fn dumpTag(
+        self,
+        dmut stream: &StringStream,
+        t: &TagSymbol,
+        templateTest: [c8] = "",
+        templates: [&TemplateParam] = [],
+        re: &Symbol = NONE_SYMBOL,
+    ) {
         let name       = self.nameOf(t.name, re);
         let tempFormat = self.dumpTemplates(templates ~ t.templates);
         let test       = if (t.test.len != 0us) { t.test } else { templateTest };
@@ -1022,7 +1220,8 @@ pub class HtmlBody over HtmlNode {
         let mut params: [[c8]] = [];
         for f in t.parameters { params ~= [self.dumpParameter(f)]; }
 
-        let head = self.dumpTags(t.tags, re-> re) ~ self.dumpProtection(t.protect) ~ " tag " ~ esc(name) ~ withSpace(tempFormat, after-> true);
+        let head = self.dumpTags(t.tags, re-> re) ~ self.dumpProtection(t.protect) ~ " tag " ~ esc(name)
+                   ~ withSpace(tempFormat, after-> true);
         let code = self.signature(if (tempFormat.len == 0us) { head ~ " " } else { head }, params, ")", [], test);
 
         let dmut ctors = copy StringStream();
@@ -1036,17 +1235,29 @@ pub class HtmlBody over HtmlNode {
 
         let dmut contentStream = copy StringStream();
         if (ctors[].len != 0us)
-            formatter::format(alias contentStream,
-                              ressources::MEMBER_HEAD,
-                              copy ["Kind" => "Constructors", "Content" => ctors[]]);
+            formatter::format(
+                alias contentStream,
+                ressources::MEMBER_HEAD,
+                copy ["Kind" => "Constructors", "Content" => ctors[]],
+            );
         if (decls[].len != 0us)
-            formatter::format(alias contentStream,
-                              ressources::MEMBER_HEAD,
-                              copy ["Kind" => "Declarations", "Content" => decls[]]);
+            formatter::format(
+                alias contentStream,
+                ressources::MEMBER_HEAD,
+                copy ["Kind" => "Declarations", "Content" => decls[]],
+            );
 
-        self.dumpDeclaration(alias stream, "tag", name, code, self.docOf(t, re),
-                             templates-> tempFormat, test-> test, members-> contentStream[],
-                             protect-> t.protect);
+        self.dumpDeclaration(
+            alias stream,
+            "tag",
+            name,
+            code,
+            self.docOf(t, re),
+            templates-> tempFormat,
+            test-> test,
+            members-> contentStream[],
+            protect-> t.protect,
+        );
     }
 
     /**
@@ -1059,13 +1270,17 @@ pub class HtmlBody over HtmlNode {
     fn dumpTags(self, tags: [TagUse], re: &Symbol = NONE_SYMBOL)-> [c8] {
         if (tags.len == 0us) return "";
 
-        let home = self.homeOf(re);
+        let home        = self.homeOf(re);
         let dmut stream = copy StringStream();
         stream:.write("#[");
         for i, t in tags {
             if (i != 0us) stream:.write(", ");
             if let Ok((module, anchor)) = self._reexports.tagLocation(t.name, home) {
-                let url = if (module == self._module.name) { "#" ~ anchor } else { index::pageUrl(module) ~ "#" ~ anchor };
+                let url = if (module == self._module.name) {
+                    "#" ~ anchor
+                } else {
+                    index::pageUrl(module) ~ "#" ~ anchor
+                };
                 stream:.write("<a class=\"symbol-link\" href=\"", esc(url), "\">", esc(t.name), "</a>");
             } else {
                 stream:.write(esc(t.name));
@@ -1113,8 +1328,15 @@ pub class HtmlBody over HtmlNode {
         self.dumpMacroCtors(alias contentStream, m.ctors);
         self.dumpMacroRules(alias contentStream, m.rules);
 
-        self.dumpDeclaration(alias stream, "macro", name, code, self.docOf(m, re), members-> contentStream[],
-                             protect-> m.protect);
+        self.dumpDeclaration(
+            alias stream,
+            "macro",
+            name,
+            code,
+            self.docOf(m, re),
+            members-> contentStream[],
+            protect-> m.protect,
+        );
     }
 
     /**
@@ -1129,9 +1351,11 @@ pub class HtmlBody over HtmlNode {
         }
 
         if (innerStream[].len != 0us)
-            formatter::format(alias stream,
-                              ressources::MEMBER_HEAD,
-                              copy ["Kind" => "Constructors", "Content" => innerStream[]]);
+            formatter::format(
+                alias stream,
+                ressources::MEMBER_HEAD,
+                copy ["Kind" => "Constructors", "Content" => innerStream[]],
+            );
     }
 
     /**
@@ -1146,9 +1370,11 @@ pub class HtmlBody over HtmlNode {
         }
 
         if (innerStream[].len != 0us)
-            formatter::format(alias stream,
-                              ressources::MEMBER_HEAD,
-                              copy ["Kind" => "Rules", "Content" => innerStream[]]);
+            formatter::format(
+                alias stream,
+                ressources::MEMBER_HEAD,
+                copy ["Kind" => "Rules", "Content" => innerStream[]],
+            );
     }
 
     /**
@@ -1232,9 +1458,11 @@ pub class HtmlBody over HtmlNode {
                 std::format::format("*({})", self.dumpType(p.child, withMut-> withMut && !type.isDMut))
             }
             m: &MapType => {
-                std::format::format("[{} => {}]",
-                                    self.dumpType(m.key, withMut-> withMut && !type.isDMut),
-                                    self.dumpType(m.value, withMut-> withMut && !type.isDMut))
+                std::format::format(
+                    "[{} => {}]",
+                    self.dumpType(m.key, withMut-> withMut && !type.isDMut),
+                    self.dumpType(m.value, withMut-> withMut && !type.isDMut),
+                )
             }
             r: &RangeType => { std::format::format("..{}", self.dumpType(r.child, withMut-> withMut && !type.isDMut)) }
             g: &GeneratorType => { g.kind ~ "-> " ~ self.dumpType(g.child, withMut-> withMut && !type.isDMut) }
@@ -1456,7 +1684,7 @@ pub class HtmlBody over HtmlNode {
      * */
     fn loadElement(mut self, root: &Symbol, element: &Symbol) {
         match element {
-            Module()      => { self._modules ~= [root]; }
+            Module() => { self._modules ~= [root]; }
             d: &Def if (root of Def) && self.isReexport(d) => {
                 if let Ok(r) = self._reexports.find(hierarchy::qualify(d.name, self._module.name)) {
                     self:.loadReexport(d, r);
@@ -1603,7 +1831,7 @@ fn withSpace(templates: [c8], after: bool = false)-> [c8] {
  * */
 fn splitLines(content: [c8])-> [[c8]] {
     let mut res: [[c8]] = [];
-    let mut start = 0us;
+    let mut start       = 0us;
     for i, c in content {
         if (c == '\n'c8) {
             let l = node::trimWhite(content[start .. i]);
@@ -1656,7 +1884,7 @@ fn typeFullName(type: &Type)-> [c8] {
         c: &ClassType => { return c.fullName; }
         e: &EnumType  => { return e.fullName; }
         a: &AnyType   => { return a.fullName; }
-        _ => {}
+        _             => {}
     }
 
     ""

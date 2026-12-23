@@ -1,7 +1,9 @@
 use gyllir::doc::{loader, types::_};
 use gyllir::doc::symbols::{_, template_::_};
 
-use std::{config, config::json, stream};
+use std::stream;
+use std::config;
+use std::config::json;
 
 __test unknown_kind_loads_as_none {
     // An unrecognized "kind" (or a missing/malformed config) loads as a None symbol
@@ -201,8 +203,10 @@ __test enum_proxy_type_and_fields {
 
     if let e_: &EnumSymbol = e {
         assert(e_.fields.len == 1us, "expected a single field");
-        assert(e_.fields[0]._0 == "RED" && e_.fields[0]._1 == "0" && e_.fields[0]._2 == "the color red",
-               "unexpected field tuple");
+        assert(
+            e_.fields[0]._0 == "RED" && e_.fields[0]._1 == "0" && e_.fields[0]._2 == "the color red",
+            "unexpected field tuple",
+        );
 
         let dmut typeStream = copy StringStream();
         typeStream:.write(e_.type);
@@ -319,63 +323,63 @@ __test load_type_every_kind {
     let l = SymbolLoader();
 
     let f1 = l.load(
-        json #{"kind" : "function", "name" : "f", "ret_type" : {"kind" : "array", "len" : 3, "inner" : {"kind" : "scalar", "name" : "i32"}}}
+        json #{"kind" : "function", "name" : "f", "ret_type" : {"kind" : "array", "len" : 3, "inner" : {"kind" : "scalar", "name" : "i32"}}},
     );
     if let fn1: &Function = f1 {
         assert(fn1.retType of ArrayType, "expected an ArrayType");
     } else assert(false, "expected a Function symbol");
 
     let f2 = l.load(
-        json #{"kind" : "function", "name" : "f", "ret_type" : {"kind" : "tuple", "inners" : [{"kind" : "scalar", "name" : "i32"}]}}
+        json #{"kind" : "function", "name" : "f", "ret_type" : {"kind" : "tuple", "inners" : [{"kind" : "scalar", "name" : "i32"}]}},
     );
     if let fn2: &Function = f2 {
         assert(fn2.retType of TupleType, "expected a TupleType");
     } else assert(false, "expected a Function symbol");
 
     let f3 = l.load(
-        json #{"kind" : "function", "name" : "f", "ret_type" : {"kind" : "map", "key" : {"kind" : "scalar", "name" : "i32"}, "value" : {"kind" : "scalar", "name" : "bool"}}}
+        json #{"kind" : "function", "name" : "f", "ret_type" : {"kind" : "map", "key" : {"kind" : "scalar", "name" : "i32"}, "value" : {"kind" : "scalar", "name" : "bool"}}},
     );
     if let fn3: &Function = f3 {
         assert(fn3.retType of MapType, "expected a MapType");
     } else assert(false, "expected a Function symbol");
 
     let f4 = l.load(
-        json #{"kind" : "function", "name" : "f", "ret_type" : {"kind" : "option", "inner" : {"kind" : "scalar", "name" : "i32"}}}
+        json #{"kind" : "function", "name" : "f", "ret_type" : {"kind" : "option", "inner" : {"kind" : "scalar", "name" : "i32"}}},
     );
     if let fn4: &Function = f4 {
         assert(fn4.retType of OptionType, "expected an OptionType");
     } else assert(false, "expected a Function symbol");
 
     let f5 = l.load(
-        json #{"kind" : "function", "name" : "f", "ret_type" : {"kind" : "pointer", "inner" : {"kind" : "scalar", "name" : "i32"}}}
+        json #{"kind" : "function", "name" : "f", "ret_type" : {"kind" : "pointer", "inner" : {"kind" : "scalar", "name" : "i32"}}},
     );
     if let fn5: &Function = f5 {
         assert(fn5.retType of PointerType, "expected a PointerType");
     } else assert(false, "expected a Function symbol");
 
     let f6 = l.load(
-        json #{"kind" : "function", "name" : "f", "ret_type" : {"kind" : "range", "inner" : {"kind" : "scalar", "name" : "i32"}}}
+        json #{"kind" : "function", "name" : "f", "ret_type" : {"kind" : "range", "inner" : {"kind" : "scalar", "name" : "i32"}}},
     );
     if let fn6: &Function = f6 {
         assert(fn6.retType of RangeType, "expected a RangeType");
     } else assert(false, "expected a Function symbol");
 
     let f7 = l.load(
-        json #{"kind" : "function", "name" : "f", "ret_type" : {"kind" : "slice", "inner" : {"kind" : "scalar", "name" : "i32"}}}
+        json #{"kind" : "function", "name" : "f", "ret_type" : {"kind" : "slice", "inner" : {"kind" : "scalar", "name" : "i32"}}},
     );
     if let fn7: &Function = f7 {
         assert(fn7.retType of SliceType, "expected a SliceType");
     } else assert(false, "expected a Function symbol");
 
     let f8 = l.load(
-        json #{"kind" : "function", "name" : "f", "ret_type" : {"kind" : "enum", "name" : "Color", "proxy" : {"kind" : "scalar", "name" : "u8"}}}
+        json #{"kind" : "function", "name" : "f", "ret_type" : {"kind" : "enum", "name" : "Color", "proxy" : {"kind" : "scalar", "name" : "u8"}}},
     );
     if let fn8: &Function = f8 {
         assert(fn8.retType of EnumType, "expected an EnumType");
     } else assert(false, "expected a Function symbol");
 
     let f9 = l.load(
-        json #{"kind" : "function", "name" : "f", "ret_type" : {"kind" : "record", "name" : "Foo", "mutability" : "dmut"}}
+        json #{"kind" : "function", "name" : "f", "ret_type" : {"kind" : "record", "name" : "Foo", "mutability" : "dmut"}},
     );
     if let fn9: &Function = f9 {
         if let ct: &ClassType = fn9.retType {
@@ -385,7 +389,7 @@ __test load_type_every_kind {
 
     // An unrecognized kind falls back to AnyType, named after the "name" key
     let f10 = l.load(
-        json #{"kind" : "function", "name" : "f", "ret_type" : {"kind" : "something-else", "name" : "Weird"}}
+        json #{"kind" : "function", "name" : "f", "ret_type" : {"kind" : "something-else", "name" : "Weird"}},
     );
     if let fn10: &Function = f10 {
         assert(fn10.retType of AnyType, "expected an AnyType fallback");
@@ -485,7 +489,10 @@ __test load_new_kinds_of_gyc_1_14_4 {
         } else assert(false, "expected a tag");
 
         if let f: &Function = m.childs[2] {
-            assert(f.isYield && f.isAsync && f.isExtern && f.linkage == "C" && f.isCVariadic, "unexpected function attributes");
+            assert(
+                f.isYield && f.isAsync && f.isExtern && f.linkage == "C" && f.isCVariadic,
+                "unexpected function attributes",
+            );
             if let g: &GeneratorType = f.retType {
                 assert(g.kind == "yield" && g.child of ScalarType, "unexpected generator type");
             } else assert(false, "expected a generator type");
@@ -528,15 +535,20 @@ __test load_tags_impls_and_assertions {
     if let m: &Module = l.load(cfg) {
         if let t: &Template = m.childs[0] {
             let f = t.inners[0];
-            assert(f.tags.len == 2us && f.tags[0].name == "outer" && f.tags[1].name == "route",
-                   "a declaration of a template should carry the tags of the template, then its own");
+            assert(
+                f.tags.len == 2us && f.tags[0].name == "outer" && f.tags[1].name == "route",
+                "a declaration of a template should carry the tags of the template, then its own",
+            );
             assert(f.tags[1].args == ["\"/a\""] && f.tags[1].templates == ["i32"], "unexpected arguments of a tag");
         } else assert(false, "expected a template");
 
         if let c: &ClassSymbol = m.childs[1] {
             assert(c.asserts.len == 1us, "the assertions of an unvalidated class should be loaded");
             assert(c.fields[0].tags.len == 1us, "the tags of a field should be loaded");
-            assert(c.implements.len == 1us && (c.implements[0].2).len == 1us, "the methods of an impl should be loaded");
+            assert(
+                c.implements.len == 1us && (c.implements[0].2).len == 1us,
+                "the methods of an impl should be loaded",
+            );
             assert((c.implements[0].2)[0].isDefault, "a default of the trait should say so");
         } else assert(false, "expected a class");
     } else assert(false, "expected a module");

@@ -57,14 +57,16 @@ pub record RepoBuilder {
      *      level fields of 'cfg' when it declares no '[targets.<name>]' table
      *    - toolchain: what the build cache has to have been built with to be reused
      * */
-    pub self (path: Path,
-              args: &Config,
-              cfg: GyllirPackageConfiguration,
-              target: Target,
-              forUnitTest: bool,
-              forDoc: bool = false,
-              dry: bool = false,
-              toolchain: [c8] = "")
+    pub self (
+        path: Path,
+        args: &Config,
+        cfg: GyllirPackageConfiguration,
+        target: Target,
+        forUnitTest: bool,
+        forDoc: bool = false,
+        dry: bool = false,
+        toolchain: [c8] = "",
+    )
         with _cwd = path
         , _args = args
         , _cfg = cfg
@@ -97,11 +99,13 @@ pub record RepoBuilder {
      *      libraries of YIL('.ylib') among them are compiled with the YIL of what links them, the
      *      others(C archives, shared libraries) are linked
      * */
-    pub fn run(self,
-               dmut context: &GyllirManager,
-               targetIncludes: [Path] = [],
-               targetLinks: [Path] = [],
-               hostLinks: [Path] = [])-> ([Path], [Path])
+    pub fn run(
+        self,
+        dmut context: &GyllirManager,
+        targetIncludes: [Path] = [],
+        targetLinks: [Path] = [],
+        hostLinks: [Path] = [],
+    )-> ([Path], [Path])
         throws RecursiveDependency
     {
         let (depIncludes, depLinks, depHostLinks) = self.resolveDependencies(alias context);
@@ -119,7 +123,15 @@ pub record RepoBuilder {
                 context:.wasiSdk();
             } catch {
                 err: &AssertError => {
-                    utils::log::error("Error", "target '", self._target.name, "' is built for ", self._target.triple(), ": ", err.msg);
+                    utils::log::error(
+                        "Error",
+                        "target '",
+                        self._target.name,
+                        "' is built for ",
+                        self._target.triple(),
+                        ": ",
+                        err.msg,
+                    );
                     etc::c::process::_yrt_exit(-1);
                 }
             }
@@ -130,10 +142,12 @@ pub record RepoBuilder {
             if (self._forDoc) {
                 self.buildSourceDoc(alias context, includes)
             } else {
-                let (srcPath, cacheDir, changedSources) = self.buildSourceDir(alias context,
-                                                                              includes,
-                                                                              self.compiledLibraries(links, provided),
-                                                                              ylib-> ylib);
+                let (srcPath, cacheDir, changedSources) = self.buildSourceDir(
+                    alias context,
+                    includes,
+                    self.compiledLibraries(links, provided),
+                    ylib-> ylib,
+                );
                 if (self._forUnitTest && !self._dry) {
                     self.buildUnitTest(alias context, srcPath, includes, changedSources);
                 }
@@ -203,7 +217,7 @@ pub record RepoBuilder {
     pub fn compiledLibraries(self, links: [Path], provided: [Path])-> [Path] {
         if (self._target.type.isLibrary() && !self._forUnitTest) { return []; }
 
-        let shared = self._target.type.isShared() && !self._forUnitTest;
+        let shared          = self._target.type.isShared() && !self._forUnitTest;
         let mut res: [Path] = [];
         for l in links if defaults::isLibraryOfYIL(l) && !(shared && self.isLinkedIn(l, provided)) {
             res ~= [l];
@@ -224,9 +238,11 @@ pub record RepoBuilder {
      *    - .1: the path to the root file
      *    - .2: the list of source files that have changed since last compilation
      * */
-    prv fn buildSourceDir(self, dmut context: &GyllirManager, includes: [Path], libraries: [Path], ylib: bool)-> (Path,
-                                                                                                                Path,
-                                                                                                                [Path])
+    prv fn buildSourceDir(self, dmut context: &GyllirManager, includes: [Path], libraries: [Path], ylib: bool)-> (
+        Path,
+        Path,
+        [Path],
+    )
         throws AssertError
     {
         let srcPath = self.findRootSourceFile();
@@ -261,22 +277,26 @@ pub record RepoBuilder {
         // if something has to be compiled: the code of the libraries of YIL it links is generated
         // with the object, which a change of one of them outdates as well
         if (changed.len != 0 || pruned || !fs::isFile(objFile) || self.librariesChanged(objFile, libraries)) {
-            utils::log::info("Compiling",
-                             "target ",
-                             self._target.name,
-                             " for ",
-                             self._cfg.name,
-                             " v",
-                             self._cfg.version[]);
+            utils::log::info(
+                "Compiling",
+                "target ",
+                self._target.name,
+                " for ",
+                self._cfg.name,
+                " v",
+                self._cfg.version[],
+            );
 
             // Create the compile options according to the current configuration
             let options = self.createCompileOptions(srcPath, cacheDir, includes);
-            let success = self.compileFilesToYIL(alias context,
-                                                 options,
-                                                 self._cwd.push(self._target.sourceDir),
-                                                 sources,
-                                                 changed,
-                                                 yilDir);
+            let success = self.compileFilesToYIL(
+                alias context,
+                options,
+                self._cwd.push(self._target.sourceDir),
+                sources,
+                changed,
+                yilDir,
+            );
 
             if (!success) {
                 self.reportCompilerFailure("failed to compile target");
@@ -307,9 +327,13 @@ pub record RepoBuilder {
      *    - ylib: true iif the compiler writes and reads libraries of YIL
      * */
     pub fn objectFileOf(self, cacheDir: Path, ylib: bool)-> Path {
-        cacheDir.push(self._target.outputName()).addExtension(
-            if (self.writesLibraryOfYIL(ylib)) { defaults::__YLIB_EXTENSION__ } else { defaults::__LIBRARY_EXTENSION__ }
-        )
+        cacheDir
+            .push(self._target.outputName())
+            .addExtension(if (self.writesLibraryOfYIL(ylib)) {
+                defaults::__YLIB_EXTENSION__
+            } else {
+                defaults::__LIBRARY_EXTENSION__
+            })
     }
 
     /**
@@ -394,22 +418,26 @@ pub record RepoBuilder {
         if (unitChanged.len != 0 || pruned || !fs::isFile(objFile)) {
             let srcTest = self.findRootTestFile();
 
-            utils::log::info("Compiling",
-                             "unittest of ",
-                             self._target.name,
-                             " for ",
-                             self._cfg.name,
-                             " v",
-                             self._cfg.version[]);
+            utils::log::info(
+                "Compiling",
+                "unittest of ",
+                self._target.name,
+                " for ",
+                self._cfg.name,
+                " v",
+                self._cfg.version[],
+            );
 
             // Create the compile options according to the current configuration
             let options = self.createCompileOptions(srcTest, cacheDir, includes ~ [srcPath]);
-            let success = self.compileFilesToYIL(alias context,
-                                                 options,
-                                                 self._cwd.push(self._target.testDir),
-                                                 unitSources,
-                                                 unitChanged,
-                                                 yilDir);
+            let success = self.compileFilesToYIL(
+                alias context,
+                options,
+                self._cwd.push(self._target.testDir),
+                unitSources,
+                unitChanged,
+                yilDir,
+            );
 
             if (!success) {
                 self.reportCompilerFailure("failed to compile the unittests of target");
@@ -444,11 +472,13 @@ pub record RepoBuilder {
      * */
     prv fn reportCompilerFailure(self, what: [c8]) {
         if (gyllir::args::compilerVersion(compiler-> self._cfg.compiler) == "") {
-            utils::log::error("Error",
-                              "compiler '",
-                              self._cfg.compiler,
-                              "' could not be run, install it or fix the 'compiler' entry of ",
-                              self.configFiles());
+            utils::log::error(
+                "Error",
+                "compiler '",
+                self._cfg.compiler,
+                "' could not be run, install it or fix the 'compiler' entry of ",
+                self.configFiles(),
+            );
         } else {
             utils::log::error("Error", what, " '", self._target.name, "' of '", self._cfg.name, "'");
         }
@@ -459,13 +489,15 @@ pub record RepoBuilder {
      * @params:
      *    - sourceDir: the directory 'sources' and 'changed' are relative to
      * */
-    prv fn compileFilesToYIL(self,
-                             dmut context: &GyllirManager,
-                             options: [[c8]],
-                             sourceDir: Path,
-                             sources: [Path],
-                             changed: [Path],
-                             yilDir: Path)-> bool {
+    prv fn compileFilesToYIL(
+        self,
+        dmut context: &GyllirManager,
+        options: [[c8]],
+        sourceDir: Path,
+        sources: [Path],
+        changed: [Path],
+        yilDir: Path,
+    )-> bool {
         let start            = self.buildStartDate(yilDir.parent());
         let parallel_changed = self.cutModuleList(changed, self._nbThreads);
 
@@ -473,11 +505,13 @@ pub record RepoBuilder {
         // and each thread spends its time waiting for the compiler it runs
         let mut workers: [mut future-> bool] = [];
         for i, m in parallel_changed if m.len > 0 {
-            let msg = std::format::format("{} modules in thread {} (among {} changed files of {}) ",
-                                          m.len,
-                                          i + 1,
-                                          changed.len,
-                                          sources.len);
+            let msg = std::format::format(
+                "{} modules in thread {} (among {} changed files of {}) ",
+                m.len,
+                i + 1,
+                changed.len,
+                sources.len,
+            );
             utils::log::info("Compiling", msg);
 
             workers ~= copy [spawn self.compileModulesToYIL(alias context, options, m, yilDir)];
@@ -536,7 +570,12 @@ pub record RepoBuilder {
             }
 
             if changed {
-                utils::log::info("Outdated", "module ", m.toStr(), " changed during the build, it is recompiled by the next one");
+                utils::log::info(
+                    "Outdated",
+                    "module ",
+                    m.toStr(),
+                    " changed during the build, it is recompiled by the next one",
+                );
                 fs::removeFile(depFile)?;
             }
         }
@@ -550,7 +589,13 @@ pub record RepoBuilder {
      *    - yilDir: the directory the YIL files are written to
      * @returns: true iif the compilation succeeded
      * */
-    prv fn compileModulesToYIL(self, dmut context: &GyllirManager, options: [[c8]], modules: [Path], yilDir: Path)-> bool {
+    prv fn compileModulesToYIL(
+        self,
+        dmut context: &GyllirManager,
+        options: [[c8]],
+        modules: [Path],
+        yilDir: Path,
+    )-> bool {
         // every thread appends to its own block: 'options' has spare capacity, and growing a slice
         // that ends where its block's used part does appends in place, which is not thread safe -
         // two threads would write their first '-fmodule' to the same slot, and a module would go
@@ -588,13 +633,15 @@ pub record RepoBuilder {
         }
 
         let options = self.createDocCompileOptions(srcPath, includes);
-        utils::log::info("Compiling",
-                         "documentation of ",
-                         self._target.name,
-                         " for ",
-                         self._cfg.name,
-                         " v",
-                         self._cfg.version[]);
+        utils::log::info(
+            "Compiling",
+            "documentation of ",
+            self._target.name,
+            " for ",
+            self._cfg.name,
+            " v",
+            self._cfg.version[],
+        );
         if !context.runProcess(self._cfg.compiler, options, cwd-> self._cwd, verbose-> self._verbose) {
             self.reportCompilerFailure("failed to generate the documentation of target");
             etc::c::process::_yrt_exit(-1);
@@ -639,13 +686,15 @@ pub record RepoBuilder {
      *    - ylib: true iif the compiler writes and reads libraries of YIL
      * @returns: the list of libraries to link for further dependencies
      * */
-    prv fn finalizeBuild(self,
-                         dmut context: &GyllirManager,
-                         cacheDir: Path,
-                         links: [Path],
-                         provided: [Path],
-                         cObjects: [Path],
-                         ylib: bool = false)-> [Path] {
+    prv fn finalizeBuild(
+        self,
+        dmut context: &GyllirManager,
+        cacheDir: Path,
+        links: [Path],
+        provided: [Path],
+        cObjects: [Path],
+        ylib: bool = false,
+    )-> [Path] {
         // a dry run compiled nothing: there is no object to archive, and no artifact to produce out
         // of one
         if (self._forDoc || self._dry) {
@@ -667,7 +716,7 @@ pub record RepoBuilder {
         } else if self._target.type.isShared() {
             // what the shared library holds is not linked a second time into what links it, what
             // it leaves to its host is: the executable loading it is the one defining those symbols
-            let (res, linked) = self.finalizeShared(alias context, cacheDir, links, provided, cObjects);
+            let (res, linked)       = self.finalizeShared(alias context, cacheDir, links, provided, cObjects);
             let mut dynamic: [Path] = [];
             for l in linked if l.extension() == defaults::__SHARED_EXTENSION__ {
                 dynamic ~= [l];
@@ -696,7 +745,8 @@ pub record RepoBuilder {
         if (self._forDoc || self._dry) { return []; }
 
         CSourceBuilder(self._cfg, self._cwd, self._args, self._target, self._verbose, self._nbThreads).run(
-            alias context, cacheDir
+            alias context,
+            cacheDir,
         )
     }
 
@@ -948,9 +998,11 @@ pub record RepoBuilder {
             // GC and second globals(the bundled one is not even position independent). '-Bsymbolic'
             // binds the references of the library to its own symbols, rather than to a symbol of the
             // same name the host may define
-            options ~= ["-Wl,-soname," ~ defaults::sharedLibraryFileName(self._target.outputName()),
-                        "-Wl,-Bsymbolic",
-                        "-nomidgardlib"];
+            options ~= [
+                "-Wl,-soname," ~ defaults::sharedLibraryFileName(self._target.outputName()),
+                "-Wl,-Bsymbolic",
+                "-nomidgardlib",
+            ];
         }
 
         let release = if let Ok(Bool(value-> _ = true)) = self._args["release"]? { true } else { false };
@@ -1019,18 +1071,20 @@ pub record RepoBuilder {
     prv fn wholeStdOptions(self, debug: bool)-> [[c8]] {
         let version = gyllir::args::compilerStdVersion(compiler-> self._cfg.compiler);
         if (version == "" || !Version(version).isNumbered()) {
-            utils::log::warn("Warning",
-                             self.targetContext(),
-                             "the version of the std lib of '",
-                             self._cfg.compiler,
-                             "' is unknown, it is not linked whole: a shared library may not find every "
-                             ~ "symbol of the std lib in the executable");
+            utils::log::warn(
+                "Warning",
+                self.targetContext(),
+                "the version of the std lib of '",
+                self._cfg.compiler,
+                "' is unknown, it is not linked whole: a shared library may not find every "
+                ~ "symbol of the std lib in the executable",
+            );
             return [];
         }
 
-        let v    = Version(version);
-        let name = (if (debug) { "gymidgard-debug_" } else { "gymidgard-release_" })
-            ~ std::conv::to!{[c8]}(v.major) ~ "." ~ std::conv::to!{[c8]}(v.minor);
+        let v = Version(version);
+        let name = (if (debug) { "gymidgard-debug_" } else { "gymidgard-release_" }) ~ std::conv::to!{[c8]} (v.major)
+                    ~ "." ~ std::conv::to!{[c8]} (v.minor);
 
         copy ["-Wl,--whole-archive", "-l" ~ name, "-Wl,--no-whole-archive"]
     }
@@ -1095,7 +1149,7 @@ pub record RepoBuilder {
         let nb = if (cast!usize(nbThreads) < files.len) { cast!usize(nbThreads) } else { files.len };
         if (nb <= 1us) { return copy [files]; }
 
-        let sized = sort(copy [(fileSizeOf(f), f) for f in files], |a, b| => a._0 > b._0);
+        let sized                    = sort(copy [(fileSizeOf(f), f) for f in files], |a, b| => a._0 > b._0);
         let mut blocks: [mut [Path]] = copy [[] for _ in 0us .. nb];
         let mut weights: [mut usize] = copy [0us for _ in 0us .. nb];
         for s in sized {
@@ -1142,10 +1196,12 @@ pub record RepoBuilder {
         let success = if let Ok(files) = cleaned {
             self.buildObjectInBlocks(alias context, dstFile, self.cutYILList(files, self._nbThreads))
         } else {
-            context.runProcess(self._cfg.compiler,
-                               self.createObjectOptions(yilFiles ~ libraries, dstFile),
-                               cwd-> self._cwd,
-                               verbose-> self._verbose)
+            context.runProcess(
+                self._cfg.compiler,
+                self.createObjectOptions(yilFiles ~ libraries, dstFile),
+                cwd-> self._cwd,
+                verbose-> self._verbose,
+            )
         };
 
         self.removeCleanDir(cleanDir);
@@ -1174,10 +1230,12 @@ pub record RepoBuilder {
             self.removeCacheFile(ylibFile);
         }
 
-        if (!context.runProcess(self._cfg.compiler,
-                                self.createLibraryOptions(yilFiles, ylibFile),
-                                cwd-> self._cwd,
-                                verbose-> self._verbose)) {
+        if (!context.runProcess(
+            self._cfg.compiler,
+            self.createLibraryOptions(yilFiles, ylibFile),
+            cwd-> self._cwd,
+            verbose-> self._verbose,
+        )) {
             self.reportCompilerFailure("failed to write the library of YIL of target");
             etc::c::process::_yrt_exit(-1);
             panic;
@@ -1293,11 +1351,16 @@ pub record RepoBuilder {
      * @returns: true iif every block compiled and the merge succeeded
      * */
     prv fn buildObjectInBlocks(self, dmut context: &GyllirManager, dstFile: Path, blocks: [[Path]])-> bool {
-        let parts = copy [Path(dstFile.toStr() ~ "." ~ std::conv::to!{[c8]}(i) ~ "." ~ defaults::__OBJECT_EXTENSION__) for i, _ in blocks];
+        let parts = copy [Path(dstFile.toStr() ~ "." ~ std::conv::to!{[c8]} (i) ~ "." ~ defaults::__OBJECT_EXTENSION__) for i, _ in blocks];
 
         let mut workers: [mut future-> bool] = [];
         for i, b in blocks {
-            workers ~= copy [spawn context.runProcess(self._cfg.compiler, self.createObjectOptions(b, parts[i]), cwd-> self._cwd, verbose-> self._verbose)];
+            workers ~= copy [spawn context.runProcess(
+                self._cfg.compiler,
+                self.createObjectOptions(b, parts[i]),
+                cwd-> self._cwd,
+                verbose-> self._verbose,
+            )];
         }
 
         let mut success = true;
@@ -1382,14 +1445,16 @@ pub record RepoBuilder {
         if (previous == stamp) { return; }
 
         if (fs::isDir(cacheDir)) {
-            utils::log::info("Removing",
-                             "build cache ",
-                             cacheDir.toStr(),
-                             (if (previous == "") {
-                                 ", nothing records what it was built with"
-                             } else {
-                                 ", it was built with another compiler, version identifiers or flags"
-                             }));
+            utils::log::info(
+                "Removing",
+                "build cache ",
+                cacheDir.toStr(),
+                (if (previous == "") {
+                    ", nothing records what it was built with"
+                } else {
+                    ", it was built with another compiler, version identifiers or flags"
+                }),
+            );
             fs::removeDir(cacheDir, recursive-> true);
         }
 
@@ -1427,7 +1492,7 @@ pub record RepoBuilder {
      *    '"FLAG"', quoted since they can hold anything, a space included
      * */
     pub fn cacheStamp(self)-> [c8] {
-        let mut res = self._toolchain;
+        let mut res  = self._toolchain;
         let versions = self.compiledVersions();
         if (versions.len != 0us) {
             res = res ~ "version =";
@@ -1464,41 +1529,47 @@ pub record RepoBuilder {
     /**
      * Finalize the unittest executable
      * */
-    prv fn finalizeUnitTest(self,
-                            dmut context: &GyllirManager,
-                            cacheDir: Path,
-                            dependencyLibs: [Path],
-                            cObjects: [Path]) {
+    prv fn finalizeUnitTest(
+        self,
+        dmut context: &GyllirManager,
+        cacheDir: Path,
+        dependencyLibs: [Path],
+        cObjects: [Path],
+    ) {
         let output     = self._target.outputName();
         let createdTmp = (cacheDir.push(output).addExtension(defaults::__LIBRARY_EXTENSION__)).toStr();
-        let createdUnittests = (self
-            .testCacheDir()
-            .push(output)
-            .addExtension(defaults::__LIBRARY_EXTENSION__)).toStr();
+        let createdUnittests = (self.testCacheDir().push(output).addExtension(defaults::__LIBRARY_EXTENSION__)).toStr();
 
         let resultFile = self.artifactFile(output ~ defaults::__TEST_EXECUTABLE_SUFFIX__);
-        let options = self.createLinkOptions(copy [createdTmp, createdUnittests],
-                                             resultFile.toStr(),
-                                             dependencyLibs,
-                                             cObjects);
+        let options = self.createLinkOptions(
+            copy [createdTmp, createdUnittests],
+            resultFile.toStr(),
+            dependencyLibs,
+            cObjects,
+        );
 
         if (!context.runProcess(self._cfg.compiler, options, cwd-> self._cwd, verbose-> self._verbose)) {
             self.reportCompilerFailure("failed to link the unittest executable of target");
             etc::c::process::_yrt_exit(-1);
         }
 
-        utils::log::info("Produced", "executable file ",
-                         self._target.artifactDisplay(output ~ defaults::__TEST_EXECUTABLE_SUFFIX__));
+        utils::log::info(
+            "Produced",
+            "executable file ",
+            self._target.artifactDisplay(output ~ defaults::__TEST_EXECUTABLE_SUFFIX__),
+        );
     }
 
     /**
      * Finalize the executable
      * */
-    prv fn finalizeExecutable(self,
-                              dmut context: &GyllirManager,
-                              cacheDir: Path,
-                              dependencyLibs: [Path],
-                              cObjects: [Path]) {
+    prv fn finalizeExecutable(
+        self,
+        dmut context: &GyllirManager,
+        cacheDir: Path,
+        dependencyLibs: [Path],
+        cObjects: [Path],
+    ) {
         let output     = self._target.outputName();
         let createdTmp = (cacheDir.push(output).addExtension(defaults::__LIBRARY_EXTENSION__)).toStr();
 
@@ -1534,15 +1605,20 @@ pub record RepoBuilder {
         // has some is combined with them into a real archive, which 'ar' refuses to append onto an
         // existing plain object, so any stale archive from a previous build is cleared first
         if (cObjects.len == 0us) {
-            if (!context.runProcess("cp", copy [createdTmp, resultFile.toStr()],
-                                    cwd-> self._cwd,
-                                    verbose-> self._verbose)) {
-                utils::log::error("Error",
-                                  "failed to write the library of target '",
-                                  self._target.name,
-                                  "' to '",
-                                  resultFile.toStr(),
-                                  "'");
+            if (!context.runProcess(
+                "cp",
+                copy [createdTmp, resultFile.toStr()],
+                cwd-> self._cwd,
+                verbose-> self._verbose,
+            )) {
+                utils::log::error(
+                    "Error",
+                    "failed to write the library of target '",
+                    self._target.name,
+                    "' to '",
+                    resultFile.toStr(),
+                    "'",
+                );
                 etc::c::process::_yrt_exit(-1);
             }
         } else {
@@ -1570,10 +1646,10 @@ pub record RepoBuilder {
      * @returns: the archive
      * */
     prv fn finalizeStatic(self, dmut context: &GyllirManager, cacheDir: Path, cObjects: [Path])-> Path {
-        let output   = self._target.outputName();
-        let object   = cacheDir.push(output).addExtension(defaults::__LIBRARY_EXTENSION__);
-        let library  = defaults::libraryFileName(output);
-        let archive  = self.artifactFile(library);
+        let output  = self._target.outputName();
+        let object  = cacheDir.push(output).addExtension(defaults::__LIBRARY_EXTENSION__);
+        let library = defaults::libraryFileName(output);
+        let archive = self.artifactFile(library);
 
         // written again from scratch: 'ar' would keep the members of a C source that is gone
         if (fs::isFile(archive)) {
@@ -1606,15 +1682,20 @@ pub record RepoBuilder {
         let cArchive = self.artifactFile(archive);
 
         if (!fs::isFile(ylibFile) || fileDateOf(cached) >= fileDateOf(ylibFile)) {
-            if (!context.runProcess("cp", copy [cached.toStr(), ylibFile.toStr()],
-                                    cwd-> self._cwd,
-                                    verbose-> self._verbose)) {
-                utils::log::error("Error",
-                                  "failed to write the library of target '",
-                                  self._target.name,
-                                  "' to '",
-                                  ylibFile.toStr(),
-                                  "'");
+            if (!context.runProcess(
+                "cp",
+                copy [cached.toStr(), ylibFile.toStr()],
+                cwd-> self._cwd,
+                verbose-> self._verbose,
+            )) {
+                utils::log::error(
+                    "Error",
+                    "failed to write the library of target '",
+                    self._target.name,
+                    "' to '",
+                    ylibFile.toStr(),
+                    "'",
+                );
                 etc::c::process::_yrt_exit(-1);
             }
         }
@@ -1651,12 +1732,14 @@ pub record RepoBuilder {
      *    - .0: the result file
      *    - .1: the libraries linked into it, 'links' without the ones of its host
      * */
-    prv fn finalizeShared(self,
-                          dmut context: &GyllirManager,
-                          cacheDir: Path,
-                          links: [Path],
-                          provided: [Path],
-                          cObjects: [Path])-> (Path, [Path]) {
+    prv fn finalizeShared(
+        self,
+        dmut context: &GyllirManager,
+        cacheDir: Path,
+        links: [Path],
+        provided: [Path],
+        cObjects: [Path],
+    )-> (Path, [Path]) {
         let output     = self._target.outputName();
         let createdTmp = (cacheDir.push(output).addExtension(defaults::__LIBRARY_EXTENSION__)).toStr();
         let library    = defaults::sharedLibraryFileName(output);
@@ -1702,12 +1785,14 @@ pub record RepoBuilder {
                 fs::createDir(dir, recursive-> true);
             } catch {
                 e: &FsError => {
-                    utils::log::error("Error",
-                                      self.targetContext(),
-                                      "failed to create the output directory '",
-                                      dir.toStr(),
-                                      "': ",
-                                      e.msg);
+                    utils::log::error(
+                        "Error",
+                        self.targetContext(),
+                        "failed to create the output directory '",
+                        dir.toStr(),
+                        "': ",
+                        e.msg,
+                    );
                     etc::c::process::_yrt_exit(-1);
                 }
             }
@@ -1819,22 +1904,26 @@ pub record RepoBuilder {
      *    - sources: the list of source files
      * @returns: the list of files that have changed since last compilation
      * */
-    pub fn lookupDependencies(self,
-                              prefix: Path,
-                              cacheDir: Path,
-                              sources: [Path],
-                              forUnitTest: bool,
-                              changedSources: [Path])-> [Path] {
+    pub fn lookupDependencies(
+        self,
+        prefix: Path,
+        cacheDir: Path,
+        sources: [Path],
+        forUnitTest: bool,
+        changedSources: [Path],
+    )-> [Path] {
         let dmut dates: [Path => u64]      = copy [];
         let mut results: [Path]            = [];
         let mut deps: [Path => mut [Path]] = copy [];
         for src in sources {
-            let (exists, srcDeps) = self.readCacheDependencies(prefix,
-                                                               cacheDir,
-                                                               src,
-                                                               forUnitTest,
-                                                               changedSources,
-                                                               alias dates);
+            let (exists, srcDeps) = self.readCacheDependencies(
+                prefix,
+                cacheDir,
+                src,
+                forUnitTest,
+                changedSources,
+                alias dates,
+            );
             if (exists) {
                 deps[src] = srcDeps;
             } else { results ~= [src]; }
@@ -1868,13 +1957,15 @@ pub record RepoBuilder {
      *          than every source it lists, whichever target that source belongs to
      *    - .1: the list of dependencies read in the dep file, among the sources of 'sourceDir'
      * */
-    prv fn readCacheDependencies(self,
-                                 sourceDir: Path,
-                                 cacheDir: Path,
-                                 source: Path,
-                                 forUnitTest: bool,
-                                 changedSources: [Path],
-                                 dmut dates: [Path => u64])-> (bool, [Path]) {
+    prv fn readCacheDependencies(
+        self,
+        sourceDir: Path,
+        cacheDir: Path,
+        source: Path,
+        forUnitTest: bool,
+        changedSources: [Path],
+        dmut dates: [Path => u64],
+    )-> (bool, [Path]) {
         let depFile    = self.depFileOf(cacheDir, source);
         let objFile    = self.yilFileOf(cacheDir, source);
         let packageDir = self._cwd.push(self._target.sourceDir);
@@ -1882,7 +1973,8 @@ pub record RepoBuilder {
         let compiled = fileDateOf(depFile);
         if (compiled == NO_DATE) { return (false, []); }
 
-        let mut outdated        = !fs::isFile(objFile) || self.modificationDate(sourceDir.push(source), alias dates) >= compiled;
+        let mut outdated = !fs::isFile(objFile)
+                           || self.modificationDate(sourceDir.push(source), alias dates) >= compiled;
         let mut results: [Path] = [];
         for currPath in self.readDepFile(depFile) {
             if outdated { break; }
@@ -2161,15 +2253,17 @@ pub record RepoBuilder {
                     } else { false };
 
                     if !succ {
-                        utils::log::error("Error",
-                                          "command '",
-                                          k,
-                                          "' failed: ",
-                                          c.cmds[i],
-                                          ", declared by '[commands.",
-                                          k,
-                                          "]' of ",
-                                          self.configFiles());
+                        utils::log::error(
+                            "Error",
+                            "command '",
+                            k,
+                            "' failed: ",
+                            c.cmds[i],
+                            ", declared by '[commands.",
+                            k,
+                            "]' of ",
+                            self.configFiles(),
+                        );
                         etc::c::process::_yrt_exit(-1);
                     }
                 }

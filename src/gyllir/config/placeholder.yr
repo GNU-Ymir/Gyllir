@@ -75,8 +75,8 @@ pub fn resolveArgs(text: [c8], vars: [[c8] => [c8]])-> [[c8]]
     throws AssertError
 {
     let mut res: [[c8]] = [];
-    let dmut current = copy StringStream();
-    let mut started = false;
+    let dmut current    = copy StringStream();
+    let mut started     = false;
 
     for s in segments(text) {
         if (s.0) {
@@ -141,8 +141,8 @@ prv fn segments(text: [c8])-> [(bool, [c8])]
     throws AssertError
 {
     let mut res: [(bool, [c8])] = [];
-    let mut start = 0us;
-    let mut i = 0us;
+    let mut start               = 0us;
+    let mut i                   = 0us;
     while (i + 1us < text.len) {
         if (text[i] == '{'c8 && text[i + 1us] == '{'c8) {
             let close = if let Ok(c) = findClose(text, i + 2us) {
@@ -153,8 +153,8 @@ prv fn segments(text: [c8])-> [(bool, [c8])]
 
             let key = strip(text[i + 2us .. close]);
             if (key == "") {
-                throw copy AssertError("empty placeholder '" ~ text[i .. close + 2us] ~ "', expecting a key between the braces, "
-                                       ~ "for example: {{version}}");
+                throw copy AssertError("empty placeholder '" ~ text[i .. close + 2us]
+                                       ~ "', expecting a key between the braces, " ~ "for example: {{version}}");
             }
 
             if (i > start) {

@@ -63,20 +63,41 @@ pub record RepoCoverageBuilder {
         let project = self._cfg.name;
         let links   = self.docLinks();
         let index   = outDir.push("index." ~ defaults::__HTML_EXTENSION__);
-        self.writePage(index,
-                       copy CoveragePage(project, "coverage", report, copy CoverageSummary(project, report), links-> links));
+        self.writePage(
+            index,
+            copy CoveragePage(project, "coverage", report, copy CoverageSummary(project, report), links-> links),
+        );
 
         for f in report.files {
             let (source, found) = self.readSource(f.name);
-            self.writePage(outDir.push(pageName(f.name) ~ "." ~ defaults::__HTML_EXTENSION__),
-                           copy CoveragePage(project, f.name, report, copy CoverageSource(f, source, found-> found), links-> links));
+            self.writePage(
+                outDir.push(pageName(f.name) ~ "." ~ defaults::__HTML_EXTENSION__),
+                copy CoveragePage(
+                    project,
+                    f.name,
+                    report,
+                    copy CoverageSource(f, source, found-> found),
+                    links-> links,
+                ),
+            );
         }
 
         self.writeSummary(outDir.push(defaults::__COVERAGE_SUMMARY_FILE__), report);
 
         let (c, t) = report.lines();
-        utils::log::info("Coverage", c, "/", t, " lines (", percentOf(c, t), "%) in ", report.files.len, " files, see '",
-                         index.toStr(), "'");
+        utils::log::info(
+            "Coverage",
+            c,
+            "/",
+            t,
+            " lines (",
+            percentOf(c, t),
+            "%) in ",
+            report.files.len,
+            " files, see '",
+            index.toStr(),
+            "'",
+        );
     }
 
     /**
@@ -139,18 +160,22 @@ pub record RepoCoverageBuilder {
 
         let pids = self.pidFiles();
         if (pids.len == 0us) {
-            utils::log::error("Error",
-                              "no coverage file found in '",
-                              self._cwd.toStr(),
-                              "', run the unittests with '-cov' first");
+            utils::log::error(
+                "Error",
+                "no coverage file found in '",
+                self._cwd.toStr(),
+                "', run the unittests with '-cov' first",
+            );
             etc::c::process::_yrt_exit(-1);
         }
 
-        utils::log::warn("Warning",
-                         "no '",
-                         defaults::__COVERAGE_REPORT_FILE__,
-                         "' found, the functions no test entered are missing from the coverage pages ",
-                         "(the unittests write it when run with '-cov', on a midgard newer than 1.16.0)");
+        utils::log::warn(
+            "Warning",
+            "no '",
+            defaults::__COVERAGE_REPORT_FILE__,
+            "' found, the functions no test entered are missing from the coverage pages ",
+            "(the unittests write it when run with '-cov', on a midgard newer than 1.16.0)",
+        );
         pids
     }
 
@@ -222,13 +247,15 @@ pub record RepoCoverageBuilder {
      * @info: exits if one of them is missing
      * */
     fn checkRessources(self) {
-        let res = ressources::RES_ROOT;
+        let res                 = ressources::RES_ROOT;
         let mut missing: [[c8]] = [];
-        for f in [GyllirHtmlFiles::COVERAGE_PAGE,
-                  GyllirHtmlFiles::COVERAGE_SUMMARY,
-                  GyllirHtmlFiles::COVERAGE_ROW,
-                  GyllirHtmlFiles::COVERAGE_SOURCE,
-                  GyllirHtmlFiles::COVERAGE_LINE] {
+        for f in [
+            GyllirHtmlFiles::COVERAGE_PAGE,
+            GyllirHtmlFiles::COVERAGE_SUMMARY,
+            GyllirHtmlFiles::COVERAGE_ROW,
+            GyllirHtmlFiles::COVERAGE_SOURCE,
+            GyllirHtmlFiles::COVERAGE_LINE,
+        ] {
             if (!isFile(res.push(f))) { missing ~= [f]; }
         }
 
@@ -243,8 +270,14 @@ pub record RepoCoverageBuilder {
                 list:.write("'", m, "'");
             }
 
-            utils::log::error("Error", "the coverage pages need ", list[], " in '", res.toStr(),
-                              "', which the installed gyllir resources lack (they are older than this gyllir)");
+            utils::log::error(
+                "Error",
+                "the coverage pages need ",
+                list[],
+                " in '",
+                res.toStr(),
+                "', which the installed gyllir resources lack (they are older than this gyllir)",
+            );
             etc::c::process::_yrt_exit(-1);
         }
     }

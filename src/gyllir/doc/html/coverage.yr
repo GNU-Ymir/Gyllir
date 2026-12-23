@@ -121,29 +121,42 @@ pub class CoveragePage over HtmlNode {
         for f in self._report.files {
             let (c, t) = f.lines();
             let name   = formatter::htmlEscape(f.name);
-            formatter::format(alias files,
-                              ressources::LEAF_NODE,
-                              copy ["Url" => pageName(f.name),
-                                    "Name" => name,
-                                    "Title" => name ~ " (" ~ toStr(percentOf(c, t)) ~ "%)"]);
+            formatter::format(
+                alias files,
+                ressources::LEAF_NODE,
+                copy [
+                    "Url" => pageName(f.name),
+                    "Name" => name,
+                    "Title" => name ~ " (" ~ toStr(percentOf(c, t)) ~ "%)",
+                ],
+            );
         }
 
         let dmut links = copy StringStream();
         for l in self._links {
-            links:.write("<a class=\"topbar-link\" href=\"", formatter::htmlEscape(l._1), "\">",
-                         formatter::htmlEscape(l._0), "</a>");
+            links:.write(
+                "<a class=\"topbar-link\" href=\"",
+                formatter::htmlEscape(l._1),
+                "\">",
+                formatter::htmlEscape(l._0),
+                "</a>",
+            );
         }
 
         let dmut body = copy StringStream();
         self._body.dumpHtml(alias body);
 
-        formatter::format(alias stream,
-                          ressources::COVERAGE_PAGE,
-                          copy ["Title" => formatter::htmlEscape(self._title),
-                                "Project" => formatter::htmlEscape(self._project),
-                                "Files" => files[],
-                                "Links" => links[],
-                                "Body" => body[]]);
+        formatter::format(
+            alias stream,
+            ressources::COVERAGE_PAGE,
+            copy [
+                "Title" => formatter::htmlEscape(self._title),
+                "Project" => formatter::htmlEscape(self._project),
+                "Files" => files[],
+                "Links" => links[],
+                "Body" => body[],
+            ],
+        );
     }
 }
 
@@ -276,12 +289,14 @@ pub class CoverageSource over HtmlNode {
         formatter::format(
             alias stream,
             ressources::COVERAGE_LINE,
-            copy ["State" => state,
-                  "Line" => lineStr,
-                  "Hits" => if let Ok(h) = hits { toStr(cast!usize(h)) } else { "" },
-                  "Branches" => if (branches.len != 0us) { toStr(both) ~ "/" ~ toStr(branches.len) } else { "" },
-                  "BranchTitle" => title[],
-                  "Source" => formatter::htmlEscape(text)]
+            copy [
+                "State" => state,
+                "Line" => lineStr,
+                "Hits" => if let Ok(h) = hits { toStr(cast!usize(h)) } else { "" },
+                "Branches" => if (branches.len != 0us) { toStr(both) ~ "/" ~ toStr(branches.len) } else { "" },
+                "BranchTitle" => title[],
+                "Source" => formatter::htmlEscape(text),
+            ],
         );
     }
 }

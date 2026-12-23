@@ -2,8 +2,9 @@ use ::repo::fixture;
 use gyllir::config::_;
 use gyllir::repo::{builder, defaults, manager};
 
-use std::{config, config::json, fs, time};
-use std::concurrency;
+use std::{concurrency, fs, time};
+use std::config;
+use std::config::json;
 
 /**
  * Create the build cache of a target, containing a YIL and a deps file for each of the given module
@@ -22,7 +23,7 @@ fn mkCacheDir(names: [[c8]])-> (Path, Path)
     for n in names {
         let dmut y = File::create(
             cacheDir.push(defaults::__YIL_DIR__).push(n).addExtension(defaults::__YIL_EXTENSION__),
-            write-> true
+            write-> true,
         );
         y:.write("yil");
         y:.close();
@@ -60,8 +61,14 @@ fn indexOf(haystack: [[c8]], needle: [c8])-> usize {
 }
 
 fn mkStampedBuilder(dir: Path, toolchain: [c8])-> RepoBuilder {
-    RepoBuilder(dir, copy Dict(), GyllirPackageConfiguration::empty(), Target("myapp", BuildType()), false,
-                toolchain-> toolchain)
+    RepoBuilder(
+        dir,
+        copy Dict(),
+        GyllirPackageConfiguration::empty(),
+        Target("myapp", BuildType()),
+        false,
+        toolchain-> toolchain,
+    )
 }
 
 /**
@@ -89,14 +96,16 @@ __test invalidate_stale_cache_drops_a_cache_built_with_another_toolchain {
 
     mkStampedBuilder(dir, "compiler = a\n").invalidateStaleCache(cacheDir);
     assert(!hasYIL(cacheDir, "main"), "a cache recording nothing should be dropped, nothing tells what built it");
-    assert(readStamp(cacheDir) == "compiler = a\n" ~ packageVersionStamp("0.0.0"),
-           "the cache should record what it is now built with: " ~ readStamp(cacheDir));
+    assert(
+        readStamp(cacheDir) == "compiler = a\n" ~ packageVersionStamp("0.0.0"),
+        "the cache should record what it is now built with: " ~ readStamp(cacheDir),
+    );
 
     fs::createDir(cacheDir.push(defaults::__YIL_DIR__), recursive-> true);
     {
         let dmut y = File::create(
             cacheDir.push(defaults::__YIL_DIR__).push("main").addExtension(defaults::__YIL_EXTENSION__),
-            write-> true
+            write-> true,
         );
         y:.write("yil");
         y:.close();
@@ -107,8 +116,10 @@ __test invalidate_stale_cache_drops_a_cache_built_with_another_toolchain {
 
     mkStampedBuilder(dir, "compiler = b\n").invalidateStaleCache(cacheDir);
     assert(!hasYIL(cacheDir, "main"), "a cache built with another toolchain should be dropped");
-    assert(readStamp(cacheDir) == "compiler = b\n" ~ packageVersionStamp("0.0.0"),
-           "the cache should record the toolchain it is now built with: " ~ readStamp(cacheDir));
+    assert(
+        readStamp(cacheDir) == "compiler = b\n" ~ packageVersionStamp("0.0.0"),
+        "the cache should record the toolchain it is now built with: " ~ readStamp(cacheDir),
+    );
 }
 
 __test invalidate_stale_cache_without_toolchain_keeps_the_cache {
@@ -125,28 +136,38 @@ __test invalidate_stale_cache_drops_a_cache_built_with_other_versions {
     // A module whose sources did not change is reused as it is, with the '__pragma!has_version' blocks it was
     // compiled with: a cache compiled with other version identifiers has to be dropped
     let (dir, cacheDir) = mkCacheDir(copy ["main"]);
-    let cfg = mkTargetsConfig("myapp", json #{"app" : {"version" : ["WITH_CLI"]}});
+    let cfg             = mkTargetsConfig("myapp", json #{"app" : {"version" : ["WITH_CLI"]}});
 
     mkStampedBuilder(dir, "compiler = a\n").invalidateStaleCache(cacheDir);
     fs::createDir(cacheDir.push(defaults::__YIL_DIR__), recursive-> true);
     {
         let dmut y = File::create(
             cacheDir.push(defaults::__YIL_DIR__).push("main").addExtension(defaults::__YIL_EXTENSION__),
-            write-> true
+            write-> true,
         );
         y:.write("yil");
         y:.close();
     }
 
-    RepoBuilder(dir, copy Dict(), cfg, namedTarget(cfg, "app"), false, toolchain-> "compiler = a\n")
-        .invalidateStaleCache(cacheDir);
+    RepoBuilder(
+        dir,
+        copy Dict(),
+        cfg,
+        namedTarget(cfg, "app"),
+        false,
+        toolchain-> "compiler = a\n",
+    ).invalidateStaleCache(cacheDir);
     assert(!hasYIL(cacheDir, "main"), "a cache built without the version identifiers should be dropped");
-    assert(readStamp(cacheDir) == "compiler = a\nversion = WITH_CLI PACKAGE_VERSION=\"1.0.0\"\n",
-           "the cache should record the version identifiers it is now built with: " ~ readStamp(cacheDir));
+    assert(
+        readStamp(cacheDir) == "compiler = a\nversion = WITH_CLI PACKAGE_VERSION=\"1.0.0\"\n",
+        "the cache should record the version identifiers it is now built with: " ~ readStamp(cacheDir),
+    );
 
     mkStampedBuilder(dir, "compiler = a\n").invalidateStaleCache(cacheDir);
-    assert(readStamp(cacheDir) == "compiler = a\n" ~ packageVersionStamp("0.0.0"),
-           "dropping the identifiers should drop the cache again: " ~ readStamp(cacheDir));
+    assert(
+        readStamp(cacheDir) == "compiler = a\n" ~ packageVersionStamp("0.0.0"),
+        "dropping the identifiers should drop the cache again: " ~ readStamp(cacheDir),
+    );
 }
 
 __test cache_stamp_records_version_values {
@@ -156,28 +177,51 @@ __test cache_stamp_records_version_values {
         "app" : {"version" : {"WITH_CLI" : true, "API" : "a \"b\" c", "LEVEL" : 2, "NO_COLOR" : false}}
     });
 
-    let builder = RepoBuilder(Path("/project"), copy Dict(), cfg, namedTarget(cfg, "app"), false,
-                              toolchain-> "compiler = a\n");
-    assert(builder.cacheStamp() == "compiler = a\nversion = API=\"a \\\"b\\\" c\" LEVEL=\"2\" WITH_CLI PACKAGE_VERSION=\"1.0.0\"\n",
-           "unexpected stamp: " ~ builder.cacheStamp());
+    let builder = RepoBuilder(
+        Path("/project"),
+        copy Dict(),
+        cfg,
+        namedTarget(cfg, "app"),
+        false,
+        toolchain-> "compiler = a\n",
+    );
+    assert(
+        builder.cacheStamp()
+        == "compiler = a\nversion = API=\"a \\\"b\\\" c\" LEVEL=\"2\" WITH_CLI PACKAGE_VERSION=\"1.0.0\"\n",
+        "unexpected stamp: " ~ builder.cacheStamp(),
+    );
 }
 
 __test cache_stamp_of_unset_versions_only_is_the_package_version {
     // A target whose versions are all declared false is compiled with the version of the package only
     let cfg = mkTargetsConfig("myapp", json #{"app" : {"version" : {"NO_COLOR" : false}}});
 
-    let builder = RepoBuilder(Path("/project"), copy Dict(), cfg, namedTarget(cfg, "app"), false,
-                              toolchain-> "compiler = a\n");
-    assert(builder.cacheStamp() == "compiler = a\n" ~ packageVersionStamp("1.0.0"),
-           "unexpected stamp: " ~ builder.cacheStamp());
+    let builder = RepoBuilder(
+        Path("/project"),
+        copy Dict(),
+        cfg,
+        namedTarget(cfg, "app"),
+        false,
+        toolchain-> "compiler = a\n",
+    );
+    assert(
+        builder.cacheStamp() == "compiler = a\n" ~ packageVersionStamp("1.0.0"),
+        "unexpected stamp: " ~ builder.cacheStamp(),
+    );
 }
 
 __test cache_stamp_without_the_package_version_is_the_toolchain {
     // A target turning the version of the package off, and declaring no other, is compiled with none
     let cfg = mkTargetsConfig("myapp", json #{"app" : {"version" : {"PACKAGE_VERSION" : false}}});
 
-    let builder = RepoBuilder(Path("/project"), copy Dict(), cfg, namedTarget(cfg, "app"), false,
-                              toolchain-> "compiler = a\n");
+    let builder = RepoBuilder(
+        Path("/project"),
+        copy Dict(),
+        cfg,
+        namedTarget(cfg, "app"),
+        false,
+        toolchain-> "compiler = a\n",
+    );
     assert(builder.cacheStamp() == "compiler = a\n", "unexpected stamp: " ~ builder.cacheStamp());
 }
 
@@ -185,30 +229,50 @@ __test invalidate_stale_cache_drops_a_cache_built_with_another_package_version {
     // Any module may read '__pragma!version_value(PACKAGE_VERSION)': a new version of the package
     // rebuilds the target
     let (dir, cacheDir) = mkCacheDir(copy ["main"]);
-    let dmut cfg = mkTargetsConfig("myapp", json #{"app" : {}});
+    let dmut cfg        = mkTargetsConfig("myapp", json #{"app" : {}});
 
-    RepoBuilder(dir, copy Dict(), cfg, namedTarget(cfg, "app"), false, toolchain-> "compiler = a\n")
-        .invalidateStaleCache(cacheDir);
+    RepoBuilder(
+        dir,
+        copy Dict(),
+        cfg,
+        namedTarget(cfg, "app"),
+        false,
+        toolchain-> "compiler = a\n",
+    ).invalidateStaleCache(cacheDir);
     fs::createDir(cacheDir.push(defaults::__YIL_DIR__), recursive-> true);
     {
         let dmut y = File::create(
             cacheDir.push(defaults::__YIL_DIR__).push("main").addExtension(defaults::__YIL_EXTENSION__),
-            write-> true
+            write-> true,
         );
         y:.write("yil");
         y:.close();
     }
 
-    RepoBuilder(dir, copy Dict(), cfg, namedTarget(cfg, "app"), false, toolchain-> "compiler = a\n")
-        .invalidateStaleCache(cacheDir);
+    RepoBuilder(
+        dir,
+        copy Dict(),
+        cfg,
+        namedTarget(cfg, "app"),
+        false,
+        toolchain-> "compiler = a\n",
+    ).invalidateStaleCache(cacheDir);
     assert(hasYIL(cacheDir, "main"), "a cache built with the same version of the package should be kept");
 
     cfg:.setVersion(Version(1u32, 1u32, 0u32));
-    RepoBuilder(dir, copy Dict(), cfg, namedTarget(cfg, "app"), false, toolchain-> "compiler = a\n")
-        .invalidateStaleCache(cacheDir);
+    RepoBuilder(
+        dir,
+        copy Dict(),
+        cfg,
+        namedTarget(cfg, "app"),
+        false,
+        toolchain-> "compiler = a\n",
+    ).invalidateStaleCache(cacheDir);
     assert(!hasYIL(cacheDir, "main"), "a cache built with another version of the package should be dropped");
-    assert(readStamp(cacheDir) == "compiler = a\n" ~ packageVersionStamp("1.1.0"),
-           "the cache should record the version of the package it is now built with: " ~ readStamp(cacheDir));
+    assert(
+        readStamp(cacheDir) == "compiler = a\n" ~ packageVersionStamp("1.1.0"),
+        "the cache should record the version of the package it is now built with: " ~ readStamp(cacheDir),
+    );
 }
 
 __test cache_stamp_records_flags_in_order {
@@ -217,67 +281,117 @@ __test cache_stamp_records_flags_in_order {
         "app" : {"version" : ["WITH_CLI"], "flags" : ["-O0", "-DNAME=\"a b\""]}
     });
 
-    let builder = RepoBuilder(Path("/project"), copy Dict(), cfg, namedTarget(cfg, "app"), false,
-                              toolchain-> "compiler = a\n");
-    assert(builder.cacheStamp() == "compiler = a\nversion = WITH_CLI PACKAGE_VERSION=\"1.0.0\"\nflags = \"-O0\" \"-DNAME=\\\"a b\\\"\"\n",
-           "unexpected stamp: " ~ builder.cacheStamp());
+    let builder = RepoBuilder(
+        Path("/project"),
+        copy Dict(),
+        cfg,
+        namedTarget(cfg, "app"),
+        false,
+        toolchain-> "compiler = a\n",
+    );
+    assert(
+        builder.cacheStamp()
+        == "compiler = a\nversion = WITH_CLI PACKAGE_VERSION=\"1.0.0\"\nflags = \"-O0\" \"-DNAME=\\\"a b\\\"\"\n",
+        "unexpected stamp: " ~ builder.cacheStamp(),
+    );
 }
 
 __test invalidate_stale_cache_drops_a_cache_built_with_other_flags {
     // A module whose sources did not change is reused as it is, with the code generated from the flags it
     // was first compiled with: a cache compiled with other flags has to be dropped
     let (dir, cacheDir) = mkCacheDir(copy ["main"]);
-    let plain = mkTargetsConfig("myapp", json #{"app" : {}});
-    let zero = mkTargetsConfig("myapp", json #{"app" : {"flags" : ["-ftrivial-auto-var-init=zero"]}});
+    let plain           = mkTargetsConfig("myapp", json #{"app" : {}});
+    let zero            = mkTargetsConfig("myapp", json #{"app" : {"flags" : ["-ftrivial-auto-var-init=zero"]}});
 
-    RepoBuilder(dir, copy Dict(), plain, namedTarget(plain, "app"), false, toolchain-> "compiler = a\n")
-        .invalidateStaleCache(cacheDir);
+    RepoBuilder(
+        dir,
+        copy Dict(),
+        plain,
+        namedTarget(plain, "app"),
+        false,
+        toolchain-> "compiler = a\n",
+    ).invalidateStaleCache(cacheDir);
     fs::createDir(cacheDir.push(defaults::__YIL_DIR__), recursive-> true);
     {
         let dmut y = File::create(
             cacheDir.push(defaults::__YIL_DIR__).push("main").addExtension(defaults::__YIL_EXTENSION__),
-            write-> true
+            write-> true,
         );
         y:.write("yil");
         y:.close();
     }
 
-    RepoBuilder(dir, copy Dict(), plain, namedTarget(plain, "app"), false, toolchain-> "compiler = a\n")
-        .invalidateStaleCache(cacheDir);
+    RepoBuilder(
+        dir,
+        copy Dict(),
+        plain,
+        namedTarget(plain, "app"),
+        false,
+        toolchain-> "compiler = a\n",
+    ).invalidateStaleCache(cacheDir);
     assert(hasYIL(cacheDir, "main"), "a cache built without flags should be kept by a target without flags");
-    assert(readStamp(cacheDir) == "compiler = a\n" ~ packageVersionStamp("1.0.0"),
-           "a target without flags should keep the stamp of its versions: " ~ readStamp(cacheDir));
+    assert(
+        readStamp(cacheDir) == "compiler = a\n" ~ packageVersionStamp("1.0.0"),
+        "a target without flags should keep the stamp of its versions: " ~ readStamp(cacheDir),
+    );
 
-    RepoBuilder(dir, copy Dict(), zero, namedTarget(zero, "app"), false, toolchain-> "compiler = a\n")
-        .invalidateStaleCache(cacheDir);
+    RepoBuilder(
+        dir,
+        copy Dict(),
+        zero,
+        namedTarget(zero, "app"),
+        false,
+        toolchain-> "compiler = a\n",
+    ).invalidateStaleCache(cacheDir);
     assert(!hasYIL(cacheDir, "main"), "a cache built with other flags should be dropped");
-    assert(readStamp(cacheDir) == "compiler = a\n" ~ packageVersionStamp("1.0.0") ~ "flags = \"-ftrivial-auto-var-init=zero\"\n",
-           "the cache should record the flags it is now built with: " ~ readStamp(cacheDir));
+    assert(
+        readStamp(cacheDir)
+        == "compiler = a\n" ~ packageVersionStamp("1.0.0") ~ "flags = \"-ftrivial-auto-var-init=zero\"\n",
+        "the cache should record the flags it is now built with: " ~ readStamp(cacheDir),
+    );
 }
 
 __test invalidate_stale_cache_drops_a_cache_built_with_other_version_values {
     let (dir, cacheDir) = mkCacheDir(copy ["main"]);
-    let one = mkTargetsConfig("myapp", json #{"app" : {"version" : {"LEVEL" : 1}}});
-    let two = mkTargetsConfig("myapp", json #{"app" : {"version" : {"LEVEL" : 2}}});
+    let one             = mkTargetsConfig("myapp", json #{"app" : {"version" : {"LEVEL" : 1}}});
+    let two             = mkTargetsConfig("myapp", json #{"app" : {"version" : {"LEVEL" : 2}}});
 
-    RepoBuilder(dir, copy Dict(), one, namedTarget(one, "app"), false, toolchain-> "compiler = a\n")
-        .invalidateStaleCache(cacheDir);
+    RepoBuilder(
+        dir,
+        copy Dict(),
+        one,
+        namedTarget(one, "app"),
+        false,
+        toolchain-> "compiler = a\n",
+    ).invalidateStaleCache(cacheDir);
     fs::createDir(cacheDir.push(defaults::__YIL_DIR__), recursive-> true);
     {
         let dmut y = File::create(
             cacheDir.push(defaults::__YIL_DIR__).push("main").addExtension(defaults::__YIL_EXTENSION__),
-            write-> true
+            write-> true,
         );
         y:.write("yil");
         y:.close();
     }
 
-    RepoBuilder(dir, copy Dict(), one, namedTarget(one, "app"), false, toolchain-> "compiler = a\n")
-        .invalidateStaleCache(cacheDir);
+    RepoBuilder(
+        dir,
+        copy Dict(),
+        one,
+        namedTarget(one, "app"),
+        false,
+        toolchain-> "compiler = a\n",
+    ).invalidateStaleCache(cacheDir);
     assert(hasYIL(cacheDir, "main"), "a cache built with the same values should be kept");
 
-    RepoBuilder(dir, copy Dict(), two, namedTarget(two, "app"), false, toolchain-> "compiler = a\n")
-        .invalidateStaleCache(cacheDir);
+    RepoBuilder(
+        dir,
+        copy Dict(),
+        two,
+        namedTarget(two, "app"),
+        false,
+        toolchain-> "compiler = a\n",
+    ).invalidateStaleCache(cacheDir);
     assert(!hasYIL(cacheDir, "main"), "a cache built with another value should be dropped");
 }
 
@@ -392,15 +506,19 @@ __test lookup_dependencies_recompiles_a_module_depending_on_another_target {
     writeModuleCache(cacheDir, "main", copy [src.push("main.yr").toStr(), other.toStr()]);
 
     let builder = mkBuilder(dir);
-    assert(builder.lookupDependencies(src, cacheDir, copy [Path("main.yr")], false, []).len == 0us,
-           "sanity: the module should be up to date before the other target changes");
+    assert(
+        builder.lookupDependencies(src, cacheDir, copy [Path("main.yr")], false, []).len == 0us,
+        "sanity: the module should be up to date before the other target changes",
+    );
 
     tick();
     writeSource(other, "pub fn changed() {}\n");
     let changed = builder.lookupDependencies(src, cacheDir, copy [Path("main.yr")], false, []);
 
-    assert(changed.len == 1us && changed[0] == Path("main.yr"),
-           "a module depending on a modified source of another target should be recompiled");
+    assert(
+        changed.len == 1us && changed[0] == Path("main.yr"),
+        "a module depending on a modified source of another target should be recompiled",
+    );
 }
 
 __test lookup_dependencies_recompiles_a_module_compiled_before_its_dependency {
@@ -420,8 +538,10 @@ __test lookup_dependencies_recompiles_a_module_compiled_before_its_dependency {
 
     let changed = mkBuilder(dir).lookupDependencies(src, cacheDir, copy [Path("main.yr"), Path("x.yr")], false, []);
 
-    assert(changed.len == 1us && changed[0] == Path("main.yr"),
-           "a module compiled against an older version of its dependency should be recompiled");
+    assert(
+        changed.len == 1us && changed[0] == Path("main.yr"),
+        "a module compiled against an older version of its dependency should be recompiled",
+    );
     assert(hasDeps(cacheDir, "x"), "the dependency, compiled since it changed, should be up to date");
 }
 
@@ -435,8 +555,10 @@ __test lookup_dependencies_recompiles_a_module_depending_on_a_deleted_source {
 
     let changed = mkBuilder(dir).lookupDependencies(src, cacheDir, copy [Path("main.yr")], false, []);
 
-    assert(changed.len == 1us && changed[0] == Path("main.yr"),
-           "a module depending on a deleted source should be recompiled");
+    assert(
+        changed.len == 1us && changed[0] == Path("main.yr"),
+        "a module depending on a deleted source should be recompiled",
+    );
 }
 
 __test drop_modules_changed_since_drops_a_module_edited_during_its_compilation {
@@ -461,9 +583,15 @@ __test drop_modules_changed_since_drops_a_module_edited_during_its_compilation {
     builder.dropModulesChangedSince(cacheDir, src, copy [Path("main.yr"), Path("x.yr"), Path("y.yr")], start);
 
     assert(!hasDeps(cacheDir, "x"), "a module edited during its compilation should lose its dependency file");
-    assert(!hasDeps(cacheDir, "main"), "a module depending on a source edited during its compilation should lose its dependency file");
+    assert(
+        !hasDeps(cacheDir, "main"),
+        "a module depending on a source edited during its compilation should lose its dependency file",
+    );
     assert(hasDeps(cacheDir, "y"), "a module left alone during its compilation should keep its dependency file");
-    assert(!fs::isFile(cacheDir.push(defaults::__BUILD_START_FILENAME__)), "the start marker should not be left behind");
+    assert(
+        !fs::isFile(cacheDir.push(defaults::__BUILD_START_FILENAME__)),
+        "the start marker should not be left behind",
+    );
 }
 
 /*!
@@ -487,18 +615,28 @@ __test executable_project_compiles_and_produces_binary {
     let (includes, links) = RepoBuilder(dir, mkBuildArgs(), cfg, soleTarget(cfg), forUnitTest-> false).run(alias mgr);
 
     assert(hasFile(dir, "myapp"), "the executable should be produced at the root of the project");
-    assert(hasCacheFile(dir, "myapp", defaults::__CACHE_DEBUG_DIR__, "myapp.a"),
-           "the debug object archive should be cached");
-    assert(hasCacheFile(dir, "myapp", defaults::__CACHE_DEBUG_DIR__, "yils/main.yil"),
-           "the YIL bytecode of the root module should be cached");
-    assert(hasCacheFile(dir, "myapp", defaults::__CACHE_DEBUG_DIR__, "main.deps"),
-           "the dependency file of the root module should be exported");
-    assert(!fs::isDir(dir.push(defaults::__CACHE_TMP_DIR__)),
-           "the temporary compilation directory should be cleaned up");
+    assert(
+        hasCacheFile(dir, "myapp", defaults::__CACHE_DEBUG_DIR__, "myapp.a"),
+        "the debug object archive should be cached",
+    );
+    assert(
+        hasCacheFile(dir, "myapp", defaults::__CACHE_DEBUG_DIR__, "yils/main.yil"),
+        "the YIL bytecode of the root module should be cached",
+    );
+    assert(
+        hasCacheFile(dir, "myapp", defaults::__CACHE_DEBUG_DIR__, "main.deps"),
+        "the dependency file of the root module should be exported",
+    );
+    assert(
+        !fs::isDir(dir.push(defaults::__CACHE_TMP_DIR__)),
+        "the temporary compilation directory should be cleaned up",
+    );
 
     assert(includes.len == 1us, "the root source file should be exported, for the packages depending on this one");
-    assert(includes[0] == dir.push(defaults::__SRC_DIR__).push(defaults::__MAIN_FILE__),
-           "unexpected exported root source file");
+    assert(
+        includes[0] == dir.push(defaults::__SRC_DIR__).push(defaults::__MAIN_FILE__),
+        "unexpected exported root source file",
+    );
     assert(links.len == 0us, "an executable exports no library to link");
 }
 
@@ -529,10 +667,14 @@ __test release_build_uses_separate_cache_dir {
 
     RepoBuilder(dir, mkBuildArgs(flags-> copy ["release"]), cfg, soleTarget(cfg), forUnitTest-> false).run(alias mgr);
 
-    assert(hasCacheFile(dir, "myapp", defaults::__CACHE_RELEASE_DIR__, "myapp.a"),
-           "the release object archive should be cached apart from the debug one");
-    assert(!fs::isDir(defaults::targetCacheDir(dir, "myapp", defaults::__CACHE_DEBUG_DIR__)),
-           "a release build should not populate the debug cache");
+    assert(
+        hasCacheFile(dir, "myapp", defaults::__CACHE_RELEASE_DIR__, "myapp.a"),
+        "the release object archive should be cached apart from the debug one",
+    );
+    assert(
+        !fs::isDir(defaults::targetCacheDir(dir, "myapp", defaults::__CACHE_DEBUG_DIR__)),
+        "a release build should not populate the debug cache",
+    );
     assert(hasFile(dir, "myapp"), "the executable should be produced at the root of the project");
 }
 
@@ -545,12 +687,16 @@ __test library_project_produces_exported_archive {
     let (includes, links) = RepoBuilder(dir, mkBuildArgs(), cfg, soleTarget(cfg), forUnitTest-> false).run(alias mgr);
 
     assert(hasFile(dir, libFile("mylib")), "the library archive should be produced at the root of the project");
-    assert(hasCacheFile(dir, "mylib", defaults::__CACHE_DEBUG_DIR__, "yils/helper.yil"),
-           "every module of the library should be compiled");
+    assert(
+        hasCacheFile(dir, "mylib", defaults::__CACHE_DEBUG_DIR__, "yils/helper.yil"),
+        "every module of the library should be compiled",
+    );
 
     assert(includes.len == 1us, "the root source file should be exported");
-    assert(links.len == 1us && links[0] == dir.push(libFile("mylib")),
-           "the produced archive should be exported for linking");
+    assert(
+        links.len == 1us && links[0] == dir.push(libFile("mylib")),
+        "the produced archive should be exported for linking",
+    );
 }
 
 __test executable_roots_at_main_despite_named_module {
@@ -558,8 +704,10 @@ __test executable_roots_at_main_despite_named_module {
     // naming convention) still roots at "src/main.yr", the module named after the package stays a
     // regular module
     let dir = mkExecutableProject("myapp");
-    writeSource(dir.push(defaults::__SRC_DIR__).push("myapp").addExtension(defaults::__YMIR_EXTENSION__),
-                "pub fn helper()-> i32 {\n    1\n}\n");
+    writeSource(
+        dir.push(defaults::__SRC_DIR__).push("myapp").addExtension(defaults::__YMIR_EXTENSION__),
+        "pub fn helper()-> i32 {\n    1\n}\n",
+    );
 
     let dmut mgr = copy GyllirManager(copy ["gyllir", "build"]);
     let cfg      = mkConfig("myapp", "executable");
@@ -567,8 +715,10 @@ __test executable_roots_at_main_despite_named_module {
     RepoBuilder(dir, mkBuildArgs(), cfg, soleTarget(cfg), forUnitTest-> false).run(alias mgr);
 
     assert(hasFile(dir, "myapp"), "the executable should still link against 'main.yr'");
-    assert(hasCacheFile(dir, "myapp", defaults::__CACHE_DEBUG_DIR__, "yils/main.yil"),
-           "the root module should be 'main', not the module named after the package");
+    assert(
+        hasCacheFile(dir, "myapp", defaults::__CACHE_DEBUG_DIR__, "yils/main.yil"),
+        "the root module should be 'main', not the module named after the package",
+    );
 }
 
 __test unittest_build_produces_test_executable {
@@ -581,12 +731,18 @@ __test unittest_build_produces_test_executable {
     RepoBuilder(dir, mkBuildArgs(), cfg, soleTarget(cfg), forUnitTest-> true).run(alias mgr);
 
     assert(hasFile(dir, "myapp.test"), "the unittest executable should be produced at the root of the project");
-    assert(hasCacheFile(dir, "myapp", defaults::__CACHE_UNIT_DEBUG_DIR__, "myapp.a"),
-           "the sources should be compiled in the unittest cache");
-    assert(hasCacheFile(dir, "myapp", defaults::__CACHE_TEST_DEBUG_DIR__, "yils/__test__.yil"),
-           "the test modules should be compiled in the test cache");
-    assert(!fs::isDir(defaults::targetCacheDir(dir, "myapp", defaults::__CACHE_UNIT_COVERAGE_DIR__)),
-           "a run without coverage report should not populate the coverage cache");
+    assert(
+        hasCacheFile(dir, "myapp", defaults::__CACHE_UNIT_DEBUG_DIR__, "myapp.a"),
+        "the sources should be compiled in the unittest cache",
+    );
+    assert(
+        hasCacheFile(dir, "myapp", defaults::__CACHE_TEST_DEBUG_DIR__, "yils/__test__.yil"),
+        "the test modules should be compiled in the test cache",
+    );
+    assert(
+        !fs::isDir(defaults::targetCacheDir(dir, "myapp", defaults::__CACHE_UNIT_COVERAGE_DIR__)),
+        "a run without coverage report should not populate the coverage cache",
+    );
 }
 
 __test coverage_unittest_build_has_caches_of_its_own {
@@ -600,14 +756,22 @@ __test coverage_unittest_build_has_caches_of_its_own {
     RepoBuilder(dir, mkBuildArgs(flags-> copy ["coverage"]), cfg, soleTarget(cfg), forUnitTest-> true).run(alias mgr);
 
     assert(hasFile(dir, "myapp.test"), "the unittest executable should be produced");
-    assert(hasCacheFile(dir, "myapp", defaults::__CACHE_UNIT_COVERAGE_DIR__, "myapp.a"),
-           "an instrumented build should compile the sources in a cache of its own");
-    assert(hasCacheFile(dir, "myapp", defaults::__CACHE_TEST_COVERAGE_DIR__, "yils/__test__.yil"),
-           "an instrumented build should compile the test modules in a cache of its own");
-    assert(!fs::isDir(defaults::targetCacheDir(dir, "myapp", defaults::__CACHE_UNIT_DEBUG_DIR__)),
-           "an instrumented build should not populate the cache of the plain one");
-    assert(!fs::isDir(defaults::targetCacheDir(dir, "myapp", defaults::__CACHE_TEST_DEBUG_DIR__)),
-           "an instrumented build should not populate the test cache of the plain one");
+    assert(
+        hasCacheFile(dir, "myapp", defaults::__CACHE_UNIT_COVERAGE_DIR__, "myapp.a"),
+        "an instrumented build should compile the sources in a cache of its own",
+    );
+    assert(
+        hasCacheFile(dir, "myapp", defaults::__CACHE_TEST_COVERAGE_DIR__, "yils/__test__.yil"),
+        "an instrumented build should compile the test modules in a cache of its own",
+    );
+    assert(
+        !fs::isDir(defaults::targetCacheDir(dir, "myapp", defaults::__CACHE_UNIT_DEBUG_DIR__)),
+        "an instrumented build should not populate the cache of the plain one",
+    );
+    assert(
+        !fs::isDir(defaults::targetCacheDir(dir, "myapp", defaults::__CACHE_TEST_DEBUG_DIR__)),
+        "an instrumented build should not populate the test cache of the plain one",
+    );
 }
 
 __test doc_build_produces_json_documentation_file {
@@ -618,8 +782,10 @@ __test doc_build_produces_json_documentation_file {
 
     RepoBuilder(dir, mkBuildArgs(), cfg, soleTarget(cfg), forUnitTest-> false, forDoc-> true).run(alias mgr);
 
-    assert(hasCacheFile(dir, "myapp", defaults::__CACHE_DOC_DIR__, "myapp.doc.json"),
-           "the documentation file should be produced in the doc cache");
+    assert(
+        hasCacheFile(dir, "myapp", defaults::__CACHE_DOC_DIR__, "myapp.doc.json"),
+        "the documentation file should be produced in the doc cache",
+    );
     assert(!hasFile(dir, "myapp"), "a documentation build should not link an executable");
 }
 
@@ -679,8 +845,10 @@ __test removed_module_dropped_and_target_relinked {
     let cfg      = mkConfig("mylib", "library");
 
     RepoBuilder(dir, mkBuildArgs(), cfg, soleTarget(cfg), forUnitTest-> false).run(alias mgr);
-    assert(hasCacheFile(dir, "mylib", defaults::__CACHE_DEBUG_DIR__, "yils/helper.yil"),
-           "sanity: the helper module should be compiled");
+    assert(
+        hasCacheFile(dir, "mylib", defaults::__CACHE_DEBUG_DIR__, "yils/helper.yil"),
+        "sanity: the helper module should be compiled",
+    );
 
     // drop the module, and the reference to it in the root file
     fs::removeFile(dir.push(defaults::__SRC_DIR__).push("helper").addExtension(defaults::__YMIR_EXTENSION__));
@@ -688,10 +856,14 @@ __test removed_module_dropped_and_target_relinked {
 
     RepoBuilder(dir, mkBuildArgs(), cfg, soleTarget(cfg), forUnitTest-> false).run(alias mgr);
 
-    assert(!hasCacheFile(dir, "mylib", defaults::__CACHE_DEBUG_DIR__, "yils/helper.yil"),
-           "the YIL of the removed module should be pruned");
-    assert(!hasCacheFile(dir, "mylib", defaults::__CACHE_DEBUG_DIR__, "helper.deps"),
-           "the deps of the removed module should be pruned");
+    assert(
+        !hasCacheFile(dir, "mylib", defaults::__CACHE_DEBUG_DIR__, "yils/helper.yil"),
+        "the YIL of the removed module should be pruned",
+    );
+    assert(
+        !hasCacheFile(dir, "mylib", defaults::__CACHE_DEBUG_DIR__, "helper.deps"),
+        "the deps of the removed module should be pruned",
+    );
     assert(hasFile(dir, libFile("mylib")), "the library should have been relinked");
 }
 
@@ -714,18 +886,26 @@ __test package_root_and_test_root_name_explicit_files {
 
     let dmut mgr = copy GyllirManager(copy ["gyllir", "test"]);
     RepoBuilder(dir, mkBuildArgs(flags-> copy ["release", "verbose"]), cfg, soleTarget(cfg), forUnitTest-> true).run(
-        alias mgr
+        alias mgr,
     );
 
     assert(hasFile(dir, "myapp.test"), "the unittest executable should be produced");
-    assert(hasCacheFile(dir, "myapp", defaults::__CACHE_UNIT_RELEASE_DIR__, "myapp.a"),
-           "a release unittest build should have a cache of its own");
-    assert(!fs::isDir(defaults::targetCacheDir(dir, "myapp", defaults::__CACHE_UNIT_DEBUG_DIR__)),
-           "a release build should not populate the debug cache");
-    assert(hasCacheFile(dir, "myapp", defaults::__CACHE_TEST_RELEASE_DIR__, "yils/__test__.yil"),
-           "a release unittest build should compile the test modules in a cache of its own");
-    assert(!fs::isDir(defaults::targetCacheDir(dir, "myapp", defaults::__CACHE_TEST_DEBUG_DIR__)),
-           "a release build should not populate the debug test cache");
+    assert(
+        hasCacheFile(dir, "myapp", defaults::__CACHE_UNIT_RELEASE_DIR__, "myapp.a"),
+        "a release unittest build should have a cache of its own",
+    );
+    assert(
+        !fs::isDir(defaults::targetCacheDir(dir, "myapp", defaults::__CACHE_UNIT_DEBUG_DIR__)),
+        "a release build should not populate the debug cache",
+    );
+    assert(
+        hasCacheFile(dir, "myapp", defaults::__CACHE_TEST_RELEASE_DIR__, "yils/__test__.yil"),
+        "a release unittest build should compile the test modules in a cache of its own",
+    );
+    assert(
+        !fs::isDir(defaults::targetCacheDir(dir, "myapp", defaults::__CACHE_TEST_DEBUG_DIR__)),
+        "a release build should not populate the debug test cache",
+    );
 }
 
 /*!
@@ -747,12 +927,18 @@ __test declared_target_rooted_at_named_module {
     RepoBuilder(dir, mkBuildArgs(), cfg, namedTarget(cfg, "tool"), forUnitTest-> false).run(alias mgr);
 
     assert(hasFile(dir, "tool"), "the artifact should be named after the target");
-    assert(hasCacheFile(dir, "tool", defaults::__CACHE_DEBUG_DIR__, "tool.a"),
-           "the target should cache under '.target/<target>'");
-    assert(hasCacheFile(dir, "tool", defaults::__CACHE_DEBUG_DIR__, "yils/tool.yil"),
-           "the root module of the target should be compiled");
-    assert(!fs::isDir(defaults::targetCacheDir(dir, "cli", defaults::__CACHE_DEBUG_DIR__)),
-           "the other targets should be left alone");
+    assert(
+        hasCacheFile(dir, "tool", defaults::__CACHE_DEBUG_DIR__, "tool.a"),
+        "the target should cache under '.target/<target>'",
+    );
+    assert(
+        hasCacheFile(dir, "tool", defaults::__CACHE_DEBUG_DIR__, "yils/tool.yil"),
+        "the root module of the target should be compiled",
+    );
+    assert(
+        !fs::isDir(defaults::targetCacheDir(dir, "cli", defaults::__CACHE_DEBUG_DIR__)),
+        "the other targets should be left alone",
+    );
     assert(!hasFile(dir, "cli"), "the artifact of another target should not be produced");
 }
 
@@ -768,10 +954,14 @@ __test two_targets_share_source_directory {
 
     assert(hasFile(dir, libFile("mylib")), "the library target should produce an archive");
     assert(hasFile(dir, "tool"), "the executable target should produce a binary");
-    assert(hasCacheFile(dir, "mylib", defaults::__CACHE_DEBUG_DIR__, cachedLibFile("mylib")),
-           "the library target should have a cache of its own");
-    assert(hasCacheFile(dir, "tool", defaults::__CACHE_DEBUG_DIR__, "tool.a"),
-           "the executable target should have a cache of its own");
+    assert(
+        hasCacheFile(dir, "mylib", defaults::__CACHE_DEBUG_DIR__, cachedLibFile("mylib")),
+        "the library target should have a cache of its own",
+    );
+    assert(
+        hasCacheFile(dir, "tool", defaults::__CACHE_DEBUG_DIR__, "tool.a"),
+        "the executable target should have a cache of its own",
+    );
 }
 
 __test output_renames_artifact_cache_keyed_by_target {
@@ -784,35 +974,43 @@ __test output_renames_artifact_cache_keyed_by_target {
 
     assert(hasFile(dir, "renamed"), "the artifact should be named after \"output\"");
     assert(!hasFile(dir, "app"), "the artifact should not be named after the target");
-    assert(hasCacheFile(dir, "app", defaults::__CACHE_DEBUG_DIR__, "renamed.a"),
-           "the cache directory is keyed by the target name, the object by the output name");
+    assert(
+        hasCacheFile(dir, "app", defaults::__CACHE_DEBUG_DIR__, "renamed.a"),
+        "the cache directory is keyed by the target name, the object by the output name",
+    );
 }
 
 __test source_dir_moves_target_source_tree {
     // "source-dir" moves the whole source tree of a target somewhere else than "src"
     let dir = mkExecutableProject("myapp");
-    writeSource(dir.push("second_src").push(defaults::__MAIN_FILE__),
-                "use std::io;\n\nfn main() {\n    println(\"hello from the second source tree\");\n}\n");
+    writeSource(
+        dir.push("second_src").push(defaults::__MAIN_FILE__),
+        "use std::io;\n\nfn main() {\n    println(\"hello from the second source tree\");\n}\n",
+    );
 
     let cfg      = mkTargetsConfig("myapp", json #{"second" : {"source-dir" : "second_src", "package-root" : "main"}});
     let dmut mgr = copy GyllirManager(copy ["gyllir", "build"]);
 
     let (includes, _) = RepoBuilder(dir, mkBuildArgs(), cfg, namedTarget(cfg, "second"), forUnitTest-> false).run(
-        alias mgr
+        alias mgr,
     );
 
     assert(hasFile(dir, "second"), "the target should be built out of its own source directory");
-    assert(includes.len == 1us && includes[0] == dir.push("second_src").push(defaults::__MAIN_FILE__),
-           "the exported root file should be the one of the declared source directory");
+    assert(
+        includes.len == 1us && includes[0] == dir.push("second_src").push(defaults::__MAIN_FILE__),
+        "the exported root file should be the one of the declared source directory",
+    );
 }
 
 __test test_dir_moves_unittest_tree {
     // "test-dir" moves the unittest tree of a target somewhere else than "test", independently of
     // the sources: a multi target package can give each target its own unittest directory
     let dir = mkExecutableProject("myapp");
-    writeSource(dir.push("second_test").push(defaults::__FST_TEST_FILE__),
-                "use std::env;\n\n__test {\n    assert(currentDir().toStr().len > 0us, \"the fixture unittest should "
-                ~ "pass\");\n}\n");
+    writeSource(
+        dir.push("second_test").push(defaults::__FST_TEST_FILE__),
+        "use std::env;\n\n__test {\n    assert(currentDir().toStr().len > 0us, \"the fixture unittest should "
+        ~ "pass\");\n}\n",
+    );
 
     let cfg      = mkTargetsConfig("myapp", json #{"second" : {"package-root" : "main", "test-dir" : "second_test"}});
     let dmut mgr = copy GyllirManager(copy ["gyllir", "test"]);
@@ -828,9 +1026,11 @@ __test target_flags_appended_last {
     let cfg     = mkTargetsConfig("myapp", json #{"app" : {"flags" : ["-fno-inline", "-O0"]}});
     let builder = RepoBuilder(Path("/project"), mkBuildArgs(), cfg, namedTarget(cfg, "app"), forUnitTest-> false);
 
-    let options = builder.createCompileOptions(Path("/project/src/app.yr"),
-                                               Path("/project/.target/app/debug"),
-                                               copy [Path("/dep/src/mylib.yr")]);
+    let options = builder.createCompileOptions(
+        Path("/project/src/app.yr"),
+        Path("/project/.target/app/debug"),
+        copy [Path("/dep/src/mylib.yr")],
+    );
 
     assert(options.len > 2us, "unexpected compile command line");
     assert(options[$ - 2us] == "-fno-inline" && options[$ - 1us] == "-O0", "the flags of the target should come last");
@@ -844,10 +1044,12 @@ __test target_flags_reach_the_link_step {
     let cfg     = mkTargetsConfig("myapp", json #{"app" : {"flags" : ["-nomidgardlib"]}});
     let builder = RepoBuilder(Path("/project"), mkBuildArgs(), cfg, namedTarget(cfg, "app"), forUnitTest-> false);
 
-    let options = builder.createLinkOptions(copy ["/project/.target/app/debug/app.a"],
-                                            "app",
-                                            copy [Path("/dep/libmylib.a")],
-                                            []);
+    let options = builder.createLinkOptions(
+        copy ["/project/.target/app/debug/app.a"],
+        "app",
+        copy [Path("/dep/libmylib.a")],
+        [],
+    );
 
     assert(options.len > 1us && options[$ - 1us] == "-nomidgardlib", "the flags of the target should come last");
     assert(indexOf(options, "-g") < options.len - 1us, "the debug flag should come before the ones of the target");
@@ -858,11 +1060,19 @@ __test target_flags_reach_the_link_step {
 __test target_flags_reach_the_unittest_link_step {
     // Same for the link step of the unittest executable
     let cfg = mkTargetsConfig("myapp", json #{"app" : {"flags" : ["-nomidgardlib"]}});
-    let builder = RepoBuilder(Path("/project"), mkBuildArgs(flags-> copy ["release"]), cfg, namedTarget(cfg, "app"),
-                              forUnitTest-> true);
+    let builder = RepoBuilder(
+        Path("/project"),
+        mkBuildArgs(flags-> copy ["release"]),
+        cfg,
+        namedTarget(cfg, "app"),
+        forUnitTest-> true,
+    );
 
     let options = builder.createLinkOptions(
-        copy ["/project/.target/app/unit_release/app.a", "/project/.target/app/test/app.a"], "app.test", [], []
+        copy ["/project/.target/app/unit_release/app.a", "/project/.target/app/test/app.a"],
+        "app.test",
+        [],
+        [],
     );
 
     assert(options.len > 1us && options[$ - 1us] == "-nomidgardlib", "the flags of the target should come last");
@@ -877,10 +1087,10 @@ __test target_flags_reach_the_unittest_link_step {
 fn mkSizedFiles(sizes: [usize])-> [Path]
     throws FsError
 {
-    let dir = fs::tempDirectory(prefix-> "gyllir_blocks_test_");
+    let dir             = fs::tempDirectory(prefix-> "gyllir_blocks_test_");
     let mut res: [Path] = [];
     for i, s in sizes {
-        let p = dir.push("m" ~ std::conv::to!{[c8]}(i)).addExtension(defaults::__YIL_EXTENSION__);
+        let p                 = dir.push("m" ~ std::conv::to!{[c8]} (i)).addExtension(defaults::__YIL_EXTENSION__);
         let mut content: [c8] = [];
         for _ in 0us .. s {
             content ~= "y";
@@ -937,8 +1147,10 @@ __test cut_yil_list_never_makes_an_empty_block {
     let builder = mkBuilder(Path("/project"));
 
     let blocks = builder.cutYILList(files, 8u32);
-    assert(blocks.len == 2us && blocks[0].len == 1us && blocks[1].len == 1us,
-           "there should be one block per file when there are more threads than files");
+    assert(
+        blocks.len == 2us && blocks[0].len == 1us && blocks[1].len == 1us,
+        "there should be one block per file when there are more threads than files",
+    );
 
     let single = builder.cutYILList(files, 1u32);
     assert(single.len == 1us && single[0].len == 2us, "a single thread should get every file");
@@ -951,7 +1163,7 @@ __test cut_yil_list_spreads_the_empty_files {
     let builder = mkBuilder(Path("/project"));
 
     for nb in 2u32 .. 9u32 {
-        let blocks = builder.cutYILList(files, nb);
+        let blocks    = builder.cutYILList(files, nb);
         let mut total = 0us;
         for b in blocks {
             assert(b.len != 0us, "no block should be empty");
@@ -962,23 +1174,37 @@ __test cut_yil_list_spreads_the_empty_files {
     }
 
     let blocks = builder.cutYILList(mkSizedFiles(copy [0us, 0us, 0us]), 3u32);
-    assert(blocks.len == 3us && blocks[0].len == 1us && blocks[1].len == 1us && blocks[2].len == 1us,
-           "empty files only should still get a block each");
+    assert(
+        blocks.len == 3us && blocks[0].len == 1us && blocks[1].len == 1us && blocks[2].len == 1us,
+        "empty files only should still get a block each",
+    );
 }
 
 __test target_flags_reach_the_object_step {
     // The YILs are compiled into the object file by a compiler invocation of its own, where the code
     // is generated: a code generation flag of the target only matters there
-    let cfg     = mkTargetsConfig("myapp", json #{"app" : {"flags" : ["-ftrivial-auto-var-init=zero", "-O1"]}});
-    let builder = RepoBuilder(Path("/project"), mkBuildArgs(flags-> copy ["release"]), cfg, namedTarget(cfg, "app"),
-                              forUnitTest-> false);
+    let cfg = mkTargetsConfig("myapp", json #{"app" : {"flags" : ["-ftrivial-auto-var-init=zero", "-O1"]}});
+    let builder = RepoBuilder(
+        Path("/project"),
+        mkBuildArgs(flags-> copy ["release"]),
+        cfg,
+        namedTarget(cfg, "app"),
+        forUnitTest-> false,
+    );
 
-    let options = builder.createObjectOptions(copy [Path("/project/.target/app/release/yil/main.yil")],
-                                              Path("/project/.target/app/release/app.a"));
+    let options = builder.createObjectOptions(
+        copy [Path("/project/.target/app/release/yil/main.yil")],
+        Path("/project/.target/app/release/app.a"),
+    );
 
-    assert(options.len > 2us && options[$ - 2us] == "-ftrivial-auto-var-init=zero" && options[$ - 1us] == "-O1",
-           "the flags of the target should come last");
-    assert(indexOf(options, "-O3") == options.len, "the optimization level of the target should replace the -O3 of gyllir");
+    assert(
+        options.len > 2us && options[$ - 2us] == "-ftrivial-auto-var-init=zero" && options[$ - 1us] == "-O1",
+        "the flags of the target should come last",
+    );
+    assert(
+        indexOf(options, "-O3") == options.len,
+        "the optimization level of the target should replace the -O3 of gyllir",
+    );
     assert(indexOf(options, "/project/.target/app/release/yil/main.yil") < options.len, "the YILs should be compiled");
     assert(indexOf(options, "/project/.target/app/release/app.a") < options.len, "the object file should be written");
 }
@@ -1001,22 +1227,36 @@ fn mkTargetCommandLines(flags: [[c8]], release: bool)-> [[[c8]]]
     let builder = RepoBuilder(Path("/project"), args, cfg, namedTarget(cfg, "app"), forUnitTest-> false);
     let yils    = copy [Path("/project/.target/app/debug/yil/main.yil")];
 
-    copy [builder.createCompileOptions(Path("/project/src/app.yr"), Path("/project/.target/app/debug"), []),
-          builder.createCleanOptions(yils, Path("/project/.target/app/debug/yils-clean")),
-          builder.createObjectOptions(yils, Path("/project/.target/app/debug/app.o")),
-          builder.createLinkOptions(copy ["/project/.target/app/debug/app.o"], "app", [], [])]
+    copy [
+        builder.createCompileOptions(Path("/project/src/app.yr"), Path("/project/.target/app/debug"), []),
+        builder.createCleanOptions(yils, Path("/project/.target/app/debug/yils-clean")),
+        builder.createObjectOptions(yils, Path("/project/.target/app/debug/app.o")),
+        builder.createLinkOptions(copy ["/project/.target/app/debug/app.o"], "app", [], []),
+    ]
 }
 
 __test release_adds_no_o3_to_a_target_setting_its_optimization_level {
     // brokkr refuses an option taking a value given twice: a target whose flags set the optimization
     // level gets no -O3 of gyllir under --release, in any of its compiler invocations, its own
     // level coming last as it is written
-    for flags in [copy ["-O2"], copy ["-O", "1"], copy ["--opt", "2"], copy ["--opt=2"], copy ["-Os"], copy ["-Ofast"]] {
+    for flags in [
+        copy ["-O2"],
+        copy ["-O", "1"],
+        copy ["--opt", "2"],
+        copy ["--opt=2"],
+        copy ["-Os"],
+        copy ["-Ofast"],
+    ] {
         for options in mkTargetCommandLines(flags, release-> true) {
-            assert(indexOf(options, "-O3") == options.len, "a target setting its optimization level should get no -O3: " ~ flags[0]);
+            assert(
+                indexOf(options, "-O3") == options.len,
+                "a target setting its optimization level should get no -O3: " ~ flags[0],
+            );
             assert(indexOf(options, "-g") == options.len, "a release build should pass no -g: " ~ flags[0]);
-            assert(options.len >= flags.len && options[$ - flags.len .. $] == flags,
-                   "the flags of the target should come last: " ~ flags[0]);
+            assert(
+                options.len >= flags.len && options[$ - flags.len .. $] == flags,
+                "the flags of the target should come last: " ~ flags[0],
+            );
         }
     }
 }
@@ -1050,63 +1290,98 @@ __test yil_command_lines_have_no_c_nor_o {
     let builder = RepoBuilder(Path("/project"), mkBuildArgs(), cfg, namedTarget(cfg, "app"), forUnitTest-> false);
 
     let compile = builder.createCompileOptions(Path("/project/src/app.yr"), Path("/project/.target/app/debug"), []);
-    assert(indexOf(compile, "-c") == compile.len && indexOf(compile, "-o") == compile.len,
-           "the compilation to YIL should pass neither -c nor -o");
-    assert(indexOf(compile, "-fPIC") < compile.len && indexOf(compile, "-g") < compile.len,
-           "the other options of the compilation to YIL should stay");
+    assert(
+        indexOf(compile, "-c") == compile.len && indexOf(compile, "-o") == compile.len,
+        "the compilation to YIL should pass neither -c nor -o",
+    );
+    assert(
+        indexOf(compile, "-fPIC") < compile.len && indexOf(compile, "-g") < compile.len,
+        "the other options of the compilation to YIL should stay",
+    );
 
-    let clean = builder.createCleanOptions(copy [Path("/project/.target/app/debug/yil/main.yil")],
-                                           Path("/project/.target/app/debug/yils-clean"));
-    assert(indexOf(clean, "-c") == clean.len && indexOf(clean, "-o") == clean.len,
-           "the clean phase of the YILs should pass neither -c nor -o");
+    let clean = builder.createCleanOptions(
+        copy [Path("/project/.target/app/debug/yil/main.yil")],
+        Path("/project/.target/app/debug/yils-clean"),
+    );
+    assert(
+        indexOf(clean, "-c") == clean.len && indexOf(clean, "-o") == clean.len,
+        "the clean phase of the YILs should pass neither -c nor -o",
+    );
     let fyil = indexOf(clean, "-fyil");
-    assert(fyil + 1us < clean.len && clean[fyil + 1us] == "/project/.target/app/debug/yils-clean",
-           "the YILs should be cleaned into the clean directory");
+    assert(
+        fyil + 1us < clean.len && clean[fyil + 1us] == "/project/.target/app/debug/yils-clean",
+        "the YILs should be cleaned into the clean directory",
+    );
     assert(indexOf(clean, "/project/.target/app/debug/yil/main.yil") < clean.len, "the YILs should be read");
-    assert(indexOf(clean, "-fPIC") < clean.len && indexOf(clean, "-g") < clean.len && clean[$ - 1us] == "-O1",
-           "the other options of the object step should stay, the flags of the target last");
+    assert(
+        indexOf(clean, "-fPIC") < clean.len && indexOf(clean, "-g") < clean.len && clean[$ - 1us] == "-O1",
+        "the other options of the object step should stay, the flags of the target last",
+    );
 
-    let object = builder.createObjectOptions(copy [Path("/project/.target/app/debug/yil/main.yil")],
-                                             Path("/project/.target/app/debug/app.o"));
-    assert(indexOf(object, "-c") < object.len && indexOf(object, "-fyil") == object.len,
-           "the object step still compiles an object file");
+    let object = builder.createObjectOptions(
+        copy [Path("/project/.target/app/debug/yil/main.yil")],
+        Path("/project/.target/app/debug/app.o"),
+    );
+    assert(
+        indexOf(object, "-c") < object.len && indexOf(object, "-fyil") == object.len,
+        "the object step still compiles an object file",
+    );
 }
 
 __test doc_build_command_line_of_its_own {
     // The same holds for a documentation build, which has a command line of its own
     let cfg = mkTargetsConfig("myapp", json #{"app" : {"flags" : ["-O0"]}});
-    let builder = RepoBuilder(Path("/project"), mkBuildArgs(), cfg, namedTarget(cfg, "app"),
-                              forUnitTest-> false,
-                              forDoc-> true);
+    let builder = RepoBuilder(
+        Path("/project"),
+        mkBuildArgs(),
+        cfg,
+        namedTarget(cfg, "app"),
+        forUnitTest-> false,
+        forDoc-> true,
+    );
 
     let options = builder.createDocCompileOptions(Path("/project/src/app.yr"), []);
 
     assert(options.len > 1us && options[$ - 1us] == "-O0", "the flags of the target should come last");
-    assert(indexOf(options, "/project/.target/app/doc/app.doc.json") < options.len,
-           "the documentation file should be written in the doc cache of the target");
+    assert(
+        indexOf(options, "/project/.target/app/doc/app.doc.json") < options.len,
+        "the documentation file should be written in the doc cache of the target",
+    );
 }
 
 __test target_versions_reach_the_compile_steps {
     // Each version identifier of a target is passed as "-fversion=<ident>", to the compilation of
     // the sources and to the documentation build, then the version of the package, ahead of the
     // flags of the target
-    let cfg = mkTargetsConfig("myapp", json #{"app" : {"version" : ["WITH_CLI", "NO_COLOR"], "flags" : ["-O0"]}});
+    let cfg     = mkTargetsConfig("myapp", json #{"app" : {"version" : ["WITH_CLI", "NO_COLOR"], "flags" : ["-O0"]}});
     let builder = RepoBuilder(Path("/project"), mkBuildArgs(), cfg, namedTarget(cfg, "app"), forUnitTest-> false);
 
     let options = builder.createCompileOptions(Path("/project/src/app.yr"), Path("/project/.target/app/debug"), []);
-    assert(options.len > 4us && options[$ - 4us] == "-fversion=WITH_CLI" && options[$ - 3us] == "-fversion=NO_COLOR"
-           && options[$ - 2us] == "-fversion=PACKAGE_VERSION=1.0.0",
-           "the version identifiers should come right before the flags of the target");
+    assert(
+        options.len > 4us && options[$ - 4us] == "-fversion=WITH_CLI" && options[$ - 3us] == "-fversion=NO_COLOR"
+        && options[$ - 2us] == "-fversion=PACKAGE_VERSION=1.0.0",
+        "the version identifiers should come right before the flags of the target",
+    );
     assert(options[$ - 1us] == "-O0", "the flags of the target should still come last");
 
-    let docBuilder = RepoBuilder(Path("/project"), mkBuildArgs(), cfg, namedTarget(cfg, "app"),
-                                 forUnitTest-> false,
-                                 forDoc-> true);
+    let docBuilder = RepoBuilder(
+        Path("/project"),
+        mkBuildArgs(),
+        cfg,
+        namedTarget(cfg, "app"),
+        forUnitTest-> false,
+        forDoc-> true,
+    );
     let docOptions = docBuilder.createDocCompileOptions(Path("/project/src/app.yr"), []);
-    assert(indexOf(docOptions, "-fversion=WITH_CLI") < docOptions.len && indexOf(docOptions, "-fversion=NO_COLOR") < docOptions.len,
-           "the documentation should be built with the version identifiers of the target");
-    assert(indexOf(docOptions, "-fversion=PACKAGE_VERSION=1.0.0") < docOptions.len,
-           "the documentation should be built with the version of the package");
+    assert(
+        indexOf(docOptions, "-fversion=WITH_CLI") < docOptions.len
+        && indexOf(docOptions, "-fversion=NO_COLOR") < docOptions.len,
+        "the documentation should be built with the version identifiers of the target",
+    );
+    assert(
+        indexOf(docOptions, "-fversion=PACKAGE_VERSION=1.0.0") < docOptions.len,
+        "the documentation should be built with the version of the package",
+    );
 
     // the '__pragma!has_version' blocks are resolved by then
     let linkOptions = builder.createLinkOptions(copy ["/project/.target/app/debug/app.a"], "app", [], []);
@@ -1126,9 +1401,15 @@ __test target_without_versions_passes_the_package_version {
     let cfg = mkConfig("myapp", "executable");
     for unit in [false, true] {
         let builder = RepoBuilder(Path("/project"), mkBuildArgs(), cfg, soleTarget(cfg), forUnitTest-> unit);
-        let options = builder.createCompileOptions(Path("/project/src/main.yr"), Path("/project/.target/myapp/debug"), []);
-        assert(versionOptionsOf(options) == ["-fversion=PACKAGE_VERSION=1.0.0"],
-               "a target declaring no version should pass the version of its package only");
+        let options = builder.createCompileOptions(
+            Path("/project/src/main.yr"),
+            Path("/project/.target/myapp/debug"),
+            [],
+        );
+        assert(
+            versionOptionsOf(options) == ["-fversion=PACKAGE_VERSION=1.0.0"],
+            "a target declaring no version should pass the version of its package only",
+        );
     }
 }
 
@@ -1138,32 +1419,56 @@ __test named_package_version_is_passed_as_written {
 
     let builder = RepoBuilder(Path("/project"), mkBuildArgs(), cfg, soleTarget(cfg), forUnitTest-> false);
     let options = builder.createCompileOptions(Path("/project/src/main.yr"), Path("/project/.target/myapp/debug"), []);
-    assert(versionOptionsOf(options) == ["-fversion=PACKAGE_VERSION=nightly"],
-           "a named version should be passed as it is written");
+    assert(
+        versionOptionsOf(options) == ["-fversion=PACKAGE_VERSION=nightly"],
+        "a named version should be passed as it is written",
+    );
 }
 
 __test declared_package_version_wins {
     // A target declaring 'PACKAGE_VERSION' itself, in any case(the compiler upper cases the names),
     // is compiled with its own, and with none when it declares it false
-    let own = mkTargetsConfig("myapp", json #{"app" : {"version" : {"PACKAGE_VERSION" : "2.0.0-dev"}}});
+    let own   = mkTargetsConfig("myapp", json #{"app" : {"version" : {"PACKAGE_VERSION" : "2.0.0-dev"}}});
     let lower = mkTargetsConfig("myapp", json #{"app" : {"version" : ["package_version"]}});
-    let off = mkTargetsConfig("myapp", json #{"app" : {"version" : {"PACKAGE_VERSION" : false, "LEVEL" : 2}}});
+    let off   = mkTargetsConfig("myapp", json #{"app" : {"version" : {"PACKAGE_VERSION" : false, "LEVEL" : 2}}});
 
-    let src = Path("/project/src/app.yr");
+    let src   = Path("/project/src/app.yr");
     let cache = Path("/project/.target/app/debug");
-    let ownOptions = RepoBuilder(Path("/project"), mkBuildArgs(), own, namedTarget(own, "app"), forUnitTest-> false)
-        .createCompileOptions(src, cache, []);
-    assert(versionOptionsOf(ownOptions) == ["-fversion=PACKAGE_VERSION=2.0.0-dev"],
-           "the version the target declares should replace the one of the package");
+    let ownOptions = RepoBuilder(
+        Path("/project"),
+        mkBuildArgs(),
+        own,
+        namedTarget(own, "app"),
+        forUnitTest-> false,
+    ).createCompileOptions(src, cache, []);
+    assert(
+        versionOptionsOf(ownOptions) == ["-fversion=PACKAGE_VERSION=2.0.0-dev"],
+        "the version the target declares should replace the one of the package",
+    );
 
-    let lowerOptions = RepoBuilder(Path("/project"), mkBuildArgs(), lower, namedTarget(lower, "app"), forUnitTest-> false)
-        .createCompileOptions(src, cache, []);
-    assert(versionOptionsOf(lowerOptions) == ["-fversion=package_version"],
-           "a version of the same name in another case should replace the one of the package");
+    let lowerOptions = RepoBuilder(
+        Path("/project"),
+        mkBuildArgs(),
+        lower,
+        namedTarget(lower, "app"),
+        forUnitTest-> false,
+    ).createCompileOptions(src, cache, []);
+    assert(
+        versionOptionsOf(lowerOptions) == ["-fversion=package_version"],
+        "a version of the same name in another case should replace the one of the package",
+    );
 
-    let offOptions = RepoBuilder(Path("/project"), mkBuildArgs(), off, namedTarget(off, "app"), forUnitTest-> false)
-        .createCompileOptions(src, cache, []);
-    assert(versionOptionsOf(offOptions) == ["-fversion=LEVEL=2"], "a target turning it off should be compiled without it");
+    let offOptions = RepoBuilder(
+        Path("/project"),
+        mkBuildArgs(),
+        off,
+        namedTarget(off, "app"),
+        forUnitTest-> false,
+    ).createCompileOptions(src, cache, []);
+    assert(
+        versionOptionsOf(offOptions) == ["-fversion=LEVEL=2"],
+        "a target turning it off should be compiled without it",
+    );
 }
 
 __test target_version_values_reach_the_compile_steps {
@@ -1188,14 +1493,14 @@ __test version_values_compiled_in {
     // The values of a target reach '__pragma!version_value', a cte assert failing to compile
     // otherwise
     let dir = mkExecutableProject("myapp");
-    writeSource(dir.push(defaults::__SRC_DIR__).push(defaults::__MAIN_FILE__),
-                "use std::conv;\n\nfn main() {\n"
-                ~ "    cte assert(__pragma!version_value(API) == \"1.89.0\");\n"
-                ~ "    cte assert(to!{i32}(__pragma!version_value(LEVEL)) == 2);\n"
-                ~ "    cte assert(__pragma!version_value(NAME) == \"a b\");\n"
-                ~ "    cte assert(__pragma!has_version(WITH_CLI));\n"
-                ~ "    cte assert(!__pragma!has_version(NO_COLOR));\n"
-                ~ "}\n");
+    writeSource(
+        dir.push(defaults::__SRC_DIR__).push(defaults::__MAIN_FILE__),
+        "use std::conv;\n\nfn main() {\n" ~ "    cte assert(__pragma!version_value(API) == \"1.89.0\");\n"
+        ~ "    cte assert(to!{i32}(__pragma!version_value(LEVEL)) == 2);\n"
+        ~ "    cte assert(__pragma!version_value(NAME) == \"a b\");\n"
+        ~ "    cte assert(__pragma!has_version(WITH_CLI));\n" ~ "    cte assert(!__pragma!has_version(NO_COLOR));\n"
+        ~ "}\n",
+    );
 
     let cfg = mkTargetsConfig("myapp", json #{
         "app" : {
@@ -1214,8 +1519,10 @@ __test package_version_compiled_in {
     // The version of the package reaches '__pragma!version_value(PACKAGE_VERSION)', a cte assert
     // failing to compile otherwise
     let dir = mkExecutableProject("myapp");
-    writeSource(dir.push(defaults::__SRC_DIR__).push(defaults::__MAIN_FILE__),
-                "fn main() {\n    cte assert(__pragma!version_value(PACKAGE_VERSION) == \"1.0.0\");\n}\n");
+    writeSource(
+        dir.push(defaults::__SRC_DIR__).push(defaults::__MAIN_FILE__),
+        "fn main() {\n    cte assert(__pragma!version_value(PACKAGE_VERSION) == \"1.0.0\");\n}\n",
+    );
 
     let cfg      = mkConfig("myapp", "executable");
     let dmut mgr = copy GyllirManager(copy ["gyllir", "build"]);
@@ -1229,9 +1536,11 @@ __test version_block_compiled_in {
     // A source that only compiles with the "WITH_CLI" version identifier builds once the target
     // declares it
     let dir = mkExecutableProject("myapp");
-    writeSource(dir.push(defaults::__SRC_DIR__).push(defaults::__MAIN_FILE__),
-                "use std::io;\n\nfn main() {\n    cte if __pragma!has_version(WITH_CLI) {\n        println(\"with cli\");\n    } "
-                ~ "else {\n        this_function_does_not_exist();\n    }\n}\n");
+    writeSource(
+        dir.push(defaults::__SRC_DIR__).push(defaults::__MAIN_FILE__),
+        "use std::io;\n\nfn main() {\n    cte if __pragma!has_version(WITH_CLI) {\n        println(\"with cli\");\n    "
+        ~ "} " ~ "else {\n        this_function_does_not_exist();\n    }\n}\n",
+    );
 
     let cfg      = mkTargetsConfig("myapp", json #{"app" : {"package-root" : "main", "version" : ["WITH_CLI"]}});
     let dmut mgr = copy GyllirManager(copy ["gyllir", "build"]);
@@ -1244,12 +1553,19 @@ __test version_block_compiled_in {
 __test release_and_unittest_build_flags {
     // A release build asks for the optimizations, a unittest build for the tests
     let cfg = mkConfig("myapp", "executable");
-    let builder = RepoBuilder(Path("/project"), mkBuildArgs(flags-> copy ["release"]), cfg, soleTarget(cfg),
-                              forUnitTest-> true);
+    let builder = RepoBuilder(
+        Path("/project"),
+        mkBuildArgs(flags-> copy ["release"]),
+        cfg,
+        soleTarget(cfg),
+        forUnitTest-> true,
+    );
 
-    let options = builder.createCompileOptions(Path("/project/src/main.yr"),
-                                               Path("/project/.target/myapp/unit_release"),
-                                               []);
+    let options = builder.createCompileOptions(
+        Path("/project/src/main.yr"),
+        Path("/project/.target/myapp/unit_release"),
+        [],
+    );
 
     assert(indexOf(options, "-O3") < options.len, "a release build should be optimized");
     assert(indexOf(options, "-g") == options.len, "a release build should not be a debug one");
@@ -1270,23 +1586,38 @@ __test only_reporting_unittest_builds_are_instrumented {
     assert(!plain.withCoverage(), "a run without coverage report should not be instrumented");
 
     for flag in ["coverage", "missing", "call-tree"] {
-        let reporting = RepoBuilder(Path("/project"), mkBuildArgs(flags-> copy [flag]), cfg, soleTarget(cfg),
-                                    forUnitTest-> true);
+        let reporting = RepoBuilder(
+            Path("/project"),
+            mkBuildArgs(flags-> copy [flag]),
+            cfg,
+            soleTarget(cfg),
+            forUnitTest-> true,
+        );
         let covOptions = reporting.createCompileOptions(src, Path("/project/.target/myapp/unit_coverage"), []);
         assert(indexOf(covOptions, "-funittest") < covOptions.len, "a unittest build should compile the tests in");
         assert(indexOf(covOptions, "-fno-coverage") == covOptions.len, "a --" ~ flag ~ " run should be instrumented");
         assert(reporting.withCoverage(), "a --" ~ flag ~ " run should be instrumented");
     }
 
-    let release = RepoBuilder(Path("/project"), mkBuildArgs(flags-> copy ["release"]), cfg, soleTarget(cfg),
-                              forUnitTest-> false);
+    let release = RepoBuilder(
+        Path("/project"),
+        mkBuildArgs(flags-> copy ["release"]),
+        cfg,
+        soleTarget(cfg),
+        forUnitTest-> false,
+    );
     let relOptions = release.createCompileOptions(src, Path("/project/.target/myapp/release"), []);
     assert(indexOf(relOptions, "-fno-coverage") == relOptions.len, "a release build has no tests to opt out of");
     assert(indexOf(relOptions, "-funittest") == relOptions.len, "a release build is not a unittest one");
     assert(release.unittestOptions().len == 0us, "a build without the tests takes no unittest option");
 
-    let notTest = RepoBuilder(Path("/project"), mkBuildArgs(flags-> copy ["coverage"]), cfg, soleTarget(cfg),
-                              forUnitTest-> false);
+    let notTest = RepoBuilder(
+        Path("/project"),
+        mkBuildArgs(flags-> copy ["coverage"]),
+        cfg,
+        soleTarget(cfg),
+        forUnitTest-> false,
+    );
     assert(!notTest.withCoverage(), "a build without the tests is never instrumented");
 }
 
@@ -1314,15 +1645,17 @@ __test target_selecting_dependency_resolves_and_links {
     gitInit(lib);
 
     let app = mkExecutableProject("myapp");
-    let cfg = mkTargetsConfig("myapp", json #{"app" : {"package-root" : "main", "dependencies" : ["mylib"]}},
-                              depName-> "mylib",
-                              depPath-> lib);
+    let cfg = mkTargetsConfig(
+        "myapp",
+        json #{"app" : {"package-root" : "main", "dependencies" : ["mylib"]}},
+        depName-> "mylib",
+        depPath-> lib,
+    );
     let dmut mgr = copy GyllirManager(copy ["gyllir", "build"]);
 
     let (_, links) = RepoBuilder(app, mkBuildArgs(), cfg, namedTarget(cfg, "app"), forUnitTest-> false).run(alias mgr);
 
-    assert(fs::isLink(app.push(defaults::__DEPENCY_DIR__).push("mylib")),
-           "the selected dependency should be resolved");
+    assert(fs::isLink(app.push(defaults::__DEPENCY_DIR__).push("mylib")), "the selected dependency should be resolved");
     assert(links.len == 1us, "the archive of the selected dependency should be linked");
     assert(hasFile(app, "app"), "the target should have been built");
 }
@@ -1349,10 +1682,12 @@ __test shared_target_link_line {
     let cfg     = mkTargetsConfig("proj", json #{"game" : {"type" : "shared", "flags" : ["-Wl,-z,defs"]}});
     let builder = RepoBuilder(Path("/project"), mkBuildArgs(), cfg, namedTarget(cfg, "game"), forUnitTest-> false);
 
-    let options = builder.createLinkOptions(copy ["/project/.target/game/debug/game.a"],
-                                            "/project/libgame.so",
-                                            copy [Path("/dep/libengine.a")],
-                                            []);
+    let options = builder.createLinkOptions(
+        copy ["/project/.target/game/debug/game.a"],
+        "/project/libgame.so",
+        copy [Path("/dep/libengine.a")],
+        [],
+    );
 
     assert(indexOf(options, "-shared") < options.len, "a shared target should be linked -shared");
     assert(indexOf(options, "-Wl,-soname,libgame.so") < options.len, "a shared target should carry its soname");
@@ -1379,21 +1714,25 @@ __test exporting_executable_link_line {
     let cfg     = mkTargetsConfig("proj", json #{"editor" : {"exports" : true}});
     let builder = RepoBuilder(Path("/project"), mkBuildArgs(), cfg, namedTarget(cfg, "editor"), forUnitTest-> false);
 
-    let options = builder.createLinkOptions(copy ["/project/.target/editor/debug/editor.a"],
-                                            "/project/editor",
-                                            copy [Path("/dep/libengine.a")],
-                                            []);
+    let options = builder.createLinkOptions(
+        copy ["/project/.target/editor/debug/editor.a"],
+        "/project/editor",
+        copy [Path("/dep/libengine.a")],
+        [],
+    );
 
-    let whole = indexOf(options, "-Wl,--whole-archive");
-    let lib   = indexOf(options, "/dep/libengine.a");
+    let whole  = indexOf(options, "-Wl,--whole-archive");
+    let lib    = indexOf(options, "/dep/libengine.a");
     let noMore = indexOf(options, "-Wl,--no-whole-archive");
     assert(indexOf(options, "-rdynamic") < options.len, "an exporting executable is linked -rdynamic");
     assert(whole < lib && lib < noMore && noMore < options.len, "the archives should be taken whole");
 
     let std = options[$ - 2us];
     assert(std.len > 12us && std[0us .. 12us] == "-lgymidgard-", "the std lib should be taken whole last, got " ~ std);
-    assert(options[$ - 3us] == "-Wl,--whole-archive" && options[$ - 1us] == "-Wl,--no-whole-archive",
-           "the std lib should be wrapped in --whole-archive");
+    assert(
+        options[$ - 3us] == "-Wl,--whole-archive" && options[$ - 1us] == "-Wl,--no-whole-archive",
+        "the std lib should be wrapped in --whole-archive",
+    );
 }
 
 __test non_exporting_executable_link_line {
@@ -1410,12 +1749,12 @@ __test shared_libraries_get_an_rpath {
     let cfg     = mkTargetsConfig("proj", json #{"cli" : {"output-dir" : "bin"}});
     let builder = RepoBuilder(Path("/project"), mkBuildArgs(), cfg, namedTarget(cfg, "cli"), forUnitTest-> false);
 
-    let options = builder.createLinkOptions(copy ["/a.a"],
-                                            "/project/bin/cli",
-                                            copy [Path("/project/libgame.so"),
-                                                  Path("/project/libengine.a"),
-                                                  Path("/project/libother.so")],
-                                            []);
+    let options = builder.createLinkOptions(
+        copy ["/a.a"],
+        "/project/bin/cli",
+        copy [Path("/project/libgame.so"), Path("/project/libengine.a"), Path("/project/libother.so")],
+        [],
+    );
 
     let rpath = indexOf(options, "-Wl,-rpath,$ORIGIN/..");
     assert(rpath < options.len, "the directory of the shared libraries should be on the rpath");
@@ -1427,11 +1766,16 @@ __test shared_libraries_get_an_rpath {
 __test shared_target_built_and_linked_dynamically {
     // A shared target is built as 'lib<output>.so', and an executable linking it finds it at run time
     let dir = fs::tempDirectory(prefix-> "gyllir_it_shared_");
-    writeSource(dir.push("src-game").push("game.yr"),
-                "in game;\n\nclass Counter {\n    pub let n: i32;\n    pub self (n: i32) with n = n {}\n}\n\n"
-                ~ "pub extern (C) fn game_value()-> i32 {\n    let c = copy Counter(7);\n    c.n\n}\n");
-    writeSource(dir.push("src-host").push("host.yr"),
-                "in host;\n\nextern (C) fn game_value()-> i32;\n\nfn main()-> i32 {\n    if (game_value() == 7) { 0 } else { 1 }\n}\n");
+    writeSource(
+        dir.push("src-game").push("game.yr"),
+        "in game;\n\nclass Counter {\n    pub let n: i32;\n    pub self (n: i32) with n = n {}\n}\n\n"
+        ~ "pub extern (C) fn game_value()-> i32 {\n    let c = copy Counter(7);\n    c.n\n}\n",
+    );
+    writeSource(
+        dir.push("src-host").push("host.yr"),
+        "in host;\n\nextern (C) fn game_value()-> i32;\n\nfn main()-> i32 {\n    if (game_value() == 7) { 0 } else { 1 "
+        ~ "}\n}\n",
+    );
 
     let cfg = mkTargetsConfig("proj", json #{
         "game" : {"type" : "shared", "source-dir" : "src-game", "tests" : false},
@@ -1450,7 +1794,6 @@ __test shared_target_built_and_linked_dynamically {
     assert(proc:.waitBlocking() == 0, "the executable should find the shared library through its rpath");
 }
 
-
 /*!
  * ====================================================================================================
  * ====================================================================================================
@@ -1459,12 +1802,16 @@ __test shared_target_built_and_linked_dynamically {
  * ====================================================================================================
  */
 
-
 fn typedBuilder(type: [c8], forUnitTest: bool = false)-> RepoBuilder
     throws AssertError
 {
-    RepoBuilder(Path("/project"), copy Dict(), GyllirPackageConfiguration::empty(), Target("t", BuildType(type)),
-                forUnitTest)
+    RepoBuilder(
+        Path("/project"),
+        copy Dict(),
+        GyllirPackageConfiguration::empty(),
+        Target("t", BuildType(type)),
+        forUnitTest,
+    )
 }
 
 __test library_of_yil_written_by_a_static_library_artifact_only {
@@ -1480,31 +1827,45 @@ __test library_of_yil_written_by_a_static_library_artifact_only {
 __test compiled_libraries_by_target_type {
     // The libraries of YIL a target compiles with its own YIL: none for a static library, all of them
     // for an executable or a unittest build, the ones not left to the host for a shared library
-    let a = Path("/deps/a/liba.ylib");
-    let b = Path("/deps/b/libb.ylib");
-    let c = Path("/deps/c/libc.a");
+    let a     = Path("/deps/a/liba.ylib");
+    let b     = Path("/deps/b/libb.ylib");
+    let c     = Path("/deps/c/libc.a");
     let links = copy [a, b, c];
 
-    assert(typedBuilder("library").compiledLibraries(links, []).len == 0us,
-           "a static library should compile no library of YIL");
-    assert(typedBuilder("library", forUnitTest-> true).compiledLibraries(links, []) == copy [a, b],
-           "a unittest build should compile every library of YIL, and no C archive");
-    assert(typedBuilder("executable").compiledLibraries(links, []) == copy [a, b],
-           "an executable should compile every library of YIL, and no C archive");
-    assert(typedBuilder("static").compiledLibraries(links, []) == copy [a, b],
-           "a static library should compile every library of YIL, and no C archive");
-    assert(typedBuilder("shared").compiledLibraries(links, copy [b]) == copy [a],
-           "a shared library should leave the ones its host provides out");
+    assert(
+        typedBuilder("library").compiledLibraries(links, []).len == 0us,
+        "a static library should compile no library of YIL",
+    );
+    assert(
+        typedBuilder("library", forUnitTest-> true).compiledLibraries(links, []) == copy [a, b],
+        "a unittest build should compile every library of YIL, and no C archive",
+    );
+    assert(
+        typedBuilder("executable").compiledLibraries(links, []) == copy [a, b],
+        "an executable should compile every library of YIL, and no C archive",
+    );
+    assert(
+        typedBuilder("static").compiledLibraries(links, []) == copy [a, b],
+        "a static library should compile every library of YIL, and no C archive",
+    );
+    assert(
+        typedBuilder("shared").compiledLibraries(links, copy [b]) == copy [a],
+        "a shared library should leave the ones its host provides out",
+    );
 }
 
 __test library_options_write_a_ylib_and_no_object {
     // brokkr refuses '-c -o' next to '-fylib'
-    let options = typedBuilder("library").createLibraryOptions(copy [Path("/y/a.yil"), Path("/y/b.yil")],
-                                                               Path("/c/t.ylib"));
+    let options = typedBuilder("library").createLibraryOptions(
+        copy [Path("/y/a.yil"), Path("/y/b.yil")],
+        Path("/c/t.ylib"),
+    );
     let at = indexOf(options, "-fylib");
     assert(at + 1us < options.len && options[at + 1us] == "/c/t.ylib", "the library of YIL should follow -fylib");
-    assert(indexOf(options, "/y/a.yil") < options.len && indexOf(options, "/y/b.yil") < options.len,
-           "every YIL file should be an input");
+    assert(
+        indexOf(options, "/y/a.yil") < options.len && indexOf(options, "/y/b.yil") < options.len,
+        "every YIL file should be an input",
+    );
     assert(indexOf(options, "-c") == options.len, "no -c should be passed");
     assert(indexOf(options, "-o") == options.len, "no -o should be passed");
 }
@@ -1534,14 +1895,22 @@ __test library_of_yil_file_names {
     assert(defaults::ylibFileName("core") == "libcore.ylib", "the library of YIL should be lib<output>.ylib");
     assert(defaults::isLibraryOfYIL(Path("/a/libcore.ylib")), "a .ylib should be a library of YIL");
     assert(!defaults::isLibraryOfYIL(Path("/a/libcore.a")), "an archive should not be one");
-    assert(defaults::artifactFileNames(BuildType("library"), "core") == copy ["libcore.ylib", "libcore.a"],
-           "a static library should name both of its artifacts");
-    assert(defaults::artifactFileNames(BuildType("static"), "core") == copy ["libcore.a"],
-           "a static library should name its archive");
-    assert(defaults::artifactFileNames(BuildType("shared"), "core") == copy ["libcore.so"],
-           "a shared library should name its .so");
-    assert(defaults::artifactFileNames(BuildType("executable"), "core") == copy ["core"],
-           "an executable should name its binary");
+    assert(
+        defaults::artifactFileNames(BuildType("library"), "core") == copy ["libcore.ylib", "libcore.a"],
+        "a static library should name both of its artifacts",
+    );
+    assert(
+        defaults::artifactFileNames(BuildType("static"), "core") == copy ["libcore.a"],
+        "a static library should name its archive",
+    );
+    assert(
+        defaults::artifactFileNames(BuildType("shared"), "core") == copy ["libcore.so"],
+        "a shared library should name its .so",
+    );
+    assert(
+        defaults::artifactFileNames(BuildType("executable"), "core") == copy ["core"],
+        "an executable should name its binary",
+    );
 }
 
 /**
@@ -1552,8 +1921,8 @@ fn runOutput(cmd: [c8], args: [[c8]])-> (i32, [c8]) {
     let dmut proc = copy SubProcess(cmd, args);
     proc:.start();
 
-    let code = proc:.waitBlocking();
-    let dmut pipe = alias proc.stdout;
+    let code          = proc:.waitBlocking();
+    let dmut pipe     = alias proc.stdout;
     let mut out: [c8] = [];
     while let Ok(c) = pipe:.readBlocking!c8()? { out ~= [c]; }
 
@@ -1577,8 +1946,10 @@ fn contains(haystack: [c8], needle: [c8])-> bool {
 __test static_target_archives_the_code_of_what_it_links {
     // A static target is a real archive holding its code and the one of the library it links
     let dir = mkMultiTargetProject();
-    writeSource(dir.push(defaults::__SRC_DIR__).push("bundle").addExtension(defaults::__YMIR_EXTENSION__),
-                "use mylib;\n\npub fn bundled()-> i32 {\n    mylib::root() + 1\n}\n");
+    writeSource(
+        dir.push(defaults::__SRC_DIR__).push("bundle").addExtension(defaults::__YMIR_EXTENSION__),
+        "use mylib;\n\npub fn bundled()-> i32 {\n    mylib::root() + 1\n}\n",
+    );
     let cfg = mkTargetsConfig("multi", json #{
         "mylib" : {"type" : "library"},
         "bundle" : {"type" : "static", "targets" : ["mylib"]}
@@ -1608,13 +1979,19 @@ fn mkStaticLinkProject()-> (Path, GyllirPackageConfiguration)
 {
     let dir = mkMultiTargetProject();
     let src = dir.push(defaults::__SRC_DIR__);
-    writeSource(src.push("mylib").addExtension(defaults::__YMIR_EXTENSION__),
-                "extern (C) fn mylib_answer()-> i32;\n\npub fn root()-> i32 {\n    mylib_answer()\n}\n");
+    writeSource(
+        src.push("mylib").addExtension(defaults::__YMIR_EXTENSION__),
+        "extern (C) fn mylib_answer()-> i32;\n\npub fn root()-> i32 {\n    mylib_answer()\n}\n",
+    );
     writeSource(dir.push("native").push("answer.c"), "int mylib_answer(void) { return 41; }\n");
-    writeSource(src.push("bundle").addExtension(defaults::__YMIR_EXTENSION__),
-                "use mylib;\n\npub fn bundled()-> i32 {\n    mylib::root() + 1\n}\n");
-    writeSource(src.push("app").addExtension(defaults::__YMIR_EXTENSION__),
-                "use std::io;\nuse bundle;\n\nfn main() {\n    println(\"bundled \", bundle::bundled());\n}\n");
+    writeSource(
+        src.push("bundle").addExtension(defaults::__YMIR_EXTENSION__),
+        "use mylib;\n\npub fn bundled()-> i32 {\n    mylib::root() + 1\n}\n",
+    );
+    writeSource(
+        src.push("app").addExtension(defaults::__YMIR_EXTENSION__),
+        "use std::io;\nuse bundle;\n\nfn main() {\n    println(\"bundled \", bundle::bundled());\n}\n",
+    );
 
     (dir, mkTargetsConfig("multi", json #{
         "mylib" : {"type" : "library", "c-sources" : ["native/*.c"]},

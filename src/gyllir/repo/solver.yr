@@ -1,11 +1,10 @@
 in solver;
 
-use gyllir::config::verify;
-
 use core::concurrency;
 
-use std::{fs, stream};
-use std::concurrency;
+use gyllir::config::verify;
+
+use std::{concurrency, fs, stream};
 
 /**
  * The answer of a solver to a query, as its proof file stores it: lines 'key value', 'answer'(the
@@ -97,10 +96,17 @@ pub fn parseProof(text: [c8])-> (SolverAnswer)? {
         }
 
         let (key, value) = splitLine(line);
-        if (key == "answer") { answer = value; }
-        else if (key == "solver") { solver = value; }
-        else if (key == "reason") { reason = value; }
-        else if (key == "rlimit") { rlimit = { std::conv::to!{u64}(value) } catch { _ => 0u64 }; }
+        if (key == "answer") {
+            answer = value;
+        } else if (key == "solver") {
+            solver = value;
+        } else if (key == "reason") {
+            reason = value;
+        } else if (key == "rlimit") {
+            rlimit = { std::conv::to!{u64} (value) } catch {
+                _ => 0u64
+            };
+        }
     }
 
     if (answer == "") { return none; }
@@ -174,9 +180,9 @@ pub record SmtSolver {
      * */
     pub fn arguments(self)-> [[c8]] {
         if (self._name == "cvc5") {
-            copy ["--lang=smt2", "--incremental", "--rlimit=" ~ std::conv::to!{[c8]}(self._rlimit)]
+            copy ["--lang=smt2", "--incremental", "--rlimit=" ~ std::conv::to!{[c8]} (self._rlimit)]
         } else {
-            copy ["-in", "rlimit=" ~ std::conv::to!{[c8]}(self._rlimit)]
+            copy ["-in", "rlimit=" ~ std::conv::to!{[c8]} (self._rlimit)]
         }
     }
 
@@ -220,7 +226,7 @@ pub record SmtSolver {
         proc.stdin:.writeBlocking(query);
         proc.stdin:.writeBlocking("\n");
 
-        let verdict = readWord(alias proc.stdout);
+        let verdict    = readWord(alias proc.stdout);
         let mut model  = "";
         let mut reason = "";
         if (verdict == "sat") {
@@ -257,7 +263,8 @@ pub fn findSolver(settings: VerifySettings)-> (SmtSolver)?
     if (named != "") {
         let name = solverName(Path(named).file());
         if (name == "") {
-            throw copy AssertError("'[verify]', 'solver' must be z3, cvc5 or the path of one of them, not '" ~ named ~ "'");
+            throw copy AssertError("'[verify]', 'solver' must be z3, cvc5 or the path of one of them, not '" ~ named
+                                   ~ "'");
         }
 
         let (code, out) = toolchain::runCaptured(named, copy ["--version"]);
@@ -294,7 +301,7 @@ pub fn solverName(text: [c8])-> [c8] {
  * */
 pub fn versionOf(name: [c8], out: [c8])-> [c8] {
     let mut words: [[c8]] = [];
-    let mut start = 0us;
+    let mut start         = 0us;
     for i in 0us .. (out.len + 1us) {
         if (i == out.len || out[i] == ' ' || out[i] == '\n' || out[i] == '\t') {
             if (i > start) { words ~= [out[start .. i]]; }
@@ -314,7 +321,7 @@ pub fn versionOf(name: [c8], out: [c8])-> [c8] {
  *    answer itself when it does not have the expected shape
  * */
 pub fn reasonOf(answer: [c8])-> [c8] {
-    let key = ":reason-unknown";
+    let key      = ":reason-unknown";
     let mut text = answer;
     if (text.len >= 2us && text[0] == '(' && text[$ - 1us] == ')') { text = trim(text[1us .. $ - 1us]); }
     if (text.len >= key.len && text[0us .. key.len] == key) { text = trim(text[key.len .. $]); }
@@ -355,10 +362,10 @@ fn readTerm(dmut pipe: &IPipe)-> [c8]
         return [c] ~ readWord(alias pipe);
     }
 
-    let mut res     = "(";
-    let mut depth   = 1;
-    let mut quoted  = false;
-    let mut quote   = '"';
+    let mut res    = "(";
+    let mut depth  = 1;
+    let mut quoted = false;
+    let mut quote  = '"';
     while (depth > 0) {
         c = pipe:.readBlocking!c8();
         res = res ~ [c];
@@ -407,7 +414,9 @@ fn trim(text: [c8])-> [c8] {
     let mut s = 0us;
     let mut e = text.len;
     while (s < e && (text[s] == ' ' || text[s] == '\n' || text[s] == '\t' || text[s] == '\r')) { s += 1us; }
-    while (e > s && (text[e - 1us] == ' ' || text[e - 1us] == '\n' || text[e - 1us] == '\t' || text[e - 1us] == '\r')) { e -= 1us; }
+    while (e > s && (text[e - 1us] == ' ' || text[e - 1us] == '\n' || text[e - 1us] == '\t' || text[e - 1us] == '\r')) {
+        e -= 1us;
+    }
     text[s .. e]
 }
 

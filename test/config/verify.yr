@@ -14,7 +14,7 @@ fn refusal(text: [c8])-> [c8] {
     ""
 } catch {
     err: &AssertError => { err.msg }
-    _ => { "unexpected error" }
+    _                 => { "unexpected error" }
 }
 
 __test verify_defaults {
@@ -33,7 +33,7 @@ __test verify_table_is_read {
     // Every entry of the table is read, the limit of each solver apart
     let cfg = toml::parse("[verify]\nsolver = \"/opt/z3/bin/z3\"\ntheory = \"bitvectors\"\nproofs = \"verified\"\n"
                           ~ "[verify.rlimit]\nz3 = 5000\n");
-    let v   = VerifySettings(cfg["verify"]);
+    let v = VerifySettings(cfg["verify"]);
 
     assert(v.solver == "/opt/z3/bin/z3", "unexpected solver: " ~ v.solver);
     assert(v.bitvectors(), "the queries should be written in bitvectors");
@@ -43,32 +43,45 @@ __test verify_table_is_read {
     assert(v.isDeclared(), "the table should be declared");
 
     let back = VerifySettings(v.serialize());
-    assert(back.solver == v.solver && back.bitvectors() && back.proofs() == "verified" && back.rlimit("z3") == 5000u64,
-           "the table should be written back as it is read");
+    assert(
+        back.solver == v.solver && back.bitvectors() && back.proofs() == "verified" && back.rlimit("z3") == 5000u64,
+        "the table should be written back as it is read",
+    );
 }
 
 __test verify_table_refuses_malformed_entries {
     // An unknown entry, an unknown theory or a limit that is not a positive integer is refused
-    assert(refusal("[verify]\nsolvr = \"z3\"\n") == "'[verify]', 'solvr' is not a known entry",
-           "an unknown entry should be refused: " ~ refusal("[verify]\nsolvr = \"z3\"\n"));
-    assert(refusal("[verify]\ntheory = \"reals\"\n") == "'[verify]', 'theory' must be \"integers\" or \"bitvectors\", not 'reals'",
-           "an unknown theory should be refused: " ~ refusal("[verify]\ntheory = \"reals\"\n"));
-    assert(refusal("[verify.rlimit]\nz3 = 0\n") == "'[verify.rlimit]', 'z3' must be a positive integer, for example: z3 = 20000000",
-           "a null limit should be refused: " ~ refusal("[verify.rlimit]\nz3 = 0\n"));
-    assert(refusal("[verify.rlimit]\nyices = 3\n") == "'[verify.rlimit]', 'yices' is not a known entry",
-           "the limit of an unknown solver should be refused");
+    assert(
+        refusal("[verify]\nsolvr = \"z3\"\n") == "'[verify]', 'solvr' is not a known entry",
+        "an unknown entry should be refused: " ~ refusal("[verify]\nsolvr = \"z3\"\n"),
+    );
+    assert(
+        refusal("[verify]\ntheory = \"reals\"\n")
+        == "'[verify]', 'theory' must be \"integers\" or \"bitvectors\", not 'reals'",
+        "an unknown theory should be refused: " ~ refusal("[verify]\ntheory = \"reals\"\n"),
+    );
+    assert(
+        refusal("[verify.rlimit]\nz3 = 0\n")
+        == "'[verify.rlimit]', 'z3' must be a positive integer, for example: z3 = 20000000",
+        "a null limit should be refused: " ~ refusal("[verify.rlimit]\nz3 = 0\n"),
+    );
+    assert(
+        refusal("[verify.rlimit]\nyices = 3\n") == "'[verify.rlimit]', 'yices' is not a known entry",
+        "the limit of an unknown solver should be refused",
+    );
     assert(refusal("[verify]\nrlimit = 3\n") != "", "a limit that is not a table should be refused");
 }
 
 __test package_reads_its_verify_table {
     // The '[verify]' table of a package is read with the package, and written back with it
-    let cfg = GyllirPackageConfiguration(toml::parse("name = \"p\"\nlicense = \"MIT\"\ndescription = \"d\"\nversion = \"1.0.0\"\n"
-                                                     ~ "[verify]\nsolver = \"cvc5\"\n"));
+    let cfg = GyllirPackageConfiguration(toml::parse("name = \"p\"\nlicense = \"MIT\"\ndescription = \"d\"\nversion = "
+                                                     ~ "\"1.0.0\"\n" ~ "[verify]\nsolver = \"cvc5\"\n"));
     assert(cfg.verify.solver == "cvc5", "the solver of the table should be read");
 
     let back = GyllirPackageConfiguration(cfg.serialize());
     assert(back.verify.solver == "cvc5", "the table should be written back with the package");
-    let plain = GyllirPackageConfiguration(toml::parse("name = \"p\"\nlicense = \"MIT\"\ndescription = \"d\"\nversion = \"1.0.0\"\n"));
+    let plain = GyllirPackageConfiguration(toml::parse("name = \"p\"\nlicense = \"MIT\"\ndescription = \"d\"\nversion "
+                                                       ~ "= \"1.0.0\"\n"));
     if let d: &Dict = plain.serialize() {
         assert("verify" !in d, "a package declaring no table should not gain one");
     }

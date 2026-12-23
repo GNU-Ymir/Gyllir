@@ -63,8 +63,10 @@ __test a_file_selects_its_tests_and_the_ones_of_its_inline_modules {
 __test a_directory_selects_the_tests_of_its_files {
     let dir = mkTree();
     assert(select(dir, copy ["test/a"]).filters == ["a::b::*"], "a.yr is not in the directory a");
-    assert(select(dir, copy ["test/"]).filters == ["__test__::*", "a::Inl::*", "a::*", "a::b::*"],
-           "unexpected filters of the test directory");
+    assert(
+        select(dir, copy ["test/"]).filters == ["__test__::*", "a::Inl::*", "a::*", "a::b::*"],
+        "unexpected filters of the test directory",
+    );
 }
 
 __test selecting_every_test_takes_no_filter {
@@ -77,8 +79,10 @@ __test a_name_selects_the_tests_of_a_file {
     let dir = mkTree();
     assert(select(dir, copy ["test/a.yr::in_a"]).filters == ["a::in_a"], "unexpected filter of a test");
     assert(select(dir, copy ["test/a.yr::in_*"]).filters == ["a::in_*"], "unexpected filter of a pattern");
-    assert(select(dir, copy ["test/a.yr::Inl::in_inline"]).filters == ["a::Inl::in_inline"],
-           "unexpected filter of a test of an inline module");
+    assert(
+        select(dir, copy ["test/a.yr::Inl::in_inline"]).filters == ["a::Inl::in_inline"],
+        "unexpected filter of a test of an inline module",
+    );
     assert(select(dir, copy ["test/a/b.yr::1"]).filters == ["a::b::1"], "a test without a name has a number");
 }
 
@@ -127,8 +131,10 @@ __test invalid_paths_are_refused {
     writeSource(Path(dir ~ "/notes.txt"), "");
 
     assert(readError("nope.yr") == "no file or directory 'nope.yr' to run the tests of", "a missing file is an error");
-    assert(readError(dir ~ "/nope::x") == "no file or directory '" ~ dir ~ "/nope' to run the tests of",
-           "a missing directory is an error");
+    assert(
+        readError(dir ~ "/nope::x") == "no file or directory '" ~ dir ~ "/nope' to run the tests of",
+        "a missing directory is an error",
+    );
     assert(readError(dir ~ "/test::x") != "", "a directory declares no test by itself");
     assert(readError(dir ~ "/notes.txt") != "", "only a source file declares tests");
     assert(readError(dir ~ "/test/a.yr::") != "", "a '::' should be followed by a name");
@@ -154,14 +160,22 @@ __test gyllir_test_runs_the_tests_of_a_file {
     writeSource(dir.push("test/good.yr"), head ~ "> 0us, \"good\");\n}\n");
     writeSource(dir.push("test/bad.yr"), head ~ "== 0us, \"bad\");\n}\n");
 
-    let cfg           = mkConfig("filtered", "library");
-    let dmut mgr      = copy GyllirManager(copy ["gyllir", "test"]);
-    let (built, _, _) = mgr:.buildTargets(dir, mkBuildArgs(), cfg, mgr.selectTargets(cfg, copy Dict()), forUnitTest-> true);
+    let cfg      = mkConfig("filtered", "library");
+    let dmut mgr = copy GyllirManager(copy ["gyllir", "test"]);
+    let (built, _, _) = mgr:.buildTargets(
+        dir,
+        mkBuildArgs(),
+        cfg,
+        mgr.selectTargets(cfg, copy Dict()),
+        forUnitTest-> true,
+    );
 
     let test = dir.push("test").toStr();
     assert(runError(mgr, built, copy [test ~ "/good.yr"]) == "", "only the passing test should run");
     assert(runError(mgr, built, copy [test ~ "/bad.yr::it"]) == "failed", "the failing test should run");
     assert(runError(mgr, built, copy [test]) == "failed", "every test should run");
-    assert(runError(mgr, built, copy [test ~ "/good.yr::nope"]) == "no test in '" ~ test ~ "/good.yr::nope'",
-           "a filter selecting nothing should be an error");
+    assert(
+        runError(mgr, built, copy [test ~ "/good.yr::nope"]) == "no test in '" ~ test ~ "/good.yr::nope'",
+        "a filter selecting nothing should be an error",
+    );
 }

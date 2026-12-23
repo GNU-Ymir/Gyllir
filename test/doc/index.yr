@@ -266,10 +266,13 @@ __test reexported_overload_set_of_template_defs_is_indexed_once {
         ]
     });
 
-    let i = copy index::SymbolIndex(root, reexports-> copy reexport::ReexportTable(root, showPrivate-> false));
+    let i         = copy index::SymbolIndex(root, reexports-> copy reexport::ReexportTable(root, showPrivate-> false));
     let mut found = 0us;
     for e in i.entries if (e.name == "isPtr") {
-        assert(e.kind == "def" && e.url == "app.html", "each overload should be indexed as a def of the page re-exporting it");
+        assert(
+            e.kind == "def" && e.url == "app.html",
+            "each overload should be indexed as a def of the page re-exporting it",
+        );
         found += 1us;
     }
 
@@ -300,10 +303,16 @@ __test index_script_lists_every_entry {
     if let Ok(at) = index::findSub(js, "window.GYLLIR_INDEX = [") {
         assert(at == 0us, "the script should start by assigning the index");
     } else assert(false, "the script should assign the index");
-    if let Ok(_) = index::findSub(js, "{\"name\":\"app\",\"kind\":\"module\",\"module\":\"app\",\"url\":\"app.html\"}") {} else {
+    if let Ok(_) = index::findSub(
+        js,
+        "{\"name\":\"app\",\"kind\":\"module\",\"module\":\"app\",\"url\":\"app.html\"}",
+    ) {} else {
         assert(false, "the module should be listed");
     }
-    if let Ok(_) = index::findSub(js, "{\"name\":\"run\",\"kind\":\"fn\",\"module\":\"app\",\"url\":\"app.html\"}") {} else {
+    if let Ok(_) = index::findSub(
+        js,
+        "{\"name\":\"run\",\"kind\":\"fn\",\"module\":\"app\",\"url\":\"app.html\"}",
+    ) {} else {
         assert(false, "the function should be listed");
     }
     assert(js[$ - 3us .. $] == "];\n", "the script should end the array");

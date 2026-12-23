@@ -5,12 +5,12 @@
  * */
 use ::repo::fixture;
 
-use gyllir::config;
+use gyllir::{config, utils::_};
 use gyllir::repo::{defaults, doc_server, manager, release};
-use gyllir::utils::_;
 
-use std::{config, config::json, fs};
-use std::concurrency;
+use std::{concurrency, fs};
+use std::config;
+use std::config::json;
 
 /**
  * A package whose sub-package 'engine'(its path target 'eng') declares the given targets, each a
@@ -25,14 +25,16 @@ use std::concurrency;
 fn mkTree(engineTargets: [[c8]], link: [c8], uses: [[c8]], check: [c8])-> (Path, GyllirPackageConfiguration)
     throws FsError, AssertError
 {
-    let root = fs::tempDirectory(prefix-> "gyllir_it_tree_");
+    let root   = fs::tempDirectory(prefix-> "gyllir_it_tree_");
     let engine = root.push("engine");
 
     let dmut targets = copy Dict();
     for i, t in engineTargets {
-        writeSource(engine.push("src-" ~ t).push(t).addExtension(defaults::__YMIR_EXTENSION__),
-                    "in " ~ t ~ ";\n\npub fn " ~ t ~ "Value()-> i32 {\n    " ~ std::conv::to!{[c8]} (cast!i32(40 + i))
-                    ~ "\n}\n");
+        writeSource(
+            engine.push("src-" ~ t).push(t).addExtension(defaults::__YMIR_EXTENSION__),
+            "in " ~ t ~ ";\n\npub fn " ~ t ~ "Value()-> i32 {\n    " ~ std::conv::to!{[c8]} (cast!i32(40 + i))
+            ~ "\n}\n",
+        );
         let dmut d = copy Dict();
         d["type"] = copy Str("library");
         d["source-dir"] = copy Str("src-" ~ t);
@@ -44,8 +46,10 @@ fn mkTree(engineTargets: [[c8]], link: [c8], uses: [[c8]], check: [c8])-> (Path,
 
     let mut imports = "";
     for u in uses { imports = imports ~ "use " ~ u ~ ";\n"; }
-    writeSource(root.push("src-app").push("app").addExtension(defaults::__YMIR_EXTENSION__),
-                "in app;\n\n" ~ imports ~ "\nfn main()-> i32 {\n    if (" ~ check ~ ") { 0 } else { 1 }\n}\n");
+    writeSource(
+        root.push("src-app").push("app").addExtension(defaults::__YMIR_EXTENSION__),
+        "in app;\n\n" ~ imports ~ "\nfn main()-> i32 {\n    if (" ~ check ~ ") { 0 } else { 1 }\n}\n",
+    );
 
     let cfg = mkTargetsConfig("tree", json #{
         "eng" : {"path" : "engine"},
@@ -70,15 +74,19 @@ __test path_target_built_and_linked {
     // A target linking a path target links every static library of its sub-package, built in the
     // directory of the sub-package
     let (root, cfg) = mkTree(copy ["alpha", "beta"], "eng", copy ["alpha", "beta"], "alphaValue() + betaValue() == 81");
-    let dmut mgr    = copy GyllirManager(copy ["gyllir", "build"]);
+    let dmut mgr = copy GyllirManager(copy ["gyllir", "build"]);
 
     let (built, _, _) = mgr:.buildTargets(root, mkBuildArgs(), cfg, copy ["app" => ()]);
 
     assert(built.len == 1us && built[0].name == "app", "only the selected target should be reported as built");
-    assert(hasFile(root.push("engine"), libFile("alpha")) && hasFile(root.push("engine"), libFile("beta")),
-           "the libraries of the sub-package should be built in its own directory");
-    assert(hasCacheFile(root.push("engine"), "alpha", defaults::__CACHE_DEBUG_DIR__, cachedLibFile("alpha")),
-           "the sub-package should keep its own build cache");
+    assert(
+        hasFile(root.push("engine"), libFile("alpha")) && hasFile(root.push("engine"), libFile("beta")),
+        "the libraries of the sub-package should be built in its own directory",
+    );
+    assert(
+        hasCacheFile(root.push("engine"), "alpha", defaults::__CACHE_DEBUG_DIR__, cachedLibFile("alpha")),
+        "the sub-package should keep its own build cache",
+    );
     assert(runIn(root, "app") == 0, "the executable should link the libraries of the sub-package");
 }
 
@@ -90,7 +98,10 @@ __test qualified_path_target_links_one_target {
     mgr:.buildTargets(root, mkBuildArgs(), cfg, copy ["app" => ()]);
 
     assert(hasFile(root.push("engine"), libFile("beta")), "the named target should be built");
-    assert(!hasFile(root.push("engine"), libFile("alpha")), "the other targets of the sub-package should be left alone");
+    assert(
+        !hasFile(root.push("engine"), libFile("alpha")),
+        "the other targets of the sub-package should be left alone",
+    );
     assert(runIn(root, "app") == 0, "the executable should link the named target");
 }
 
@@ -101,8 +112,10 @@ __test selected_path_target_builds_whole_sub_package {
     let dmut mgr    = copy GyllirManager(copy ["gyllir", "build"]);
 
     let selected = mgr.selectTargets(cfg, copy Dict());
-    assert(selected.len == 2us && "eng" in selected && "app" in selected,
-           "every target and path target should be selected");
+    assert(
+        selected.len == 2us && "eng" in selected && "app" in selected,
+        "every target and path target should be selected",
+    );
 
     let (built, _, _) = mgr:.buildTargets(root, mkBuildArgs(), cfg, selected);
     assert(built.len == 3us, "the targets of the sub-package should be reported as built");
@@ -124,12 +137,15 @@ __test unknown_target_of_path_target_rejected {
         mgr:.buildTargets(root, mkBuildArgs(), cfg, copy ["app" => ()]);
     } catch {
         a: &AssertError => { msg = a.msg; }
-        _ => { msg = "an unexpected error"; }
+        _               => { msg = "an unexpected error"; }
     }
 
-    assert(msg == "unknown target 'eng.nope', the sub-package in 'engine' declares no target 'nope', declared targets "
+    assert(
+        msg
+        == "unknown target 'eng.nope', the sub-package in 'engine' declares no target 'nope', declared targets "
            ~ "are 'alpha'",
-           "unexpected error: " ~ msg);
+        "unexpected error: " ~ msg,
+    );
 }
 
 __test path_target_without_manifest_rejected {
@@ -143,12 +159,15 @@ __test path_target_without_manifest_rejected {
         mgr:.buildTargets(root, mkBuildArgs(), cfg, copy ["eng" => ()]);
     } catch {
         a: &AssertError => { msg = a.msg; }
-        _ => { msg = "an unexpected error"; }
+        _               => { msg = "an unexpected error"; }
     }
 
-    assert(msg == "target 'eng' is the sub-package in 'nowhere', but there is no gyllir.toml in '"
+    assert(
+        msg
+        == "target 'eng' is the sub-package in 'nowhere', but there is no gyllir.toml in '"
            ~ root.push("nowhere").toStr() ~ "'",
-           "unexpected error: " ~ msg);
+        "unexpected error: " ~ msg,
+    );
 }
 
 __test path_target_cycle_rejected {
@@ -166,12 +185,15 @@ __test path_target_cycle_rejected {
         mgr:.buildTargets(root, mkBuildArgs(), cfg, copy ["eng" => ()]);
     } catch {
         a: &AssertError => { msg = a.msg; }
-        _ => { msg = "an unexpected error"; }
+        _               => { msg = "an unexpected error"; }
     }
 
-    assert(msg == "'" ~ root.toStr() ~ "' is reached again through the path targets it leads to, a package cannot be "
+    assert(
+        msg
+        == "'" ~ root.toStr() ~ "' is reached again through the path targets it leads to, a package cannot be "
            ~ "the sub-package of itself, nor of one of its own sub-packages, nor link a sub-package linking it back",
-           "unexpected error: " ~ msg);
+        "unexpected error: " ~ msg,
+    );
 }
 
 __test sub_package_shares_dependencies_and_lock {
@@ -183,13 +205,17 @@ __test sub_package_shares_dependencies_and_lock {
 
     let root   = fs::tempDirectory(prefix-> "gyllir_it_tree_");
     let engine = root.push("engine");
-    writeSource(engine.push("src").push("engine").addExtension(defaults::__YMIR_EXTENSION__),
-                "in engine;\n\nuse helper;\n\npub fn engineValue()-> i32 {\n    helper() + 39\n}\n");
+    writeSource(
+        engine.push("src").push("engine").addExtension(defaults::__YMIR_EXTENSION__),
+        "in engine;\n\nuse helper;\n\npub fn engineValue()-> i32 {\n    helper() + 39\n}\n",
+    );
     let engineTargets = json #{"engine" : {"type" : "library", "dependencies" : ["mylib"], "tests" : false}};
     writeToml(engine, mkTargetsConfig("engine", engineTargets, depName-> "mylib", depPath-> lib));
 
-    writeSource(root.push("src-app").push("app").addExtension(defaults::__YMIR_EXTENSION__),
-                "in app;\n\nuse engine;\n\nfn main()-> i32 {\n    if (engineValue() == 40) { 0 } else { 1 }\n}\n");
+    writeSource(
+        root.push("src-app").push("app").addExtension(defaults::__YMIR_EXTENSION__),
+        "in app;\n\nuse engine;\n\nfn main()-> i32 {\n    if (engineValue() == 40) { 0 } else { 1 }\n}\n",
+    );
     let cfg = mkTargetsConfig("tree", json #{
         "eng" : {"path" : "engine"},
         "app" : {"source-dir" : "src-app", "targets" : ["eng"], "tests" : false}
@@ -201,8 +227,10 @@ __test sub_package_shares_dependencies_and_lock {
     mgr:.buildTargets(root, mkBuildArgs(), cfg, copy ["app" => ()]);
     mgr.writeLock(root, cfg);
 
-    assert(fs::isLink(root.push(defaults::__DEPENCY_DIR__).push("mylib")),
-           "the dependency of the sub-package should be resolved into the '.deps/' of the package");
+    assert(
+        fs::isLink(root.push(defaults::__DEPENCY_DIR__).push("mylib")),
+        "the dependency of the sub-package should be resolved into the '.deps/' of the package",
+    );
     assert(!fs::isDir(engine.push(defaults::__DEPENCY_DIR__)), "the sub-package should get no '.deps/' of its own");
     assert(runIn(root, "app") == 0, "the executable should link the sub-package and its dependency");
 
@@ -225,11 +253,15 @@ __test relative_local_dependency_of_a_sub_package_is_read_from_it {
 
     let root   = fs::tempDirectory(prefix-> "gyllir_it_tree_");
     let engine = root.push("engine");
-    writeSource(engine.push("src").push("engine").addExtension(defaults::__YMIR_EXTENSION__),
-                "in engine;\n\nuse helper;\n\npub fn engineValue()-> i32 {\n    helper() + 39\n}\n");
+    writeSource(
+        engine.push("src").push("engine").addExtension(defaults::__YMIR_EXTENSION__),
+        "in engine;\n\nuse helper;\n\npub fn engineValue()-> i32 {\n    helper() + 39\n}\n",
+    );
     let engineTargets = json #{"engine" : {"type" : "library", "dependencies" : ["mylib"], "tests" : false}};
-    writeToml(engine, mkTargetsConfig("engine", engineTargets, depName-> "mylib",
-                                      depPath-> Path("../..").push(lib.file())));
+    writeToml(
+        engine,
+        mkTargetsConfig("engine", engineTargets, depName-> "mylib", depPath-> Path("../..").push(lib.file())),
+    );
 
     let cfg = mkTargetsConfig("tree", json #{"eng" : {"path" : "engine"}});
     writeToml(root, cfg);
@@ -237,8 +269,10 @@ __test relative_local_dependency_of_a_sub_package_is_read_from_it {
     let dmut mgr = copy GyllirManager(copy ["gyllir", "build"]);
     mgr:.buildTargets(root, mkBuildArgs(), cfg, copy ["eng" => ()]);
 
-    assert(fs::canonicalize(root.push(defaults::__DEPENCY_DIR__).push("mylib")) == fs::canonicalize(lib),
-           "the path should be read from the directory of the sub-package");
+    assert(
+        fs::canonicalize(root.push(defaults::__DEPENCY_DIR__).push("mylib")) == fs::canonicalize(lib),
+        "the path should be read from the directory of the sub-package",
+    );
 }
 
 __test test_runs_sub_package_tests_from_its_directory {
@@ -246,8 +280,10 @@ __test test_runs_sub_package_tests_from_its_directory {
     // the directory of its own package
     let root   = fs::tempDirectory(prefix-> "gyllir_it_tree_");
     let engine = root.push("engine");
-    writeSource(engine.push("src").push("engine").addExtension(defaults::__YMIR_EXTENSION__),
-                "in engine;\n\npub fn engineValue()-> i32 {\n    40\n}\n");
+    writeSource(
+        engine.push("src").push("engine").addExtension(defaults::__YMIR_EXTENSION__),
+        "in engine;\n\npub fn engineValue()-> i32 {\n    40\n}\n",
+    );
     addUnitTests(engine);
     writeToml(engine, mkTargetsConfig("engine", json #{"engine" : {"type" : "library", "test-root" : "__test__"}}));
 
@@ -258,8 +294,10 @@ __test test_runs_sub_package_tests_from_its_directory {
     assert(selected.len == 1us && "eng" in selected, "the path target should be selected for testing");
 
     let (built, _, _) = mgr:.buildTargets(root, mkBuildArgs(), cfg, selected, forUnitTest-> true);
-    assert(built.len == 1us && built[0].name == "engine" && built[0].cwd == engine,
-           "the testable target of the sub-package should be built from its directory");
+    assert(
+        built.len == 1us && built[0].name == "engine" && built[0].cwd == engine,
+        "the testable target of the sub-package should be built from its directory",
+    );
     assert(hasFile(engine, "engine.test"), "the unittest executable should be produced in the sub-package");
     assert(mgr.runUnitTests(built, copy Dict()) == 0, "the tests of the sub-package should pass");
 }
@@ -301,8 +339,10 @@ __test run_naming_path_target_enters_sub_package {
     let (pcwd, pcfg, pargs) = mgr:.enterRun(root, cfg, args);
     assert(pcwd == root.push("engine") && pcfg.name == "engine", "the run should act on the sub-package");
     if let a: &Array = pargs {
-        assert(a[].len == 2us && to!{[c8]} (a[][0]) == "cli" && to!{[c8]} (a[][1]) == "--flag",
-               "the target of the sub-package should come first, followed by the forwarded arguments");
+        assert(
+            a[].len == 2us && to!{[c8]} (a[][0]) == "cli" && to!{[c8]} (a[][1]) == "--flag",
+            "the target of the sub-package should come first, followed by the forwarded arguments",
+        );
     } else assert(false, "the arguments should stay an array");
 }
 
@@ -318,7 +358,10 @@ __test run_needs_a_name_next_to_path_targets {
         a: &AssertError => { msg = a.msg; }
     }
 
-    assert(msg == "'gyllir run' needs the name of a target, declared targets are 'app', 'eng'", "unexpected error: " ~ msg);
+    assert(
+        msg == "'gyllir run' needs the name of a target, declared targets are 'app', 'eng'",
+        "unexpected error: " ~ msg,
+    );
 }
 
 __test doc_sites_of_tree {
@@ -330,8 +373,10 @@ __test doc_sites_of_tree {
     let sites = mgr:.docSites(root, cfg, copy Dict(), "");
     assert(sites.len == 3us, "every target of the tree should have a site");
     assert(sites[0].name == "app" && sites[0].cwd == root, "the targets of the package come first");
-    assert(sites[1].name == "eng.alpha" && sites[1].cwd == root.push("engine"),
-           "a target of a sub-package should be qualified by its path target");
+    assert(
+        sites[1].name == "eng.alpha" && sites[1].cwd == root.push("engine"),
+        "a target of a sub-package should be qualified by its path target",
+    );
     assert(sites[2].name == "eng.beta", "every target of a sub-package should have a site");
 
     assert(siteOf("eng", "alpha", false) == "eng", "a sub-package documenting one target documents it in its own site");
@@ -346,8 +391,10 @@ __test doc_of_tree_writes_every_site {
 
     let doc = root.push(defaults::__DOC_DIR__);
     assert(fs::isDir(doc.push("app")), "the target of the package should have its site");
-    assert(fs::isDir(doc.push("eng.alpha")) && fs::isDir(doc.push("eng.beta")),
-           "the targets of the sub-package should have their site in the documentation directory of the package");
+    assert(
+        fs::isDir(doc.push("eng.alpha")) && fs::isDir(doc.push("eng.beta")),
+        "the targets of the sub-package should have their site in the documentation directory of the package",
+    );
     assert(!fs::isDir(root.push("engine").push(defaults::__DOC_DIR__)), "the sub-package should get no doc directory");
 }
 
@@ -370,8 +417,10 @@ __test dependency_links_path_target_named_by_link_targets {
     // same way a target of that package would
     let tree = mkTreeRepo();
     let app  = mkExecutableProject("myapp");
-    writeSource(app.push(defaults::__SRC_DIR__).push(defaults::__MAIN_FILE__),
-                "use beta;\n\nfn main()-> i32 {\n    if (betaValue() == 41) { 0 } else { 1 }\n}\n");
+    writeSource(
+        app.push(defaults::__SRC_DIR__).push(defaults::__MAIN_FILE__),
+        "use beta;\n\nfn main()-> i32 {\n    if (betaValue() == 41) { 0 } else { 1 }\n}\n",
+    );
 
     let cfg      = mkConfigWithSelectedDependency("myapp", "executable", "tree", tree, copy ["eng.beta"]);
     let dmut mgr = copy GyllirManager(copy ["gyllir", "build"]);
@@ -388,8 +437,10 @@ __test dependency_without_link_targets_links_its_path_targets {
     // library of their sub-packages
     let tree = mkTreeRepo();
     let app  = mkExecutableProject("myapp");
-    writeSource(app.push(defaults::__SRC_DIR__).push(defaults::__MAIN_FILE__),
-                "use alpha;\nuse beta;\n\nfn main()-> i32 {\n    if (alphaValue() + betaValue() == 81) { 0 } else { 1 }\n}\n");
+    writeSource(
+        app.push(defaults::__SRC_DIR__).push(defaults::__MAIN_FILE__),
+        "use alpha;\nuse beta;\n\nfn main()-> i32 {\n    if (alphaValue() + betaValue() == 81) { 0 } else { 1 }\n}\n",
+    );
 
     let cfg      = mkConfigWithDependency("myapp", "executable", "tree", tree);
     let dmut mgr = copy GyllirManager(copy ["gyllir", "build"]);
@@ -412,10 +463,14 @@ fn mkSiblings(lowLinks: [[c8]] = [])-> Path
     let low  = root.push("low");
     let high = root.push("high");
 
-    writeSource(low.push("src").push("low").addExtension(defaults::__YMIR_EXTENSION__),
-                "in low;\n\npub fn lowValue()-> i32 {\n    40\n}\n");
-    writeSource(high.push("src").push("high").addExtension(defaults::__YMIR_EXTENSION__),
-                "in high;\n\nuse low;\n\npub fn highValue()-> i32 {\n    lowValue() + 1\n}\n");
+    writeSource(
+        low.push("src").push("low").addExtension(defaults::__YMIR_EXTENSION__),
+        "in low;\n\npub fn lowValue()-> i32 {\n    40\n}\n",
+    );
+    writeSource(
+        high.push("src").push("high").addExtension(defaults::__YMIR_EXTENSION__),
+        "in high;\n\nuse low;\n\npub fn highValue()-> i32 {\n    lowValue() + 1\n}\n",
+    );
     addUnitTests(low);
     addUnitTests(high);
 
@@ -456,9 +511,9 @@ __test sibling_is_not_tested_by_the_package_linking_it {
     let dmut mgr = copy GyllirManager(copy ["gyllir", "test"]);
     let cfg      = mgr:.loadToml(root);
 
-    let named     = withEntry(mkBuildArgs(), "target", copy Str("high"));
+    let named                     = withEntry(mkBuildArgs(), "target", copy Str("high"));
     let (pcwd, pcfg, pargs, site) = mgr:.enterNamed(root, cfg, named);
-    let selected  = mgr.selectTestTargets(pcfg, pargs);
+    let selected                  = mgr.selectTestTargets(pcfg, pargs);
     assert(selected.len == 1us && "high" in selected, "only the targets of the sub-package should be tested");
     assert("low" !in pcfg.pathTargets() && "low" in pcfg.linkablePaths(), "the sibling should only be linkable");
 
@@ -466,8 +521,13 @@ __test sibling_is_not_tested_by_the_package_linking_it {
     assert(built.len == 1us && built[0].name == "high", "the sibling should not be tested");
     assert(mgr.runUnitTests(built, copy Dict()) == 0, "the tests should link the sibling and pass");
 
-    let (all, _, _) = mgr:.buildTargets(root, mkBuildArgs(), cfg, mgr.selectTestTargets(cfg, copy Dict()),
-                                        forUnitTest-> true);
+    let (all, _, _) = mgr:.buildTargets(
+        root,
+        mkBuildArgs(),
+        cfg,
+        mgr.selectTestTargets(cfg, copy Dict()),
+        forUnitTest-> true,
+    );
     assert(all.len == 2us, "each sub-package should be tested once");
 }
 
@@ -491,9 +551,15 @@ __test sibling_dependencies_locked_from_the_sub_package {
     let lib  = mkLibraryProject();
     writeToml(lib, mkConfig("mylib", "library"));
     gitInit(lib);
-    writeToml(root.push("low"),
-              mkTargetsConfig("low", json #{"low" : {"type" : "library", "dependencies" : ["mylib"]}},
-                              depName-> "mylib", depPath-> lib));
+    writeToml(
+        root.push("low"),
+        mkTargetsConfig(
+            "low",
+            json #{"low" : {"type" : "library", "dependencies" : ["mylib"]}},
+            depName-> "mylib",
+            depPath-> lib,
+        ),
+    );
 
     let dmut mgr = copy GyllirManager(copy ["gyllir", "build"]);
     let cfg      = mgr:.loadToml(high);
@@ -501,8 +567,10 @@ __test sibling_dependencies_locked_from_the_sub_package {
     mgr:.buildTargets(high, mkBuildArgs(), cfg, copy ["high" => ()]);
     mgr.writeLock(high, cfg);
     assert("mylib" in readLockFile(high)[], "the dependency of the sibling should be locked");
-    assert(fs::isLink(high.push(defaults::__DEPENCY_DIR__).push("mylib")),
-           "the dependency of the sibling should be resolved into the '.deps/' of the package of the run");
+    assert(
+        fs::isLink(high.push(defaults::__DEPENCY_DIR__).push("mylib")),
+        "the dependency of the sibling should be resolved into the '.deps/' of the package of the run",
+    );
 
     // a build that does not reach the sibling keeps what it locks
     let dmut again = copy GyllirManager(copy ["gyllir", "build"]);
@@ -534,13 +602,16 @@ __test siblings_linking_each_other_rejected {
         mgr:.buildTargets(root, mkBuildArgs(), cfg, copy ["high" => ()]);
     } catch {
         a: &AssertError => { msg = a.msg; }
-        _ => { msg = "an unexpected error"; }
+        _               => { msg = "an unexpected error"; }
     }
 
-    assert(msg == "'" ~ root.push("high").toStr() ~ "' is reached again through the path targets it leads to, a package "
+    assert(
+        msg
+        == "'" ~ root.push("high").toStr() ~ "' is reached again through the path targets it leads to, a package "
            ~ "cannot be the sub-package of itself, nor of one of its own sub-packages, nor link a sub-package linking it "
            ~ "back",
-           "unexpected error: " ~ msg);
+        "unexpected error: " ~ msg,
+    );
 }
 
 __test unknown_sibling_rejected {
@@ -558,10 +629,12 @@ __test unknown_sibling_rejected {
             mgr:.buildTargets(high, mkBuildArgs(), cfg, copy ["lib" => ()], dry-> true);
         } catch {
             a: &AssertError => { msg = a.msg; }
-            _ => { msg = "an unexpected error"; }
+            _               => { msg = "an unexpected error"; }
         }
 
-        assert(msg == "target 'lib' links the unknown target '" ~ name ~ "', declared targets are 'lib'",
-               "unexpected error: " ~ msg);
+        assert(
+            msg == "target 'lib' links the unknown target '" ~ name ~ "', declared targets are 'lib'",
+            "unexpected error: " ~ msg,
+        );
     }
 }

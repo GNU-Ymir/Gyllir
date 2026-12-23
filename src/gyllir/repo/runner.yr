@@ -1,12 +1,9 @@
 in runner;
 
-use gyllir::args;
-use gyllir::config::_;
+use gyllir::{args, config::_};
 
-use std::{config, env, io, stream};
+use std::{concurrency, config, env, fs, io, stream};
 use std::algorithm::iteration;
-use std::concurrency;
-use std::fs;
 
 pub record RepoRunner {
 
@@ -34,7 +31,14 @@ pub record RepoRunner {
      *    - target: the target whose artifact is executed
      *    - env: the variables to set in the environment of the artifact, on top of the inherited ones
      * */
-    pub self (path: Path, args: &Config, cfg: GyllirPackageConfiguration, target: Target, forUnitTest: bool, env: [([c8], [c8])] = [])
+    pub self (
+        path: Path,
+        args: &Config,
+        cfg: GyllirPackageConfiguration,
+        target: Target,
+        forUnitTest: bool,
+        env: [([c8], [c8])] = [],
+    )
         with _cwd = path
         , _args = args
         , _cfg = cfg
@@ -69,9 +73,11 @@ pub record RepoRunner {
             utils::log::info("Executing", "tests ", output, " v", self._cfg.version[]);
             std::io::println("\n");
             std::io::flush();
-            let (cmd, options) = self.withEnv(self.artifact(output ~ defaults::__TEST_EXECUTABLE_SUFFIX__),
-                                              testRunnerArguments(self._args, filters));
-            let dmut subProc   = copy SubProcess(cmd, options, cwd-> self._cwd);
+            let (cmd, options) = self.withEnv(
+                self.artifact(output ~ defaults::__TEST_EXECUTABLE_SUFFIX__),
+                testRunnerArguments(self._args, filters),
+            );
+            let dmut subProc = copy SubProcess(cmd, options, cwd-> self._cwd);
             subProc:.start(redirect-> false);
 
             subProc:.waitBlocking()
@@ -82,8 +88,8 @@ pub record RepoRunner {
                 } else if (self._target.type.isStatic()) {
                     "a static library"
                 } else { "a library" };
-                throw copy AssertError("target '" ~ self._target.name
-                                       ~ "' is " ~ kind ~ ", 'gyllir run' only runs an executable target");
+                throw copy AssertError("target '" ~ self._target.name ~ "' is " ~ kind
+                                       ~ ", 'gyllir run' only runs an executable target");
             }
 
             let mut options: [[c8]] = [];
@@ -144,8 +150,10 @@ pub record RepoRunner {
      * @returns: its exit code(-1 when it could not be started), and what it wrote on its output
      * */
     prv fn askTests(self, option: [c8])-> (i32, [c8]) {
-        let (cmd, options) = self.withEnv(self.artifact(self._target.outputName() ~ defaults::__TEST_EXECUTABLE_SUFFIX__),
-                                          copy [option]);
+        let (cmd, options) = self.withEnv(
+            self.artifact(self._target.outputName() ~ defaults::__TEST_EXECUTABLE_SUFFIX__),
+            copy [option],
+        );
         let dmut proc = copy SubProcess(cmd, options, cwd-> self._cwd);
         proc:.start();
 

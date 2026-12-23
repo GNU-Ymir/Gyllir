@@ -61,9 +61,10 @@ __test functions_of_several_files_are_merged {
 __test lambdas_and_empty_functions_are_left_out {
     // Neither a lambda nor a function without location is part of the report
     let r = coverage::fromConfigs(copy [json::parse(
-        "{\"functions\" : [{\"file\" : \"src/a.yr\", \"func\" : \"a::_12_9\", \"locations\" : [[12, 9, 0]], \"hits\" : [0]},"
-        ~ "{\"file\" : \"src/b.yr\", \"func\" : \"b::g\", \"locations\" : [], \"hits\" : []},"
-        ~ "{\"file\" : \"src/a.yr\", \"func\" : \"a::f\", \"locations\" : [[1, 1, 0]], \"hits\" : [1]}]}")]);
+        "{\"functions\" : [{\"file\" : \"src/a.yr\", \"func\" : \"a::_12_9\", \"locations\" : [[12, 9, 0]], \"hits\" : "
+        ~ "[0]}," ~ "{\"file\" : \"src/b.yr\", \"func\" : \"b::g\", \"locations\" : [], \"hits\" : []},"
+        ~ "{\"file\" : \"src/a.yr\", \"func\" : \"a::f\", \"locations\" : [[1, 1, 0]], \"hits\" : [1]}]}",
+    )]);
 
     assert(r.files.len == 1us, "a file whose only function has no location should not be listed");
     assert(r.lines() == (1us, 1us), "the lines of a lambda should not be counted");

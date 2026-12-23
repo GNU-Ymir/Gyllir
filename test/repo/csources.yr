@@ -3,9 +3,7 @@ use ::repo::fixture;
 use gyllir::config::_;
 use gyllir::repo::{csources, defaults, manager, runner};
 
-use std::fs;
-use std::config;
-use std::time;
+use std::{config, fs, time};
 
 /**
  * A 'CSourceBuilder' over a target declaring 'cSources', rooted at 'dir'
@@ -13,12 +11,14 @@ use std::time;
 fn mkBuilder(dir: Path, cSources: [[c8]], args: &Config)-> CSourceBuilder
     throws AssertError
 {
-    CSourceBuilder(GyllirPackageConfiguration::empty(),
-                   dir,
-                   args,
-                   Target("mylib", BuildType("library"), cSources-> cSources),
-                   false,
-                   1u32)
+    CSourceBuilder(
+        GyllirPackageConfiguration::empty(),
+        dir,
+        args,
+        Target("mylib", BuildType("library"), cSources-> cSources),
+        false,
+        1u32,
+    )
 }
 
 /**
@@ -65,8 +65,10 @@ __test nonrecursive_glob_lists_top_level_sources {
     writeSource(dir.push("csrc").push("one").addExtension(defaults::__C_EXTENSION__), "int one(void) { return 1; }\n");
     writeSource(dir.push("csrc").push("two").addExtension(defaults::__C_EXTENSION__), "int two(void) { return 2; }\n");
     writeSource(dir.push("csrc").push("readme").addExtension("txt"), "not a C source\n");
-    writeSource(dir.push("csrc").push("nested").push("three").addExtension(defaults::__C_EXTENSION__),
-                "int three(void) { return 3; }\n");
+    writeSource(
+        dir.push("csrc").push("nested").push("three").addExtension(defaults::__C_EXTENSION__),
+        "int three(void) { return 3; }\n",
+    );
 
     let sources = mkBuilder(dir, copy ["csrc/*.c"]).resolvePatterns();
 
@@ -79,8 +81,10 @@ __test recursive_glob_lists_all_depths {
     // A recursive glob lists the C sources found at any depth under the named directory
     let dir = fs::tempDirectory(prefix-> "gyllir_csrc_test_");
     writeSource(dir.push("csrc").push("one").addExtension(defaults::__C_EXTENSION__), "int one(void) { return 1; }\n");
-    writeSource(dir.push("csrc").push("nested").push("deep").push("two").addExtension(defaults::__C_EXTENSION__),
-                "int two(void) { return 2; }\n");
+    writeSource(
+        dir.push("csrc").push("nested").push("deep").push("two").addExtension(defaults::__C_EXTENSION__),
+        "int two(void) { return 2; }\n",
+    );
     writeSource(dir.push("csrc").push("readme").addExtension("txt"), "not a C source\n");
 
     let sources = mkBuilder(dir, copy ["csrc/**/*.c"]).resolvePatterns();
@@ -104,10 +108,14 @@ __test missing_directory_resolves_to_no_source {
     // A glob naming a directory that does not exist resolves to no source, instead of throwing
     let dir = fs::tempDirectory(prefix-> "gyllir_csrc_test_");
 
-    assert(mkBuilder(dir, copy ["nope/*.c"]).resolvePatterns() == [],
-           "a missing directory should resolve to no source");
-    assert(mkBuilder(dir, copy ["nope/**/*.c"]).resolvePatterns() == [],
-           "a missing directory should resolve to no source, recursive glob too");
+    assert(
+        mkBuilder(dir, copy ["nope/*.c"]).resolvePatterns() == [],
+        "a missing directory should resolve to no source",
+    );
+    assert(
+        mkBuilder(dir, copy ["nope/**/*.c"]).resolvePatterns() == [],
+        "a missing directory should resolve to no source, recursive glob too",
+    );
 }
 
 /*!
@@ -135,8 +143,10 @@ __test newer_object_is_up_to_date {
     sleep(seconds(1u64));
     writeSource(dir.push("obj.o"), "not a real object, only its date matters here\n");
 
-    assert(!builder.needsRecompile(dir.push("src.c"), dir.push("obj.o")),
-           "an object newer than its source should not need a recompile");
+    assert(
+        !builder.needsRecompile(dir.push("src.c"), dir.push("obj.o")),
+        "an object newer than its source should not need a recompile",
+    );
 }
 
 __test newer_source_needs_recompile {
@@ -147,8 +157,10 @@ __test newer_source_needs_recompile {
     sleep(seconds(1u64));
     writeSource(dir.push("src.c"), "int x(void) { return 0; }\n");
 
-    assert(builder.needsRecompile(dir.push("src.c"), dir.push("obj.o")),
-           "a source newer than its object should need a recompile");
+    assert(
+        builder.needsRecompile(dir.push("src.c"), dir.push("obj.o")),
+        "a source newer than its object should need a recompile",
+    );
 }
 
 /*!
@@ -163,25 +175,31 @@ __test debug_compile_options {
     // The C compile options ask for position independent code, and a debug build asks for "-g"
     let builder = mkBuilder(Path("/project"), []);
 
-    let options = builder.createCompileOptions(Path("/project/csrc/one.c"),
-                                               Path("/project/.target/mylib/debug/c-objs/csrc_one.o"));
+    let options = builder.createCompileOptions(
+        Path("/project/csrc/one.c"),
+        Path("/project/.target/mylib/debug/c-objs/csrc_one.o"),
+    );
 
-    assert(options
-           == copy ["-c", "-fPIC", "-o", "/project/.target/mylib/debug/c-objs/csrc_one.o", "/project/csrc/one.c", "-g"],
-           "unexpected debug C compile options");
+    assert(
+        options
+        == copy ["-c", "-fPIC", "-o", "/project/.target/mylib/debug/c-objs/csrc_one.o", "/project/csrc/one.c", "-g"],
+        "unexpected debug C compile options",
+    );
 }
 
 __test release_compile_options {
     // A release build passes "-O3" instead of "-g", like the Ymir compile options do
     let builder = mkBuilder(Path("/project"), [], mkArgs(copy ["release"]));
 
-    let options = builder.createCompileOptions(Path("/project/csrc/one.c"),
-                                               Path("/project/.target/mylib/release/c-objs/csrc_one.o"));
+    let options = builder.createCompileOptions(
+        Path("/project/csrc/one.c"),
+        Path("/project/.target/mylib/release/c-objs/csrc_one.o"),
+    );
 
     assert(
         options
         == copy ["-c", "-fPIC", "-o", "/project/.target/mylib/release/c-objs/csrc_one.o", "/project/csrc/one.c", "-O3"],
-        "unexpected release C compile options"
+        "unexpected release C compile options",
     );
 }
 
@@ -189,26 +207,34 @@ __test target_cflags_appended_last {
     // The "c-flags" of a target are appended last, so a target can add its own include
     // directories or defines, or override the options gyllir picked for it
     let target = Target("mylib", BuildType("library"), cFlags-> copy ["-I.", "-DFOO"]);
-    let builder = CSourceBuilder(GyllirPackageConfiguration::empty(),
-                                 Path("/project"),
-                                 copy Dict(),
-                                 target,
-                                 false,
-                                 1u32);
+    let builder = CSourceBuilder(
+        GyllirPackageConfiguration::empty(),
+        Path("/project"),
+        copy Dict(),
+        target,
+        false,
+        1u32,
+    );
 
-    let options = builder.createCompileOptions(Path("/project/csrc/one.c"),
-                                               Path("/project/.target/mylib/debug/c-objs/csrc_one.o"));
+    let options = builder.createCompileOptions(
+        Path("/project/csrc/one.c"),
+        Path("/project/.target/mylib/debug/c-objs/csrc_one.o"),
+    );
 
-    assert(options
-           == copy ["-c",
-                    "-fPIC",
-                    "-o",
-                    "/project/.target/mylib/debug/c-objs/csrc_one.o",
-                    "/project/csrc/one.c",
-                    "-g",
-                    "-I.",
-                    "-DFOO"],
-           "the c-flags of the target should come last, after the debug/release flag");
+    assert(
+        options
+        == copy [
+            "-c",
+            "-fPIC",
+            "-o",
+            "/project/.target/mylib/debug/c-objs/csrc_one.o",
+            "/project/csrc/one.c",
+            "-g",
+            "-I.",
+            "-DFOO",
+        ],
+        "the c-flags of the target should come last, after the debug/release flag",
+    );
 }
 
 /**
@@ -218,23 +244,43 @@ fn compileOptionsOf(flags: [[c8]], cFlags: [[c8]])-> [[c8]]
     throws AssertError
 {
     let target = Target("web", BuildType("library"), flags-> flags, cFlags-> cFlags);
-    CSourceBuilder(GyllirPackageConfiguration::empty(), Path("/project"), copy Dict(), target, false, 1u32)
-        .createCompileOptions(Path("/project/csrc/one.c"), Path("/project/one.o"))
+    CSourceBuilder(
+        GyllirPackageConfiguration::empty(),
+        Path("/project"),
+        copy Dict(),
+        target,
+        false,
+        1u32,
+    ).createCompileOptions(Path("/project/csrc/one.c"), Path("/project/one.o"))
 }
 
 __test c_sources_compiled_for_the_triple_of_their_target {
     // The C sources of a target compiled for another triple are compiled for it too, unless its
     // "c-flags" name a triple of their own
-
-    assert(compileOptionsOf(copy ["-O2", "--target", "wasm32-wasip1"], copy ["-DFOO"])
-           == copy ["-c", "-fPIC", "-o", "/project/one.o", "/project/csrc/one.c", "-g", "--target", "wasm32-wasip1", "-DFOO"],
-           "the C sources should be compiled for the triple of the target");
-    assert(compileOptionsOf(copy ["--target=wasm32-wasip1"], copy ["--target=wasm32-wasip2"])
-           == copy ["-c", "-fPIC", "-o", "/project/one.o", "/project/csrc/one.c", "-g", "--target=wasm32-wasip2"],
-           "the triple of the c-flags should be the only one");
-    assert(compileOptionsOf(copy ["-O2"], [])
-           == copy ["-c", "-fPIC", "-o", "/project/one.o", "/project/csrc/one.c", "-g"],
-           "the C sources of a host target name no triple");
+    assert(
+        compileOptionsOf(copy ["-O2", "--target", "wasm32-wasip1"], copy ["-DFOO"])
+        == copy [
+            "-c",
+            "-fPIC",
+            "-o",
+            "/project/one.o",
+            "/project/csrc/one.c",
+            "-g",
+            "--target",
+            "wasm32-wasip1",
+            "-DFOO",
+        ],
+        "the C sources should be compiled for the triple of the target",
+    );
+    assert(
+        compileOptionsOf(copy ["--target=wasm32-wasip1"], copy ["--target=wasm32-wasip2"])
+        == copy ["-c", "-fPIC", "-o", "/project/one.o", "/project/csrc/one.c", "-g", "--target=wasm32-wasip2"],
+        "the triple of the c-flags should be the only one",
+    );
+    assert(
+        compileOptionsOf(copy ["-O2"], []) == copy ["-c", "-fPIC", "-o", "/project/one.o", "/project/csrc/one.c", "-g"],
+        "the C sources of a host target name no triple",
+    );
 }
 
 /*!
@@ -280,11 +326,15 @@ __test library_archives_and_executable_links_c_source {
     mgr:.buildTargets(dir, mkBuildArgs(), cfg, copy ["cli" => ()]);
 
     assert(hasFile(dir, "libmylib.a"), "the library archive should be produced");
-    assert(hasCacheFile(dir, "mylib", defaults::__CACHE_DEBUG_DIR__, "c-objs/csrc_nested_answer.o"),
-           "the C source should be compiled into the C object cache");
+    assert(
+        hasCacheFile(dir, "mylib", defaults::__CACHE_DEBUG_DIR__, "c-objs/csrc_nested_answer.o"),
+        "the C source should be compiled into the C object cache",
+    );
     assert(hasFile(dir, "cli"), "the executable should be produced");
-    assert(RepoRunner(dir, copy Dict(), cfg, namedTarget(cfg, "cli"), false).run() == 42,
-           "the executable should exit with the value the compiled C code computes");
+    assert(
+        RepoRunner(dir, copy Dict(), cfg, namedTarget(cfg, "cli"), false).run() == 42,
+        "the executable should exit with the value the compiled C code computes",
+    );
 }
 
 __test rebuild_skips_up_to_date_sources {
@@ -312,15 +362,21 @@ __test changed_source_triggers_recompile {
     let dmut mgr = copy GyllirManager(copy ["gyllir", "build"]);
 
     mgr:.buildTargets(dir, mkBuildArgs(), cfg, copy ["cli" => ()]);
-    assert(RepoRunner(dir, copy Dict(), cfg, namedTarget(cfg, "cli"), false).run() == 42,
-           "sanity: the initial C source should compute 42");
+    assert(
+        RepoRunner(dir, copy Dict(), cfg, namedTarget(cfg, "cli"), false).run() == 42,
+        "sanity: the initial C source should compute 42",
+    );
 
     sleep(seconds(1u64));
-    writeSource(dir.push("csrc").push("nested").push("answer").addExtension(defaults::__C_EXTENSION__),
-                "int c_answer(void) {\n    return 7;\n}\n");
+    writeSource(
+        dir.push("csrc").push("nested").push("answer").addExtension(defaults::__C_EXTENSION__),
+        "int c_answer(void) {\n    return 7;\n}\n",
+    );
 
     mgr:.buildTargets(dir, mkBuildArgs(), cfg, copy ["cli" => ()]);
 
-    assert(RepoRunner(dir, copy Dict(), cfg, namedTarget(cfg, "cli"), false).run() == 7,
-           "the executable should reflect the changed C source after a rebuild");
+    assert(
+        RepoRunner(dir, copy Dict(), cfg, namedTarget(cfg, "cli"), false).run() == 7,
+        "the executable should reflect the changed C source after a rebuild",
+    );
 }

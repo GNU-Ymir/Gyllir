@@ -46,10 +46,13 @@ __test version_constant_is_numbered {
 __test version_constant_is_the_version_of_the_package {
     // 'GYLLIR_VERSION' is a copy of the 'version' of gyllir.toml, written by tools/set-version.sh
     // when a release is made: a version changed by hand without running it would be reported wrong
-    let cfg = std::config::toml::parse(fs::readFile(Path("gyllir.toml")));
+    let cfg     = std::config::toml::parse(fs::readFile(Path("gyllir.toml")));
     let version = to!{[c8]} (cfg["version"]);
-    assert(version == __GYLLIR_VERSION__, "gyllir.toml declares the version " ~ version ~ " but GYLLIR_VERSION is "
-           ~ __GYLLIR_VERSION__ ~ ": run tools/set-version.sh");
+    assert(
+        version == __GYLLIR_VERSION__,
+        "gyllir.toml declares the version " ~ version ~ " but GYLLIR_VERSION is " ~ __GYLLIR_VERSION__
+        ~ ": run tools/set-version.sh",
+    );
 }
 
 __test banner_without_compiler_version {
@@ -61,14 +64,18 @@ __test banner_without_compiler_version {
 __test banner_with_compiler_version {
     // The compiler version, when known, is appended on a second line
     let banner = versionString(compiler-> "Ymir version 1.2.2 20260811");
-    assert(banner == "gyllir " ~ __GYLLIR_VERSION__ ~ "\nYmir version 1.2.2 20260811",
-           "unexpected version banner: " ~ banner);
+    assert(
+        banner == "gyllir " ~ __GYLLIR_VERSION__ ~ "\nYmir version 1.2.2 20260811",
+        "unexpected version banner: " ~ banner,
+    );
 }
 
 __test unknown_compiler_reports_no_version {
     // A compiler that cannot be run reports no version rather than failing
-    assert(compilerVersion(compiler-> "gyllir-no-such-compiler") == "",
-           "an unknown compiler should report an empty version");
+    assert(
+        compilerVersion(compiler-> "gyllir-no-such-compiler") == "",
+        "an unknown compiler should report an empty version",
+    );
 }
 
 __test runnable_compiler_reports_first_line {
@@ -84,39 +91,49 @@ __test runnable_compiler_reports_first_line {
 
 __test unknown_compiler_has_no_fingerprint {
     // A compiler that cannot be run has no fingerprint, and leaves the build cache alone
-    assert(compilerFingerprint(compiler-> "gyllir-no-such-compiler") == "",
-           "an unknown compiler should have an empty fingerprint");
+    assert(
+        compilerFingerprint(compiler-> "gyllir-no-such-compiler") == "",
+        "an unknown compiler should have an empty fingerprint",
+    );
 }
 
 __test compiler_without_ymir1_is_fingerprinted_by_its_version_and_binary {
     // A compiler whose 'ymir1' cannot be located is told apart by its version line, and the file
     // found on '$PATH'("echo" stands in for a real compiler, and echoes the bare program name back)
-    let expected = compilerVersion(compiler-> "echo") ~ " " ~ compilerPath("echo") ~ " ";
+    let expected    = compilerVersion(compiler-> "echo") ~ " " ~ compilerPath("echo") ~ " ";
     let fingerprint = compilerFingerprint(compiler-> "echo");
-    assert(compilerPath("echo") != "" && fingerprint.len > expected.len && fingerprint[0us .. expected.len] == expected,
-           "unexpected fingerprint: " ~ fingerprint);
+    assert(
+        compilerPath("echo") != "" && fingerprint.len > expected.len && fingerprint[0us .. expected.len] == expected,
+        "unexpected fingerprint: " ~ fingerprint,
+    );
 }
 
 __test midgard_version_line_extracted {
     // The version is read off a well formed "Midgard version <version> <date>" line
-    assert(midgardVersionOfLine("Midgard version 1.3.0 20260818") == "1.3.0",
-           "the std lib version should be extracted from the line");
+    assert(
+        midgardVersionOfLine("Midgard version 1.3.0 20260818") == "1.3.0",
+        "the std lib version should be extracted from the line",
+    );
 }
 
 __test midgard_version_line_other_lines_ignored {
     // Any line that isn't the "Midgard version ..." one reports no version
     assert(midgardVersionOfLine("Ymir version 1.3.2 20260818") == "", "an unrelated line should report no version");
     assert(midgardVersionOfLine("") == "", "an empty line should report no version");
-    assert(midgardVersionOfLine("Midgard version") == "",
-           "a truncated line with no version after it should report no version");
+    assert(
+        midgardVersionOfLine("Midgard version") == "",
+        "a truncated line with no version after it should report no version",
+    );
 }
 
 __test brokkr_version_line_extracted {
     // The version of brokkr is read off its line, and off the one of its earlier releases
     assert(brokkrVersionOfLine("brokkr 1.20.0 (7af3abd47 2026-12-11)") == "1.20.0", "the version should be extracted");
     assert(brokkrVersionOfLine("brokkr 1.20.0") == "1.20.0", "a build of no known commit should be read as well");
-    assert(brokkrVersionOfLine("Ymir version 1.19 brokkr-1.19.0") == "1.19.0",
-           "the line of the earlier releases should be read as well");
+    assert(
+        brokkrVersionOfLine("Ymir version 1.19 brokkr-1.19.0") == "1.19.0",
+        "the line of the earlier releases should be read as well",
+    );
 }
 
 __test brokkr_version_line_other_lines_ignored {
@@ -130,7 +147,10 @@ __test brokkr_version_line_other_lines_ignored {
 __test std_version_line_of_gyc_and_brokkr {
     // The std lib is the midgard gyc names, or the one released with brokkr
     assert(stdVersionOfLine("Midgard version 1.3.0 20260818") == "1.3.0", "the midgard of gyc should be read");
-    assert(stdVersionOfLine("brokkr 1.20.0 (7af3abd47 2026-12-11)") == "1.20.0", "the version of brokkr should be read");
+    assert(
+        stdVersionOfLine("brokkr 1.20.0 (7af3abd47 2026-12-11)") == "1.20.0",
+        "the version of brokkr should be read",
+    );
     assert(stdVersionOfLine("Ymir version 1.3.2 20260818") == "", "the Ymir line of gyc names no std lib");
 }
 
@@ -138,24 +158,34 @@ __test brokkr_reports_the_std_version_of_its_release {
     // A compiler printing the line of brokkr reports its version as the one of the std lib
     let root = fs::tempDirectory(prefix-> "gyllir_brokkr_");
     let bin  = root.push("fakebrokkr");
-    fs::writeFile(bin, "#!/bin/sh\n[ \"$1\" = \"--version\" ] || exit 2\necho 'brokkr 1.20.0 (7af3abd47 2026-12-11)'\n");
+    fs::writeFile(
+        bin,
+        "#!/bin/sh\n[ \"$1\" = \"--version\" ] || exit 2\necho 'brokkr 1.20.0 (7af3abd47 2026-12-11)'\n",
+    );
     fs::setPermissions(bin, 0o755);
 
-    assert(compilerStdVersion(compiler-> bin.toStr()) == "1.20.0", "the version of brokkr should be the one of the std lib");
+    assert(
+        compilerStdVersion(compiler-> bin.toStr()) == "1.20.0",
+        "the version of brokkr should be the one of the std lib",
+    );
 }
 
 __test unknown_compiler_reports_no_std_version {
     // A compiler that cannot be run reports no std lib version either
-    assert(compilerStdVersion(compiler-> "gyllir-no-such-compiler") == "",
-           "an unknown compiler should report an empty std lib version");
+    assert(
+        compilerStdVersion(compiler-> "gyllir-no-such-compiler") == "",
+        "an unknown compiler should report an empty std lib version",
+    );
 }
 
 __test runnable_compiler_without_midgard_line_reports_no_std_version {
     // A compiler that can be run, but whose "--version" carries no "Midgard version" line,
     // reports no std lib version rather than failing
     // ("echo" stands in for a real compiler, to keep the test independent of the toolchain)
-    assert(compilerStdVersion(compiler-> "echo") == "",
-           "a compiler with no 'Midgard version' line should report an empty std lib version");
+    assert(
+        compilerStdVersion(compiler-> "echo") == "",
+        "a compiler with no 'Midgard version' line should report an empty std lib version",
+    );
 }
 
 __test compiler_without_ymir1_is_fingerprinted_by_its_binary {
@@ -171,9 +201,11 @@ __test compiler_without_ymir1_is_fingerprinted_by_its_binary {
     assert(compilerPath("gyllir-no-such-compiler") == "", "an unknown compiler is no file");
 
     let fingerprint = compilerFingerprint(compiler-> root.push("link").toStr());
-    assert(fingerprint.len > ("Ymir version 1.18 fakec " ~ real).len
-           && fingerprint[0us .. ("Ymir version 1.18 fakec " ~ real).len] == "Ymir version 1.18 fakec " ~ real,
-           "unexpected fingerprint: " ~ fingerprint);
+    assert(
+        fingerprint.len > ("Ymir version 1.18 fakec " ~ real).len
+        && fingerprint[0us .. ("Ymir version 1.18 fakec " ~ real).len] == "Ymir version 1.18 fakec " ~ real,
+        "unexpected fingerprint: " ~ fingerprint,
+    );
 }
 
 __test init_recognized_as_sub_command {
@@ -241,8 +273,10 @@ __test bump_with_every_option {
     let bump = sub(parse(copy ["gyllir", "bump", "--minor", "--dry", "--commit", "--tag", "-m", "a release"]), "bump");
 
     assert(flag(bump, "minor") && !flag(bump, "major") && !flag(bump, "patch"), "only --minor should be parsed");
-    assert(flag(bump, "dry") && flag(bump, "commit") && flag(bump, "tag"),
-           "--dry, --commit and --tag should be parsed");
+    assert(
+        flag(bump, "dry") && flag(bump, "commit") && flag(bump, "tag"),
+        "--dry, --commit and --tag should be parsed",
+    );
 
     if let Ok(Str(value-> msg)) = bump["message"]? {
         assert(msg == "a release", "unexpected bump message");
@@ -313,13 +347,45 @@ __test test_with_every_option {
 
 __test test_runner_options_are_forwarded {
     // The options of the test runner are given back in its own spelling, whichever one was used
-    let test = sub(parse(copy ["gyllir", "test", "-sf", "-cov", "-j", "1", "--filter", "args::*", "--resume", "-m",
-                                "-ct", "-d", "-l", "-s"]), "test");
+    let test = sub(
+        parse(copy [
+            "gyllir",
+            "test",
+            "-sf",
+            "-cov",
+            "-j",
+            "1",
+            "--filter",
+            "args::*",
+            "--resume",
+            "-m",
+            "-ct",
+            "-d",
+            "-l",
+            "-s",
+        ]),
+        "test",
+    );
 
     let res = testRunnerArguments(test);
-    assert(res == ["--filter", "args::*", "--stop-first", "--coverage", "--call-tree", "--missing", "--resume",
-                   "--durations", "--list", "--no-capture", "--jobs", "1"],
-           "unexpected forwarded arguments");
+    assert(
+        res
+        == [
+            "--filter",
+            "args::*",
+            "--stop-first",
+            "--coverage",
+            "--call-tree",
+            "--missing",
+            "--resume",
+            "--durations",
+            "--list",
+            "--no-capture",
+            "--jobs",
+            "1",
+        ],
+        "unexpected forwarded arguments",
+    );
 }
 
 __test test_takes_several_filters {
@@ -327,7 +393,10 @@ __test test_takes_several_filters {
     let test = sub(parse(copy ["gyllir", "test", "-f", "test/a.yr", "--filter", "b::*", "app"]), "test");
 
     assert(testFilters(test) == ["test/a.yr", "b::*"], "every filter should be kept, in order");
-    assert(testRunnerArguments(test) == ["--filter", "test/a.yr", "--filter", "b::*"], "unexpected forwarded arguments");
+    assert(
+        testRunnerArguments(test) == ["--filter", "test/a.yr", "--filter", "b::*"],
+        "unexpected forwarded arguments",
+    );
     assert(testRunnerArguments(test, copy ["a::*"]) == ["--filter", "a::*"], "the given filters should replace them");
     if let Ok(Str(value-> t)) = test["target"]? {
         assert(t == "app", "unexpected target: " ~ t);
@@ -344,8 +413,10 @@ __test test_j_sets_the_test_workers {
 
 __test test_without_runner_option_forwards_nothing {
     // A plain 'gyllir test' runs the tests with the default options of the runner
-    assert(testRunnerArguments(sub(parse(copy ["gyllir", "test", "--release", "-v"]), "test")).len == 0us,
-           "no argument should be forwarded");
+    assert(
+        testRunnerArguments(sub(parse(copy ["gyllir", "test", "--release", "-v"]), "test")).len == 0us,
+        "no argument should be forwarded",
+    );
 }
 
 /**
@@ -362,13 +433,19 @@ fn flagsConfig(flags: [[c8]])-> &Config {
 
 __test instrumentation_follows_the_reports {
     // The unittest executable is instrumented only for a run reporting the coverage or the call tree
-    assert(!instrumentationRequested(sub(parse(copy ["gyllir", "test", "-sf", "-j", "2"]), "test")),
-           "a plain run should not be instrumented");
-    assert(!instrumentationRequested(sub(parse(copy ["gyllir", "test", "--dry"]), "test")),
-           "a dry build should not be instrumented");
+    assert(
+        !instrumentationRequested(sub(parse(copy ["gyllir", "test", "-sf", "-j", "2"]), "test")),
+        "a plain run should not be instrumented",
+    );
+    assert(
+        !instrumentationRequested(sub(parse(copy ["gyllir", "test", "--dry"]), "test")),
+        "a dry build should not be instrumented",
+    );
     for opt in ["-cov", "-m", "-ct"] {
-        assert(instrumentationRequested(sub(parse(copy ["gyllir", "test", opt]), "test")),
-               "a run given " ~ opt ~ " should be instrumented");
+        assert(
+            instrumentationRequested(sub(parse(copy ["gyllir", "test", opt]), "test")),
+            "a run given " ~ opt ~ " should be instrumented",
+        );
     }
 }
 
@@ -381,9 +458,14 @@ __test dry_takes_the_instrumentation_options {
         assert(instrumentationRequested(test), "a dry build given " ~ opt ~ " should be instrumented");
     }
 
-    let test = sub(parse(copy ["gyllir", "test", "-cov", "-sf", "-ct", "-j", "2", "-m", "--", "--future-flag"]), "test");
-    assert(dryRefusedArguments(test) == ["--stop-first", "--jobs", "2", "--future-flag"],
-           "the runner options should still be refused by --dry");
+    let test = sub(
+        parse(copy ["gyllir", "test", "-cov", "-sf", "-ct", "-j", "2", "-m", "--", "--future-flag"]),
+        "test",
+    );
+    assert(
+        dryRefusedArguments(test) == ["--stop-first", "--jobs", "2", "--future-flag"],
+        "the runner options should still be refused by --dry",
+    );
 
     // a raw argument instruments nothing, it is refused even when it spells an instrumentation option
     let raw = sub(parse(copy ["gyllir", "test", "-cov", "--", "--coverage"]), "test");
@@ -398,9 +480,14 @@ __test release_coverage_is_refused {
     assert(releaseCoverageRequested(flagsConfig(copy ["release", "missing"])), "--release -m should be refused");
     assert(releaseCoverageRequested(flagsConfig(copy ["release", "call-tree"])), "--release -ct should be refused");
     assert(!releaseCoverageRequested(flagsConfig(copy ["coverage", "missing"])), "a debug run should take -cov");
-    assert(!releaseCoverageRequested(flagsConfig(copy ["release", "stop-first"])), "a release run without -cov is fine");
-    assert(!releaseCoverageRequested(sub(parse(copy ["gyllir", "test", "--release", "-sf"]), "test")),
-           "a parsed release run without -cov should be accepted");
+    assert(
+        !releaseCoverageRequested(flagsConfig(copy ["release", "stop-first"])),
+        "a release run without -cov is fine",
+    );
+    assert(
+        !releaseCoverageRequested(sub(parse(copy ["gyllir", "test", "--release", "-sf"]), "test")),
+        "a parsed release run without -cov should be accepted",
+    );
 }
 
 __test test_raw_arguments_follow_double_dash {
@@ -413,7 +500,10 @@ __test test_raw_arguments_follow_double_dash {
 
 __test test_option_values_are_not_target {
     // The values of the valued options of 'test' are never mistaken for the target
-    let test = sub(parse(copy ["gyllir", "test", "--env-file", ".env", "-f", "a::*", "--build-jobs", "2", "cli"]), "test");
+    let test = sub(
+        parse(copy ["gyllir", "test", "--env-file", ".env", "-f", "a::*", "--build-jobs", "2", "cli"]),
+        "test",
+    );
 
     assert(target(test) == "cli", "the target should be parsed");
     if let Ok(Str(value-> f)) = test["env-file"]? {
@@ -631,7 +721,10 @@ __test doc_serve_target_may_appear_among_flags {
 
 __test release_with_every_option {
     // the value of '--output-dir' is never mistaken for the name of a target
-    let release = sub(parse(copy ["gyllir", "release", "--output-dir", "dist", "cli", "-j", "2", "--locked"]), "release");
+    let release = sub(
+        parse(copy ["gyllir", "release", "--output-dir", "dist", "cli", "-j", "2", "--locked"]),
+        "release",
+    );
 
     assert(flag(release, "locked"), "--locked should be parsed");
     assert(gyllir::args::outputDirOption(release) == "dist", "--output-dir should be parsed");
@@ -655,8 +748,10 @@ __test install_flag_defaults {
 
 __test install_with_every_option {
     // the value of '--prefix' is never mistaken for the name of a target
-    let install = sub(parse(copy ["gyllir", "install", "--prefix", "/opt/tool", "cli", "--release", "--dry-run"]),
-                      "install");
+    let install = sub(
+        parse(copy ["gyllir", "install", "--prefix", "/opt/tool", "cli", "--release", "--dry-run"]),
+        "install",
+    );
 
     assert(flag(install, "release"), "--release should be parsed");
     assert(flag(install, "dry-run"), "--dry-run should be parsed");
@@ -693,7 +788,7 @@ __test build_and_test_take_output_dir {
  *    command line into, or the message of the error it raises as the directory
  * */
 fn splitRun(args: [[c8]])-> ([c8], [[c8]]) {
-    let (dir, rest) = splitRunOutputDir(sub(parse(copy ["gyllir", "run"] ~ args), "run"));
+    let (dir, rest)        = splitRunOutputDir(sub(parse(copy ["gyllir", "run"] ~ args), "run"));
     let mut values: [[c8]] = [];
     if let a: &Array = rest {
         for i in a[] if let Str(value-> v) = i {
@@ -709,13 +804,22 @@ fn splitRun(args: [[c8]])-> ([c8], [[c8]]) {
 __test run_takes_leading_output_dir {
     // '--output-dir' is read by gyllir only when it comes first, everything else is forwarded
     let noArgs: [[c8]] = []; /*! typed: brokkr 1.18 crashes on '== ("bin", [])' (BIFRO-26) */
-    assert(splitRun(copy ["--output-dir", "bin", "cli", "--x"]) == ("bin", copy ["cli", "--x"]),
-           "a leading '--output-dir <dir>' should be split off");
-    assert(splitRun(copy ["--output-dir=bin"]) == ("bin", noArgs), "a leading '--output-dir=<dir>' should be split off");
-    assert(splitRun(copy ["cli", "--output-dir", "bin"]) == ("", copy ["cli", "--output-dir", "bin"]),
-           "an '--output-dir' following the target is forwarded to the executable");
-    assert(splitRun(copy ["--", "--output-dir", "bin"]) == ("", copy ["--", "--output-dir", "bin"]),
-           "an '--output-dir' following '--' is forwarded to the executable");
+    assert(
+        splitRun(copy ["--output-dir", "bin", "cli", "--x"]) == ("bin", copy ["cli", "--x"]),
+        "a leading '--output-dir <dir>' should be split off",
+    );
+    assert(
+        splitRun(copy ["--output-dir=bin"]) == ("bin", noArgs),
+        "a leading '--output-dir=<dir>' should be split off",
+    );
+    assert(
+        splitRun(copy ["cli", "--output-dir", "bin"]) == ("", copy ["cli", "--output-dir", "bin"]),
+        "an '--output-dir' following the target is forwarded to the executable",
+    );
+    assert(
+        splitRun(copy ["--", "--output-dir", "bin"]) == ("", copy ["--", "--output-dir", "bin"]),
+        "an '--output-dir' following '--' is forwarded to the executable",
+    );
     assert(splitRun([]) == ("", noArgs), "nothing to split off an empty command line");
 }
 

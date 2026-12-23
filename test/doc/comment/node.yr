@@ -45,8 +45,8 @@ fn html(n: &CommentNode)-> [c8] {
 }
 
 fn section(cls: [c8], title: [c8], inner: [c8])-> [c8] {
-    "<details class=\"doc-section doc-" ~ cls ~ "\" open><summary>" ~ title ~ "</summary><div class=\"doc-section-body\">"
-        ~ inner ~ "</div></details>"
+    "<details class=\"doc-section doc-" ~ cls ~ "\" open><summary>" ~ title
+    ~ "</summary><div class=\"doc-section-body\">" ~ inner ~ "</div></details>"
 }
 
 __test empty_description_produces_no_html {
@@ -67,8 +67,10 @@ __test description_skipped_only_when_empty {
     let dmut n = copy CommentNode("description");
     n:.addChild(copy CommentText("some text"));
 
-    assert(html(n) == section("description", "Description", "<p>some text</p>"),
-           "unexpected html for a non-empty description node");
+    assert(
+        html(n) == section("description", "Description", "<p>some text</p>"),
+        "unexpected html for a non-empty description node",
+    );
 }
 
 __test known_heads_rendered_with_titles {
@@ -103,9 +105,11 @@ __test nested_sections_follow_the_description {
     root:.addChild(copy CommentText("text"));
     root:.addChild(child);
 
-    assert(html(root)
-           == "<div class=\"doc-desc\"><p>text</p></div><aside class=\"doc-callout doc-warning\"><div class=\"doc-callout-head\">Warning</div><div class=\"doc-section-body\"><p>careful</p></div></aside>",
-           "unexpected nested html dump");
+    assert(
+        html(root)
+        == "<div class=\"doc-desc\"><p>text</p></div><aside class=\"doc-callout doc-warning\"><div class=\"doc-callout-head\">Warning</div><div class=\"doc-section-body\"><p>careful</p></div></aside>",
+        "unexpected nested html dump",
+    );
 }
 
 __test split_paragraphs_on_blank_lines {

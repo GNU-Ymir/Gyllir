@@ -1,8 +1,7 @@
 in command;
 
-use std::{config, stream};
+use std::{config, fs, stream};
 use std::algorithm::sorting;
-use std::fs;
 
 /**
  * A custom command to run, made of one or several command lines run one after the other
@@ -39,7 +38,7 @@ pub record Command {
      *    - post: true iif the command is executed after the generation
      *    - cwd: the location of the command execution
      * */
-    pub self list (cmds: [[c8]], post: bool, cwd: Path = Path("."))
+    pub self list(cmds: [[c8]], post: bool, cwd: Path = Path("."))
         with _cmds = cmds
         , _isList = true
         , _isPost = post
@@ -114,7 +113,8 @@ pub class CustomCommandList {
     {
         if let d: &Dict = cfg {
             self:.insert(d);
-        } else throw copy AssertError("'" ~ table ~ "' must be a table, one '[" ~ table ~ ".<name>]' entry per command");
+        } else
+            throw copy AssertError("'" ~ table ~ "' must be a table, one '[" ~ table ~ ".<name>]' entry per command");
     }
 
     /*!
@@ -140,20 +140,23 @@ pub class CustomCommandList {
     pub fn sorted(self)-> [([c8], Command)] {
         let names: [[c8]]       = copy [k for k, _ in self._lst];
         let mut res: [mut [c8]] = copy names;
-        sorting::sort(alias res, |x, y| {
-            let mut i     = 0us;
-            let mut lower = x.len < y.len;
-            while i < x.len && i < y.len {
-                if (x[i] != y[i]) {
-                    lower = x[i] < y[i];
-                    break;
+        sorting::sort(
+            alias res,
+            |x, y| {
+                let mut i     = 0us;
+                let mut lower = x.len < y.len;
+                while i < x.len && i < y.len {
+                    if (x[i] != y[i]) {
+                        lower = x[i] < y[i];
+                        break;
+                    }
+
+                    i += 1us;
                 }
 
-                i += 1us;
-            }
-
-            lower
-        });
+                lower
+            },
+        );
 
         let mut out: [([c8], Command)] = [];
         for n in res if let Ok(c) = self._lst[n] {
@@ -241,7 +244,7 @@ pub class CustomCommandList {
         throws AssertError
     {
         let shape = "'cmd' must be a string, the command line to run, or an array of strings, the command lines to "
-            ~ "run in order";
+                    ~ "run in order";
 
         if let Ok(Str(value-> c)) = v["cmd"]? {
             return (copy [c], false);

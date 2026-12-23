@@ -2,8 +2,9 @@ use ::repo::fixture;
 use gyllir::config::_;
 use gyllir::repo::{defaults, installer, manager};
 
-use std::{config, config::json, config::toml, fs};
-use std::concurrency;
+use std::{concurrency, fs};
+use std::config;
+use std::config::{json, toml};
 
 /**
  * The configuration of the 'install' sub command
@@ -93,9 +94,14 @@ __test default_install_steps_of_executables {
     }
 
     // in the order the targets are built
-    assert(lines == copy [copy ["install", "-D", "-m", "755", "/project/daemon", "/opt/tool/bin/daemon"],
-                          copy ["install", "-D", "-m", "755", "/project/tool", "/opt/tool/bin/tool"]],
-           "unexpected default install steps: " ~ displayed(inst));
+    assert(
+        lines
+        == copy [
+            copy ["install", "-D", "-m", "755", "/project/daemon", "/opt/tool/bin/daemon"],
+            copy ["install", "-D", "-m", "755", "/project/tool", "/opt/tool/bin/tool"],
+        ],
+        "unexpected default install steps: " ~ displayed(inst),
+    );
 
     let files = copy [f.toStr() for f in inst.installedFiles()];
     assert(files == copy ["/opt/tool/bin/daemon", "/opt/tool/bin/tool"], "unexpected installed files");
@@ -118,10 +124,12 @@ __test library_without_install_table_refused {
     let cfg = mkConfig("mylib", "library");
     let msg = installError(RepoInstaller(Path("/project"), mkInstallArgs(prefix-> "/tmp"), cfg, allTargets(cfg)));
 
-    assert(msg == "nothing to install: 'mylib' is a library, only linked by the packages depending on it, and the "
-           ~ "package declares no '[install.<name>]' table "
-           ~ "saying what installing it means",
-           "unexpected error: " ~ msg);
+    assert(
+        msg
+        == "nothing to install: 'mylib' is a library, only linked by the packages depending on it, and the "
+           ~ "package declares no '[install.<name>]' table " ~ "saying what installing it means",
+        "unexpected error: " ~ msg,
+    );
 }
 
 __test declared_install_steps_in_order {
@@ -139,7 +147,7 @@ __test declared_install_steps_in_order {
         }
     });
 
-    let inst = RepoInstaller(Path("/project"), mkInstallArgs(prefix-> "/opt"), cfg, allTargets(cfg));
+    let inst  = RepoInstaller(Path("/project"), mkInstallArgs(prefix-> "/opt"), cfg, allTargets(cfg));
     let steps = inst.steps();
 
     assert(steps.len == 3us, "expected the three declared command lines");
@@ -165,9 +173,12 @@ __test target_named_with_install_table_refused {
     });
 
     let msg = installError(RepoInstaller(Path("/project"), mkInstallArgs(target-> "mylib"), cfg, allTargets(cfg)));
-    assert(msg == "'gyllir install mylib': the package declares '[install.<name>]' tables, which install the whole "
+    assert(
+        msg
+        == "'gyllir install mylib': the package declares '[install.<name>]' tables, which install the whole "
            ~ "package, a target can only be named when its executables are installed by default",
-           "unexpected error: " ~ msg);
+        "unexpected error: " ~ msg,
+    );
 }
 
 __test unwritable_prefix_refused_before_building {
@@ -186,26 +197,34 @@ __test unwritable_prefix_refused_before_building {
     if (fs::isWritable(locked)) { return; }
 
     let cfg = mkConfig("myapp", "executable");
-    let msg = installError(RepoInstaller(dir, mkInstallArgs(prefix-> locked.push("usr").toStr()), cfg, allTargets(cfg)));
+    let msg = installError(
+        RepoInstaller(dir, mkInstallArgs(prefix-> locked.push("usr").toStr()), cfg, allTargets(cfg)),
+    );
 
-    assert(msg == "cannot install into '" ~ locked.push("usr").push("bin").toStr() ~ "', '" ~ locked.toStr()
+    assert(
+        msg
+        == "cannot install into '" ~ locked.push("usr").push("bin").toStr() ~ "', '" ~ locked.toStr()
            ~ "' is not writable: install with the privileges it needs (e.g. 'sudo gyllir install'), or somewhere "
            ~ "else with '--prefix <dir>'",
-           "unexpected error: " ~ msg);
+        "unexpected error: " ~ msg,
+    );
 
     // '--dry-run' writes nothing, it is not refused
-    assert(installError(RepoInstaller(dir, mkInstallArgs(prefix-> locked.push("usr").toStr(), dry-> true), cfg,
-                                      allTargets(cfg))) == "",
-           "a dry run should not be refused");
+    assert(
+        installError(
+            RepoInstaller(dir, mkInstallArgs(prefix-> locked.push("usr").toStr(), dry-> true), cfg, allTargets(cfg)),
+        ) == "",
+        "a dry run should not be refused",
+    );
 }
 
 __test default_install_installs_and_records {
     let dir = fs::tempDirectory(prefix-> "gyllir_install_test_");
     mkBuilt(dir, "myapp");
 
-    let cfg      = mkConfig("myapp", "executable");
-    let mgr = copy GyllirManager(copy ["gyllir", "install"]);
-    let inst     = RepoInstaller(dir, mkInstallArgs(prefix-> "out"), cfg, allTargets(cfg));
+    let cfg  = mkConfig("myapp", "executable");
+    let mgr  = copy GyllirManager(copy ["gyllir", "install"]);
+    let inst = RepoInstaller(dir, mkInstallArgs(prefix-> "out"), cfg, allTargets(cfg));
 
     inst.check();
     inst.run(mgr);
@@ -216,15 +235,17 @@ __test default_install_installs_and_records {
     let recorded = toml::parse(fs::readFile(dir.push("out/share/gyllir/installed/myapp.toml")));
     assert(to!{[c8]} (recorded["name"]) == "myapp", "the record should name the package");
     assert(to!{[c8]} (recorded["version"]) == "1.0.0", "the record should hold the installed version");
-    assert(to!{[[c8]]} (recorded["files"]) == copy [dir.push("out/bin/myapp").toStr()],
-           "the record should list the installed files");
+    assert(
+        to!{[[c8]]} (recorded["files"]) == copy [dir.push("out/bin/myapp").toStr()],
+        "the record should list the installed files",
+    );
 }
 
 __test dry_run_installs_nothing {
     let dir = fs::tempDirectory(prefix-> "gyllir_install_test_");
     mkBuilt(dir, "myapp");
 
-    let cfg      = mkConfig("myapp", "executable");
+    let cfg = mkConfig("myapp", "executable");
     let mgr = copy GyllirManager(copy ["gyllir", "install"]);
     RepoInstaller(dir, mkInstallArgs(prefix-> "out", dry-> true), cfg, allTargets(cfg)).run(mgr);
 
@@ -246,19 +267,23 @@ __test failing_install_line_stops_the_install {
         }
     });
 
-    let mgr = copy GyllirManager(copy ["gyllir", "install"]);
-    let mut msg  = "";
+    let mgr     = copy GyllirManager(copy ["gyllir", "install"]);
+    let mut msg = "";
     {
         RepoInstaller(dir, mkInstallArgs(), cfg, allTargets(cfg)).run(mgr);
     } catch {
         a: &AssertError => { msg = a.msg; }
     }
 
-    assert(msg == "command line 'false' of '[install.a]' failed, the lines after it were not run",
-           "unexpected error: " ~ msg);
+    assert(
+        msg == "command line 'false' of '[install.a]' failed, the lines after it were not run",
+        "unexpected error: " ~ msg,
+    );
     assert(hasFile(dir, "first.witness"), "the lines before the failing one should have run");
-    assert(!hasFile(dir, "second.witness") && !hasFile(dir, "third.witness"),
-           "nothing should run after the failing line");
+    assert(
+        !hasFile(dir, "second.witness") && !hasFile(dir, "third.witness"),
+        "nothing should run after the failing line",
+    );
 }
 
 __test default_install_reads_executables_from_output_dir {
@@ -271,15 +296,20 @@ __test default_install_reads_executables_from_output_dir {
         lines ~= [s.argv];
     }
 
-    assert(lines == copy [copy ["install", "-D", "-m", "755", "/project/bin/cli", "/opt/tool/bin/cli"],
-                          copy ["install", "-D", "-m", "755", "/project/daemon", "/opt/tool/bin/daemon"]],
-           "unexpected default install steps: " ~ displayed(inst));
+    assert(
+        lines
+        == copy [
+            copy ["install", "-D", "-m", "755", "/project/bin/cli", "/opt/tool/bin/cli"],
+            copy ["install", "-D", "-m", "755", "/project/daemon", "/opt/tool/bin/daemon"],
+        ],
+        "unexpected default install steps: " ~ displayed(inst),
+    );
 }
 
 __test default_install_steps_of_shared_and_static_libraries {
     // A shared library is installed into '<prefix>/lib' like an executable, a static one without the
     // execution bits; a library, only ever linked by the packages depending on it, is left alone
-    let cfg  = mkTargetsConfig("kit", json #{
+    let cfg = mkTargetsConfig("kit", json #{
         "core" : {"type" : "library"},
         "plugin" : {"type" : "shared"},
         "bundle" : {"type" : "static"}
@@ -293,9 +323,14 @@ __test default_install_steps_of_shared_and_static_libraries {
 
     let shared  = copy ["install", "-D", "-m", "755", "/project/libplugin.so", "/opt/kit/lib/libplugin.so"];
     let archive = copy ["install", "-D", "-m", "644", "/project/libbundle.a", "/opt/kit/lib/libbundle.a"];
-    assert(lines.len == 2us && shared in lines && archive in lines, "unexpected default install steps: " ~ displayed(inst));
+    assert(
+        lines.len == 2us && shared in lines && archive in lines,
+        "unexpected default install steps: " ~ displayed(inst),
+    );
 
     let files = copy [f.toStr() for f in inst.installedFiles()];
-    assert(files.len == 2us && "/opt/kit/lib/libplugin.so" in files && "/opt/kit/lib/libbundle.a" in files,
-           "unexpected installed files");
+    assert(
+        files.len == 2us && "/opt/kit/lib/libplugin.so" in files && "/opt/kit/lib/libbundle.a" in files,
+        "unexpected installed files",
+    );
 }

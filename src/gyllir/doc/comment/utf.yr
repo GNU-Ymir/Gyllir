@@ -1,15 +1,17 @@
 in utf;
 
-lazy ESCAPE_CHARS = copy ['a' => 7u8,
-                          'b' => 8u8,
-                          'f' => 12u8,
-                          'n' => 10u8,
-                          'r' => 13u8,
-                          't' => 9u8,
-                          'v' => 11u8,
-                          '\\' => 92u8,
-                          '\'' => 39u8,
-                          '\"' => 34u8];
+lazy ESCAPE_CHARS = copy [
+    'a' => 7u8,
+    'b' => 8u8,
+    'f' => 12u8,
+    'n' => 10u8,
+    'r' => 13u8,
+    't' => 9u8,
+    'v' => 11u8,
+    '\\' => 92u8,
+    '\'' => 39u8,
+    '\"' => 34u8,
+];
 
 /**
  * Undo the escaping gyc applies to the strings of a doc json on top of the json one: '\"' is '"',
@@ -20,7 +22,7 @@ lazy ESCAPE_CHARS = copy ['a' => 7u8,
  * */
 pub fn unescape(content: [c8])-> [c8] {
     let mut stream: [c8] = [];
-    let mut it            = 0us;
+    let mut it           = 0us;
     while it < content.len {
         if (content[it] == '\\' && it + 1us < content.len) {
             if let Ok(x) = ESCAPE_CHARS[content[it + 1us]] {

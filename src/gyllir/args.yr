@@ -1,10 +1,10 @@
 in args;
 
-use std::{config, config::args, fs, io, stream, time};
-use std::concurrency;
-use std::syntax;
-
 use gyllir::config;
+
+use std::{concurrency, fs, io, stream, syntax, time};
+use std::config;
+use std::config::args;
 
 /**
  * Format the version banner of gyllir
@@ -34,7 +34,7 @@ pub fn compilerVersion(compiler: [c8] = __DEFAULT_COMPILER__)-> [c8] {
 
     if (proc:.waitBlocking() != 0) return "";
 
-    let dmut pipe      = alias proc.stdout;
+    let dmut pipe     = alias proc.stdout;
     let mut res: [c8] = [];
     while let Ok(c) = pipe:.readBlocking!c8()? {
         if (c == '\n') break;
@@ -88,7 +88,7 @@ fn progName(compiler: [c8], prog: [c8])-> [c8] {
     proc:.start();
     if (proc:.waitBlocking() != 0) { return ""; }
 
-    let dmut pipe      = alias proc.stdout;
+    let dmut pipe     = alias proc.stdout;
     let mut res: [c8] = [];
     while let Ok(c) = pipe:.readBlocking!c8()? {
         if (c == '\n') break;
@@ -147,7 +147,7 @@ pub fn compilerStdVersion(compiler: [c8] = __DEFAULT_COMPILER__)-> [c8] {
 
     if (proc:.waitBlocking() != 0) return "";
 
-    let dmut pipe       = alias proc.stdout;
+    let dmut pipe      = alias proc.stdout;
     let mut line: [c8] = [];
     while let Ok(c) = pipe:.readBlocking!c8()? {
         if (c == '\n') {
@@ -194,8 +194,8 @@ pub fn brokkrVersionOfLine(line: [c8])-> [c8] {
     }
 
     let prefix = "brokkr-";
-    if (parts.len >= 4us && parts[0] == "Ymir" && parts[1] == "version"
-        && parts[3].len > prefix.len && parts[3][0us .. prefix.len] == prefix) {
+    if (parts.len >= 4us && parts[0] == "Ymir" && parts[1] == "version" && parts[3].len > prefix.len
+        && parts[3][0us .. prefix.len] == prefix) {
         return parts[3][prefix.len .. $];
     }
 
@@ -365,7 +365,7 @@ pub fn dryRefusedArguments(cfg: &Config)-> [[c8]] {
         for i in a[] if let Str(value-> _) = i { nbRaw += 1us; }
     }
 
-    let all = testRunnerArguments(cfg);
+    let all             = testRunnerArguments(cfg);
     let mut res: [[c8]] = [];
     for i, a in all {
         if (i >= all.len - nbRaw || (a != "--coverage" && a != "--missing" && a != "--call-tree")) {
@@ -495,47 +495,77 @@ pub class GyllirArgumentParser {
         self._mainParser:.help("help", short-> "h", comments-> "print this help and exit");
         self._mainParser:.flag("version", short-> "V", comments-> "print version information and exit");
 
-        self._mainParser:.sub("init",
-                              cmd-> &self.parseInit,
-                              comments-> "initialize a gyllir repository and create the config file.",
-                              hyphenated-> false);
-        self._mainParser:.sub("build", &self.parseBuild,
-                              comments-> "build the project in the current directory",
-                              hyphenated-> false);
-        self._mainParser:.sub("run", &self.parseRun,
-                              comments-> "build the project and run the produced executable",
-                              hyphenated-> false);
-        self._mainParser:.sub("install", &self.parseInstall,
-                              comments-> "build the project and install it on the machine",
-                              hyphenated-> false);
-        self._mainParser:.sub("bump", &self.parseBump,
-                              comments-> "bump the version of the package in "
-                                         ~ repo::defaults::__GYLLIR_CONFIG_FILENAME__,
-                              hyphenated-> false);
-        self._mainParser:.sub("clean", &self.parseClean,
-                              comments-> "clean the project (remove generated files)",
-                              hyphenated-> false);
+        self._mainParser:.sub(
+            "init",
+            cmd-> &self.parseInit,
+            comments-> "initialize a gyllir repository and create the config file.",
+            hyphenated-> false,
+        );
+        self._mainParser:.sub(
+            "build",
+            &self.parseBuild,
+            comments-> "build the project in the current directory",
+            hyphenated-> false,
+        );
+        self._mainParser:.sub(
+            "run",
+            &self.parseRun,
+            comments-> "build the project and run the produced executable",
+            hyphenated-> false,
+        );
+        self._mainParser:.sub(
+            "install",
+            &self.parseInstall,
+            comments-> "build the project and install it on the machine",
+            hyphenated-> false,
+        );
+        self._mainParser:.sub(
+            "bump",
+            &self.parseBump,
+            comments-> "bump the version of the package in " ~ repo::defaults::__GYLLIR_CONFIG_FILENAME__,
+            hyphenated-> false,
+        );
+        self._mainParser:.sub(
+            "clean",
+            &self.parseClean,
+            comments-> "clean the project (remove generated files)",
+            hyphenated-> false,
+        );
         self._mainParser:.sub("doc", &self.parseDoc, comments-> "build the documentation", hyphenated-> false);
         self._mainParser:.sub("test", &self.parseTest, comments-> "build and run the unit tests", hyphenated-> false);
-        self._mainParser:.sub("cache", &self.parseCache,
-                              comments-> "list, or remove, what gyllir installed in its cache (e.g. the releases of brokkr or gyc "
-                                         ~ "pinned by '[compiler]')",
-                              hyphenated-> false);
-        self._mainParser:.sub("verify", &self.parseVerify,
-                              comments-> "prove the goals of the release build with an SMT solver, and rewrite its YILs "
-                                         ~ "without the proven ones",
-                              hyphenated-> false);
-        self._mainParser:.sub("release", &self.parseRelease,
-                              comments-> "build, test and verify the project in release mode, and write its final artifacts",
-                              hyphenated-> false);
-        self._mainParser:.sub("fmt", &self.parseFmt,
-                              comments-> "format the sources of the project with the ymirfmt of the release of brokkr "
-                                         ~ "pinned by '[compiler]'",
-                              hyphenated-> false);
-        self._mainParser:.sub("update", &self.parseUpdate,
-                              comments-> "resolve the dependencies again, and rewrite "
-                                         ~ repo::defaults::__GYLLIR_LOCK_FILENAME__,
-                              hyphenated-> false);
+        self._mainParser:.sub(
+            "cache",
+            &self.parseCache,
+            comments-> "list, or remove, what gyllir installed in its cache (e.g. the releases of brokkr or gyc "
+                       ~ "pinned by '[compiler]')",
+            hyphenated-> false,
+        );
+        self._mainParser:.sub(
+            "verify",
+            &self.parseVerify,
+            comments-> "prove the goals of the release build with an SMT solver, and rewrite its YILs "
+                       ~ "without the proven ones",
+            hyphenated-> false,
+        );
+        self._mainParser:.sub(
+            "release",
+            &self.parseRelease,
+            comments-> "build, test and verify the project in release mode, and write its final artifacts",
+            hyphenated-> false,
+        );
+        self._mainParser:.sub(
+            "fmt",
+            &self.parseFmt,
+            comments-> "format the sources of the project with the ymirfmt of the release of brokkr "
+                       ~ "pinned by '[compiler]'",
+            hyphenated-> false,
+        );
+        self._mainParser:.sub(
+            "update",
+            &self.parseUpdate,
+            comments-> "resolve the dependencies again, and rewrite " ~ repo::defaults::__GYLLIR_LOCK_FILENAME__,
+            hyphenated-> false,
+        );
     }
 
     /**
@@ -553,7 +583,21 @@ pub class GyllirArgumentParser {
             }
 
             let mut found = false;
-            for i in ["init", "build", "run", "install", "bump", "clean", "doc", "test", "update", "cache", "verify", "release", "fmt"] {
+            for i in [
+                "init",
+                "build",
+                "run",
+                "install",
+                "bump",
+                "clean",
+                "doc",
+                "test",
+                "update",
+                "cache",
+                "verify",
+                "release",
+                "fmt",
+            ] {
                 if (i in ret) {
                     found = true;
                     break;
@@ -613,12 +657,16 @@ pub class GyllirArgumentParser {
             :.help("help", short-> "h", comments-> "print this help and exit")
             :.flag("release", comments-> "build the release mode (debug by default)")
             :.option!{i32} ("j", comments-> "number of parallel threads to spawn")
-            :.option!{[c8]} ("output-dir",
-                             comments-> "the directory the artifacts are written to, overriding the 'output-dir' of "
-                                        ~ repo::defaults::__GYLLIR_CONFIG_FILENAME__)
-            :.flag("locked",
-                   comments-> "fail if the dependency versions differ from the ones "
-                              ~ repo::defaults::__GYLLIR_LOCK_FILENAME__ ~ " pins")
+            :.option!{[c8]} (
+                "output-dir",
+                comments-> "the directory the artifacts are written to, overriding the 'output-dir' of "
+                           ~ repo::defaults::__GYLLIR_CONFIG_FILENAME__,
+            )
+            :.flag(
+                "locked",
+                comments-> "fail if the dependency versions differ from the ones "
+                           ~ repo::defaults::__GYLLIR_LOCK_FILENAME__ ~ " pins",
+            )
             :.flag("offline", comments-> "resolve the dependencies without any network access (implies --locked)")
             :.flag("verbose", short-> "v", comments-> "verbose mode");
 
@@ -644,9 +692,11 @@ pub class GyllirArgumentParser {
         let parser = (copy ArgumentParser)
             :.help("help", short-> "h", comments-> "print this help and exit")
             :.option!{i32} ("j", comments-> "number of solvers to run at once")
-            :.flag("locked",
-                   comments-> "fail if the dependency versions differ from the ones "
-                              ~ repo::defaults::__GYLLIR_LOCK_FILENAME__ ~ " pins")
+            :.flag(
+                "locked",
+                comments-> "fail if the dependency versions differ from the ones "
+                           ~ repo::defaults::__GYLLIR_LOCK_FILENAME__ ~ " pins",
+            )
             :.flag("offline", comments-> "resolve the dependencies without any network access (implies --locked)")
             :.flag("verbose", short-> "v", comments-> "verbose mode");
 
@@ -672,12 +722,16 @@ pub class GyllirArgumentParser {
         let parser = (copy ArgumentParser)
             :.help("help", short-> "h", comments-> "print this help and exit")
             :.option!{i32} ("j", comments-> "number of parallel threads, and of solvers, to spawn")
-            :.option!{[c8]} ("output-dir",
-                             comments-> "the directory every final artifact is written to, once verified (default: the "
-                                        ~ "'output-dir' of each target)")
-            :.flag("locked",
-                   comments-> "fail if the dependency versions differ from the ones "
-                              ~ repo::defaults::__GYLLIR_LOCK_FILENAME__ ~ " pins")
+            :.option!{[c8]} (
+                "output-dir",
+                comments-> "the directory every final artifact is written to, once verified (default: the "
+                           ~ "'output-dir' of each target)",
+            )
+            :.flag(
+                "locked",
+                comments-> "fail if the dependency versions differ from the ones "
+                           ~ repo::defaults::__GYLLIR_LOCK_FILENAME__ ~ " pins",
+            )
             :.flag("offline", comments-> "resolve the dependencies without any network access (implies --locked)")
             :.flag("verbose", short-> "v", comments-> "verbose mode");
 
@@ -741,14 +795,18 @@ pub class GyllirArgumentParser {
         let parser = (copy ArgumentParser)
             :.help("help", short-> "h", comments-> "print this help and exit")
             :.flag("release", comments-> "build and install the release mode (debug by default)")
-            :.option!{[c8]} ("prefix",
-                             comments-> "the directory to install under (default: '"
-                                        ~ repo::defaults::__INSTALL_DEFAULT_PREFIX__ ~ "')")
+            :.option!{[c8]} (
+                "prefix",
+                comments-> "the directory to install under (default: '" ~ repo::defaults::__INSTALL_DEFAULT_PREFIX__
+                           ~ "')",
+            )
             :.flag("dry-run", comments-> "print the commands that would install the project, but build and run nothing")
             :.option!{i32} ("j", comments-> "number of parallel threads to spawn")
-            :.flag("locked",
-                   comments-> "fail if the dependency versions differ from the ones "
-                              ~ repo::defaults::__GYLLIR_LOCK_FILENAME__ ~ " pins")
+            :.flag(
+                "locked",
+                comments-> "fail if the dependency versions differ from the ones "
+                           ~ repo::defaults::__GYLLIR_LOCK_FILENAME__ ~ " pins",
+            )
             :.flag("offline", comments-> "resolve the dependencies without any network access (implies --locked)")
             :.flag("verbose", short-> "v", comments-> "verbose mode");
 
@@ -780,9 +838,11 @@ pub class GyllirArgumentParser {
             :.flag("dry", comments-> "print the new version, but change nothing")
             :.flag("commit", comments-> "commit the change of " ~ repo::defaults::__GYLLIR_CONFIG_FILENAME__)
             :.flag("tag", comments-> "tag the new version as 'v<version>' (implies --commit)")
-            :.option!{[c8]} ("message",
-                             short-> "m",
-                             comments-> "the message of the commit (default: 'chore: bump version <old> -> <new>')");
+            :.option!{[c8]} (
+                "message",
+                short-> "m",
+                comments-> "the message of the commit (default: 'chore: bump version <old> -> <new>')",
+            );
 
         return ({
             let res    = parser.parse(args);
@@ -850,22 +910,33 @@ pub class GyllirArgumentParser {
         let parser = (copy ArgumentParser)
             :.help("help", short-> "h", comments-> "print this help and exit")
             :.flag("verbose", short-> "v", comments-> "verbose mode")
-            :.flag("locked",
-                   comments-> "fail if the dependency versions differ from the ones "
-                              ~ repo::defaults::__GYLLIR_LOCK_FILENAME__ ~ " pins")
+            :.flag(
+                "locked",
+                comments-> "fail if the dependency versions differ from the ones "
+                           ~ repo::defaults::__GYLLIR_LOCK_FILENAME__ ~ " pins",
+            )
             :.flag("offline", comments-> "resolve the dependencies without any network access (implies --locked)")
-            :.option!{[c8]} ("input",
-                             short-> "i",
-                             comments-> "input json file already produced by a previous compilation")
+            :.option!{[c8]} (
+                "input",
+                short-> "i",
+                comments-> "input json file already produced by a previous compilation",
+            )
             :.option!{[c8]} ("output", short-> "o", comments-> "output directory")
-            :.flag("coverage",
-                   comments-> "also render the coverage of the last unittest run (" ~ repo::defaults::__COVERAGE_DIR__
-                              ~ "/ in the output directory)")
-            :.option!{[c8]} ("coverage-file",
-                             comments-> "coverage json file to render (default: the one of the last unittest run, "
-                                        ~ "implies --coverage)")
+            :.flag(
+                "coverage",
+                comments-> "also render the coverage of the last unittest run (" ~ repo::defaults::__COVERAGE_DIR__
+                           ~ "/ in the output directory)",
+            )
+            :.option!{[c8]} (
+                "coverage-file",
+                comments-> "coverage json file to render (default: the one of the last unittest run, "
+                           ~ "implies --coverage)",
+            )
             :.flag("coverage-only", comments-> "only render the coverage, not the documentation (implies --coverage)")
-            :.flag("private", comments-> "also document the private modules and symbols (default: only the public ones)");
+            :.flag(
+                "private",
+                comments-> "also document the private modules and symbols (default: only the public ones)",
+            );
 
         let (rest, target) = self.extractTarget(args, copy ["input", "i", "output", "o", "coverage-file"]);
         return ({
@@ -891,13 +962,20 @@ pub class GyllirArgumentParser {
             :.option!{[c8]} ("output", short-> "o", comments-> "documentation directory to serve (default: '__doc')")
             :.option!{[c8]} ("host", comments-> "address to listen on (default: '127.0.0.1')")
             :.option!{i32} ("port", short-> "p", comments-> "port to listen on (default: 8000)")
-            :.flag("coverage",
-                   comments-> "also render and serve the coverage of the last unittest run ("
-                              ~ repo::defaults::__COVERAGE_DIR__ ~ "/ in the output directory)")
-            :.option!{[c8]} ("coverage-file",
-                             comments-> "coverage json file to render (default: the one of the last unittest run, "
-                                        ~ "implies --coverage)")
-            :.flag("private", comments-> "also document the private modules and symbols (default: only the public ones)");
+            :.flag(
+                "coverage",
+                comments-> "also render and serve the coverage of the last unittest run ("
+                           ~ repo::defaults::__COVERAGE_DIR__ ~ "/ in the output directory)",
+            )
+            :.option!{[c8]} (
+                "coverage-file",
+                comments-> "coverage json file to render (default: the one of the last unittest run, "
+                           ~ "implies --coverage)",
+            )
+            :.flag(
+                "private",
+                comments-> "also document the private modules and symbols (default: only the public ones)",
+            );
 
         let (rest, target) = self.extractTarget(args, copy ["output", "o", "host", "port", "p", "coverage-file"]);
         return ({
@@ -921,22 +999,32 @@ pub class GyllirArgumentParser {
         let parser = (copy ArgumentParser)
             :.help("help", short-> "h", comments-> "print this help and exit")
             :.flag("verbose", short-> "v", comments-> "verbose mode")
-            :.flag("dry", comments-> "only compile the test executable, but does not run them (instrumented with -cov, -m or -ct)")
+            :.flag(
+                "dry",
+                comments-> "only compile the test executable, but does not run them (instrumented with -cov, -m or -ct)",
+            )
             :.flag("release", comments-> "compile tests in release mode (debug by default)")
-            :.flag("locked",
-                   comments-> "fail if the dependency versions differ from the ones "
-                              ~ repo::defaults::__GYLLIR_LOCK_FILENAME__ ~ " pins")
+            :.flag(
+                "locked",
+                comments-> "fail if the dependency versions differ from the ones "
+                           ~ repo::defaults::__GYLLIR_LOCK_FILENAME__ ~ " pins",
+            )
             :.flag("offline", comments-> "resolve the dependencies without any network access (implies --locked)")
             :.option!{i32} ("build-jobs", comments-> "number of parallel threads compiling the tests")
             :.option!{[c8]} ("env-file", comments-> "file of KEY=VALUE lines to set in the environment of the tests")
-            :.option!{[c8]} ("output-dir",
-                             comments-> "the directory the artifacts are written to, overriding the 'output-dir' of "
-                                        ~ repo::defaults::__GYLLIR_CONFIG_FILENAME__)
-            :.option!{[c8]} ("filter", short-> "f",
-                             comments-> "run only the tests of a source file (test/a.yr), of a directory (test/a), those "
-                                        ~ "of a file with a name (test/a.yr::name), or matching a pattern (a::*), can be "
-                                        ~ "repeated",
-                             list-> true)
+            :.option!{[c8]} (
+                "output-dir",
+                comments-> "the directory the artifacts are written to, overriding the 'output-dir' of "
+                           ~ repo::defaults::__GYLLIR_CONFIG_FILENAME__,
+            )
+            :.option!{[c8]} (
+                "filter",
+                short-> "f",
+                comments-> "run only the tests of a source file (test/a.yr), of a directory (test/a), those "
+                           ~ "of a file with a name (test/a.yr::name), or matching a pattern (a::*), can be "
+                           ~ "repeated",
+                list-> true,
+            )
             :.flag("stop-first", short-> "sf", comments-> "stop after first test failure")
             :.flag("coverage", short-> "cov", comments-> "print coverage report")
             :.flag("call-tree", short-> "ct", comments-> "print call tree report")
@@ -947,23 +1035,32 @@ pub class GyllirArgumentParser {
             :.flag("no-capture", short-> "s", comments-> "print the output of the tests as they run")
             :.option!{i64} ("jobs", short-> "j", comments-> "number of worker threads running the tests");
 
-        let (options, raw)  = self.extractRaw(args);
-        let (rest, target)  = self.extractTarget(options, copy ["build-jobs", "env-file", "output-dir", "filter", "f", "jobs", "j"]);
+        let (options, raw) = self.extractRaw(args);
+        let (rest, target) = self.extractTarget(
+            options,
+            copy ["build-jobs", "env-file", "output-dir", "filter", "f", "jobs", "j"],
+        );
         return ({
             let res = self.withRaw(self.withTarget(parser.parse(rest), target), raw);
             if let Ok(Bool(value-> _ = true)) = res["dry"]? {
                 if ("env-file" in res || dryRefusedArguments(res).len != 0us) {
                     std::io::eprintln(parser.getUsage(usage-> "gyllir test [target] [-- runner arguments]"));
-                    utils::log::error("Error", "'--dry' does not run the tests, it takes none of the options passed to them "
-                                      ~ "but '--coverage', '--missing' and '--call-tree', which instrument the build");
+                    utils::log::error(
+                        "Error",
+                        "'--dry' does not run the tests, it takes none of the options passed to them "
+                        ~ "but '--coverage', '--missing' and '--call-tree', which instrument the build",
+                    );
                     etc::c::process::_yrt_exit(-1);
                 }
             }
 
             if (releaseCoverageRequested(res)) {
                 std::io::eprintln(parser.getUsage(usage-> "gyllir test [target] [-- runner arguments]"));
-                utils::log::error("Error", "'--release' compiles the tests without the coverage instrumentation, "
-                                  ~ "'--coverage', '--missing' and '--call-tree' need a debug build");
+                utils::log::error(
+                    "Error",
+                    "'--release' compiles the tests without the coverage instrumentation, "
+                    ~ "'--coverage', '--missing' and '--call-tree' need a debug build",
+                );
                 etc::c::process::_yrt_exit(-1);
             }
 

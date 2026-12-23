@@ -1,7 +1,6 @@
 use gyllir::config::_;
 
-use std::config::{_, json};
-use std::fs;
+use std::{config::_, config::json, fs};
 
 __test target_defaults_fall_back_to_name {
     // A target only given a name and a type falls back on the name for everything it does not declare
@@ -16,9 +15,11 @@ __test target_defaults_fall_back_to_name {
     assert(t.outputName() == "cli", "the artifact should default to the name of the target");
     assert(t.packageRoot == "" && t.testRoot == "" && t.output == "", "the unset entries should be empty");
     assert(t.tests, "tests should default to enabled");
-    assert(t.flags == [] && t.libraries == [] && t.version == [] && t.dependencies == [] && t.targets == [] && t.cSources == []
-           && t.cFlags == [],
-           "the unset lists should be empty");
+    assert(
+        t.flags == [] && t.libraries == [] && t.version == [] && t.dependencies == [] && t.targets == []
+        && t.cSources == [] && t.cFlags == [],
+        "the unset lists should be empty",
+    );
     assert(!t.synthesized, "a target built by hand is not a synthesized one");
 }
 
@@ -164,7 +165,7 @@ __test unknown_build_type_rejected_names_target {
     assert(
         msg
         == "'[targets.cli]', 'type' is invalid: \"app\" is not a build type, expecting one of \"executable\", \"library\", \"shared\", \"static\"",
-        "unexpected error: " ~ msg
+        "unexpected error: " ~ msg,
     );
 }
 
@@ -193,9 +194,11 @@ __test tests_false_with_test_dir_rejected {
         a: &AssertError => { msg = a.msg; }
     }
 
-    assert(msg
-           == "'[targets.cli]', 'tests' is set to false, the target declares no unittest, it cannot declare 'test-dir'",
-           "unexpected error: " ~ msg);
+    assert(
+        msg
+        == "'[targets.cli]', 'tests' is set to false, the target declares no unittest, it cannot declare 'test-dir'",
+        "unexpected error: " ~ msg,
+    );
 }
 
 __test tests_false_with_test_root_rejected {
@@ -210,7 +213,7 @@ __test tests_false_with_test_root_rejected {
     assert(
         msg
         == "'[targets.cli]', 'tests' is set to false, the target declares no unittest, it cannot declare 'test-root'",
-        "unexpected error: " ~ msg
+        "unexpected error: " ~ msg,
     );
 }
 
@@ -261,9 +264,12 @@ __test version_not_an_identifier_rejected {
             a: &AssertError => { msg = a.msg; }
         }
 
-        assert(msg == "'[targets.cli]', 'version', '" ~ v ~ "' is not an identifier, a version is made of letters, "
+        assert(
+            msg
+            == "'[targets.cli]', 'version', '" ~ v ~ "' is not an identifier, a version is made of letters, "
                ~ "digits and '_', and does not start with a digit",
-               "unexpected error for \"" ~ v ~ "\": " ~ msg);
+            "unexpected error for \"" ~ v ~ "\": " ~ msg,
+        );
     }
 }
 
@@ -277,9 +283,12 @@ __test non_array_version_rejected {
             a: &AssertError => { msg = a.msg; }
         }
 
-        assert(msg == "'[targets.cli]', 'version' must be an array of version identifiers, or a table giving them "
+        assert(
+            msg
+            == "'[targets.cli]', 'version' must be an array of version identifiers, or a table giving them "
                ~ "values, for example: version = [\"WITH_CLI\"] or version = { WITH_CLI = true, LEVEL = 2, API = \"1.89.0\" }",
-               "unexpected error: " ~ msg);
+            "unexpected error: " ~ msg,
+        );
     }
 }
 
@@ -292,10 +301,13 @@ __test valued_version_in_array_points_at_table_form {
         a: &AssertError => { msg = a.msg; }
     }
 
-    assert(msg == "'[targets.cli]', 'version', 'LEVEL=2' is not an identifier, a version is made of letters, digits "
+    assert(
+        msg
+        == "'[targets.cli]', 'version', 'LEVEL=2' is not an identifier, a version is made of letters, digits "
            ~ "and '_', and does not start with a digit, a value is given in the table form, for example: "
            ~ "version = { LEVEL = 2 }",
-           "unexpected error: " ~ msg);
+        "unexpected error: " ~ msg,
+    );
 }
 
 __test version_table_gives_values {
@@ -306,18 +318,23 @@ __test version_table_gives_values {
     });
 
     if let Ok(t) = lst[]["editor"] {
-        assert(t.version == copy ["API=1.89.0", "Name=a b", "WITH_CLI", "level=0"],
-               "unexpected compiler versions: ");
+        assert(t.version == copy ["API=1.89.0", "Name=a b", "WITH_CLI", "level=0"], "unexpected compiler versions: ");
         assert(t.versionTable, "the version entry was declared as a table");
 
         let decls = t.versionDecls;
         assert(decls.len == 5us, "every declared version should be kept, the unset one included");
-        assert(decls[1us].name == "NO_COLOR" && !decls[1us].isSet() && !decls[1us].hasValue(),
-               "a version declared false should be kept, unset");
-        assert(decls[3us].name == "WITH_CLI" && decls[3us].isSet() && !decls[3us].hasValue(),
-               "a version declared true should be set without a value");
-        assert(decls[4us].kind == VersionKind::INTEGER && decls[4us].value == "0",
-               "an integer value should be kept as its decimal text");
+        assert(
+            decls[1us].name == "NO_COLOR" && !decls[1us].isSet() && !decls[1us].hasValue(),
+            "a version declared false should be kept, unset",
+        );
+        assert(
+            decls[3us].name == "WITH_CLI" && decls[3us].isSet() && !decls[3us].hasValue(),
+            "a version declared true should be set without a value",
+        );
+        assert(
+            decls[4us].kind == VersionKind::INTEGER && decls[4us].value == "0",
+            "an integer value should be kept as its decimal text",
+        );
     } else assert(false, "expected an \"editor\" target");
 }
 
@@ -336,9 +353,12 @@ __test version_table_name_not_an_identifier_rejected {
         a: &AssertError => { msg = a.msg; }
     }
 
-    assert(msg == "'[targets.cli]', 'version', 'WITH-CLI' is not an identifier, a version is made of letters, "
+    assert(
+        msg
+        == "'[targets.cli]', 'version', 'WITH-CLI' is not an identifier, a version is made of letters, "
            ~ "digits and '_', and does not start with a digit",
-           "unexpected error: " ~ msg);
+        "unexpected error: " ~ msg,
+    );
 }
 
 __test version_table_same_name_in_other_case_rejected {
@@ -351,9 +371,12 @@ __test version_table_same_name_in_other_case_rejected {
         a: &AssertError => { msg = a.msg; }
     }
 
-    assert(msg == "'[targets.cli]', 'version', 'LEVEL' and 'Level' are the same version, the compiler does not "
+    assert(
+        msg
+        == "'[targets.cli]', 'version', 'LEVEL' and 'Level' are the same version, the compiler does not "
            ~ "tell apart the case of a version",
-           "unexpected error: " ~ msg);
+        "unexpected error: " ~ msg,
+    );
 }
 
 __test version_table_unsupported_value_rejected {
@@ -366,9 +389,12 @@ __test version_table_unsupported_value_rejected {
             a: &AssertError => { msg = a.msg; }
         }
 
-        assert(msg == "'[targets.cli]', 'version', 'LEVEL' must be a string, an integer, or a boolean(true sets the "
+        assert(
+            msg
+            == "'[targets.cli]', 'version', 'LEVEL' must be a string, an integer, or a boolean(true sets the "
                ~ "version without a value, false leaves it unset), for example: LEVEL = \"1.89.0\"",
-               "unexpected error: " ~ msg);
+            "unexpected error: " ~ msg,
+        );
     }
 }
 
@@ -570,12 +596,19 @@ __test absolute_output_dir_used_as_it_is {
 
 __test with_output_dir_keeps_every_other_field {
     // 'withOutputDir' only changes the output directory
-    let t = Target("cli", BuildType("library"), output-> "renamed", flags-> copy ["-O0"], synthesized-> true)
-        .withOutputDir("bin");
+    let t = Target(
+        "cli",
+        BuildType("library"),
+        output-> "renamed",
+        flags-> copy ["-O0"],
+        synthesized-> true,
+    ).withOutputDir("bin");
 
     assert(t.outputDir == "bin", "the output directory should be replaced");
-    assert(t.name == "cli" && t.type.isLibrary() && t.output == "renamed" && t.flags == copy ["-O0"] && t.synthesized,
-           "the other fields should be kept");
+    assert(
+        t.name == "cli" && t.type.isLibrary() && t.output == "renamed" && t.flags == copy ["-O0"] && t.synthesized,
+        "the other fields should be kept",
+    );
 }
 
 __test empty_output_dir_rejected {
@@ -587,9 +620,12 @@ __test empty_output_dir_rejected {
         a: &AssertError => { msg = a.msg; }
     }
 
-    assert(msg == "'[targets.cli]', 'output-dir' must name a directory, \".\" being the package directory, for "
+    assert(
+        msg
+        == "'[targets.cli]', 'output-dir' must name a directory, \".\" being the package directory, for "
            ~ "example: output-dir = \"bin\"",
-           "unexpected error: " ~ msg);
+        "unexpected error: " ~ msg,
+    );
 }
 
 __test non_string_output_dir_rejected {
@@ -601,8 +637,10 @@ __test non_string_output_dir_rejected {
         a: &AssertError => { msg = a.msg; }
     }
 
-    assert(msg == "'[targets.cli]', 'output-dir' must be a string, for example: output-dir = \"bin\"",
-           "unexpected error: " ~ msg);
+    assert(
+        msg == "'[targets.cli]', 'output-dir' must be a string, for example: output-dir = \"bin\"",
+        "unexpected error: " ~ msg,
+    );
 }
 
 __test output_dir_serialized_only_when_declared {
@@ -675,9 +713,12 @@ __test host_provided_on_non_shared_target_rejected {
         a: &AssertError => { msg = a.msg; }
     }
 
-    assert(msg == "'[targets.lib]', 'host-provided' is only meaningful to a shared target(type = \"shared\"), the only "
+    assert(
+        msg
+        == "'[targets.lib]', 'host-provided' is only meaningful to a shared target(type = \"shared\"), the only "
            ~ "artifact that leaves symbols to the process loading it",
-           "unexpected error: " ~ msg);
+        "unexpected error: " ~ msg,
+    );
 }
 
 __test host_provided_std_rejected {
@@ -689,9 +730,12 @@ __test host_provided_std_rejected {
         a: &AssertError => { msg = a.msg; }
     }
 
-    assert(msg == "'[targets.game]', 'host-provided', a shared target always leaves the std lib to its host, it does "
+    assert(
+        msg
+        == "'[targets.game]', 'host-provided', a shared target always leaves the std lib to its host, it does "
            ~ "not have to be listed",
-           "unexpected error: " ~ msg);
+        "unexpected error: " ~ msg,
+    );
 }
 
 __test non_array_host_provided_rejected {
@@ -702,9 +746,12 @@ __test non_array_host_provided_rejected {
         a: &AssertError => { msg = a.msg; }
     }
 
-    assert(msg == "'[targets.game]', 'host-provided' must be an array of strings, the names of the dependencies and "
+    assert(
+        msg
+        == "'[targets.game]', 'host-provided' must be an array of strings, the names of the dependencies and "
            ~ "targets left to the host, for example: host-provided = [\"balder\"]",
-           "unexpected error: " ~ msg);
+        "unexpected error: " ~ msg,
+    );
 }
 
 __test exports_on_non_executable_target_rejected {
@@ -715,9 +762,12 @@ __test exports_on_non_executable_target_rejected {
         a: &AssertError => { msg = a.msg; }
     }
 
-    assert(msg == "'[targets.game]', 'exports' is only meaningful to an executable target, the host loading shared "
+    assert(
+        msg
+        == "'[targets.game]', 'exports' is only meaningful to an executable target, the host loading shared "
            ~ "libraries at run time",
-           "unexpected error: " ~ msg);
+        "unexpected error: " ~ msg,
+    );
 }
 
 __test non_boolean_exports_rejected {
@@ -753,8 +803,10 @@ __test path_target_parsed_apart_from_targets {
 
     if let Ok(p) = lst.paths()["core"] {
         assert(p.name == "core" && p.path == "libs/core" && p.description == "the core", "unexpected path target");
-        assert(p.directory(Path("/home/me/pkg")) == Path("/home/me/pkg/libs/core"),
-               "the directory of a path target should be relative to the package");
+        assert(
+            p.directory(Path("/home/me/pkg")) == Path("/home/me/pkg/libs/core"),
+            "the directory of a path target should be relative to the package",
+        );
     } else assert(false, "expected a \"core\" path target");
 }
 
@@ -784,9 +836,12 @@ __test path_target_with_other_entry_rejected {
         a: &AssertError => { msg = a.msg; }
     }
 
-    assert(msg == "'[targets.core]', 'type' cannot be declared next to 'path': the target is the sub-package in "
+    assert(
+        msg
+        == "'[targets.core]', 'type' cannot be declared next to 'path': the target is the sub-package in "
            ~ "'core', whose own gyllir.toml describes what it builds",
-           "unexpected error: " ~ msg);
+        "unexpected error: " ~ msg,
+    );
 }
 
 __test non_string_path_rejected {
@@ -798,9 +853,12 @@ __test non_string_path_rejected {
         a: &AssertError => { msg = a.msg; }
     }
 
-    assert(msg == "'[targets.core]', 'path' must be a string, the directory of a sub-package holding a gyllir.toml of "
+    assert(
+        msg
+        == "'[targets.core]', 'path' must be a string, the directory of a sub-package holding a gyllir.toml of "
            ~ "its own, for example: path = \"core\"",
-           "unexpected error: " ~ msg);
+        "unexpected error: " ~ msg,
+    );
 }
 
 __test empty_path_rejected {
@@ -812,8 +870,10 @@ __test empty_path_rejected {
         a: &AssertError => { msg = a.msg; }
     }
 
-    assert(msg == "'[targets.core]', 'path' must name a directory holding a gyllir.toml, for example: path = \"core\"",
-           "unexpected error: " ~ msg);
+    assert(
+        msg == "'[targets.core]', 'path' must name a directory holding a gyllir.toml, for example: path = \"core\"",
+        "unexpected error: " ~ msg,
+    );
 }
 
 __test target_name_with_dot_rejected {
@@ -825,9 +885,12 @@ __test target_name_with_dot_rejected {
         a: &AssertError => { msg = a.msg; }
     }
 
-    assert(msg == "'[targets.core.lib]', a target name cannot hold a '.', which names a target of the sub-package of a "
+    assert(
+        msg
+        == "'[targets.core.lib]', a target name cannot hold a '.', which names a target of the sub-package of a "
            ~ "path target, 'core.lib' for the target 'lib' of the path target 'core'",
-           "unexpected error: " ~ msg);
+        "unexpected error: " ~ msg,
+    );
 }
 
 __test path_target_survives_round_trip {
@@ -858,7 +921,10 @@ __test triple_of_target_flag {
     // The triple a target is compiled for is the one its flags name, in either form, the last one
     // winning; none names the host
     assert(Target("cli", BuildType("executable")).triple() == "", "a target without '--target' is built for the host");
-    assert(!Target("cli", BuildType("executable"), flags-> copy ["-O2"]).isWasm(), "a host target is not a WebAssembly one");
+    assert(
+        !Target("cli", BuildType("executable"), flags-> copy ["-O2"]).isWasm(),
+        "a host target is not a WebAssembly one",
+    );
 
     let spaced = Target("web", BuildType("executable"), flags-> copy ["-O2", "--target", "wasm32-wasip1"]);
     assert(spaced.triple() == "wasm32-wasip1" && spaced.isWasm(), "unexpected triple: " ~ spaced.triple());
@@ -866,7 +932,11 @@ __test triple_of_target_flag {
     let joined = Target("web", BuildType("library"), flags-> copy ["--target=wasm64-wasip1"]);
     assert(joined.triple() == "wasm64-wasip1" && joined.isWasm(), "unexpected triple: " ~ joined.triple());
 
-    let last = Target("web", BuildType("executable"), flags-> copy ["--target", "wasm32-wasip1", "--target=x86_64-linux-gnu"]);
+    let last = Target(
+        "web",
+        BuildType("executable"),
+        flags-> copy ["--target", "wasm32-wasip1", "--target=x86_64-linux-gnu"],
+    );
     assert(last.triple() == "x86_64-linux-gnu" && !last.isWasm(), "the last '--target' should win");
 
     let dangling = Target("web", BuildType("executable"), flags-> copy ["--target"]);

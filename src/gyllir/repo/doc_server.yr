@@ -3,9 +3,10 @@ in doc_server;
 use gyllir::config::_;
 use gyllir::doc::{html, index, loader, reexport, symbols};
 
+use heimdall::http;
+
 use std::{config, env, fs, io, net, stream, syntax};
 use std::algorithm::sorting;
-use heimdall::http;
 
 /**
  * The opening of the inline configuration object every generated page declares for its javascript
@@ -101,7 +102,13 @@ pub class RepoDocServer {
      *    - sites: the sites to serve, see 'GyllirManager::docSites', only read when 'explicitSites' is
      *      set: the targets of 'cfg' are served otherwise
      * */
-    pub self (path: Path, args: &Config, cfg: GyllirPackageConfiguration, sites: [DocSite] = [], explicitSites: bool = false)
+    pub self (
+        path: Path,
+        args: &Config,
+        cfg: GyllirPackageConfiguration,
+        sites: [DocSite] = [],
+        explicitSites: bool = false,
+    )
         with _cwd = path
         , _args = args
         , _project = cfg.name
@@ -136,21 +143,31 @@ pub class RepoDocServer {
 
         let dmut server = copy HttpServer(SockAddr(ip, port));
         if (self._sites.len == 0us) {
-            server:.route(Path(__SYMBOL_ROUTE__), &self.onSymbol, method-> HttpRequestKind::POST | HttpRequestKind::GET);
+            server:.route(
+                Path(__SYMBOL_ROUTE__),
+                &self.onSymbol,
+                method-> HttpRequestKind::POST | HttpRequestKind::GET,
+            );
         } else {
-            server:.route(Path(__SITE_SYMBOL_ROUTE__), &self.onSymbol, method-> HttpRequestKind::POST | HttpRequestKind::GET);
+            server:.route(
+                Path(__SITE_SYMBOL_ROUTE__),
+                &self.onSymbol,
+                method-> HttpRequestKind::POST | HttpRequestKind::GET,
+            );
         }
         server:.setErrorHandler(HttpResponseCode::NOT_FOUND, &self.onRequest);
         server:.start();
 
-        utils::log::info("Serving",
-                         "documentation of '",
-                         outDir.toStr(),
-                         "' on http://",
-                         host,
-                         ":",
-                         std::conv::to!{[c8]} (server.port),
-                         "/");
+        utils::log::info(
+            "Serving",
+            "documentation of '",
+            outDir.toStr(),
+            "' on http://",
+            host,
+            ":",
+            std::conv::to!{[c8]} (server.port),
+            "/",
+        );
 
         server:.join();
     } catch {
@@ -199,10 +216,12 @@ pub class RepoDocServer {
         }
 
         if (!fs::isFile(fsPath)) {
-            return self.errorPage(HttpResponseCode::NOT_FOUND,
-                                  "Page not found",
-                                  "There is nothing at <code>" ~ formatter::htmlEscape(rqt.url.toStr())
-                                  ~ "</code> in this documentation.");
+            return self.errorPage(
+                HttpResponseCode::NOT_FOUND,
+                "Page not found",
+                "There is nothing at <code>" ~ formatter::htmlEscape(rqt.url.toStr())
+                ~ "</code> in this documentation.",
+            );
         }
 
         let dmut f  = File::open(fsPath, read-> true);
@@ -215,7 +234,11 @@ pub class RepoDocServer {
 
         HttpResponse(HttpResponseCode::OK, body-> body, contentType-> self.contentType(fsPath))
     } catch {
-        _ => self.errorPage(HttpResponseCode::INTERNAL_SERVER_ERROR, "Internal server error", "The documentation directory could not be read.")
+        _ => self.errorPage(
+                HttpResponseCode::INTERNAL_SERVER_ERROR,
+                "Internal server error",
+                "The documentation directory could not be read.",
+            )
     }
 
     /**
@@ -264,13 +287,21 @@ pub class RepoDocServer {
 
         let dmut items = copy StringStream();
         for l in links {
-            items:.write("<li><a href=\"", formatter::htmlEscape(l._1), "\">", formatter::htmlEscape(l._0), "</a></li>");
+            items:.write(
+                "<li><a href=\"",
+                formatter::htmlEscape(l._1),
+                "\">",
+                formatter::htmlEscape(l._0),
+                "</a></li>",
+            );
         }
 
         let dmut stream = copy StringStream();
-        formatter::format(alias stream,
-                          page,
-                          copy ["Project" => formatter::htmlEscape(self._project), "Sites" => items[]]);
+        formatter::format(
+            alias stream,
+            page,
+            copy ["Project" => formatter::htmlEscape(self._project), "Sites" => items[]],
+        );
 
         HttpResponse(HttpResponseCode::OK, body-> stream[], contentType-> "text/html; charset=utf-8")
     }
@@ -328,9 +359,11 @@ pub class RepoDocServer {
         }
 
         let dmut stream = copy StringStream();
-        formatter::format(alias stream,
-                          page,
-                          copy ["Code" => std::conv::to!{[c8]} (code), "Title" => title, "Message" => message]);
+        formatter::format(
+            alias stream,
+            page,
+            copy ["Code" => std::conv::to!{[c8]} (code), "Title" => title, "Message" => message],
+        );
 
         HttpResponse(code, body-> stream[], contentType-> "text/html; charset=utf-8")
     }
@@ -367,7 +400,7 @@ pub class RepoDocServer {
      * */
     fn onSymbol(self, rqt: HttpRequest)-> HttpResponse {
         let site = if let Ok(s) = rqt.pathParameters["site"] { s } else { "" };
-        let idx  = if let Ok(i) = self._indexes[site] {
+        let idx = if let Ok(i) = self._indexes[site] {
             i
         } else {
             return self.jsonResponse(HttpResponseCode::NOT_FOUND, "{\"error\": \"no documentation site to search\"}");
@@ -489,7 +522,7 @@ pub def __SITE_SYMBOL_ROUTE__ = "/{site}/symbol";
  * */
 pub fn withServeFlag(content: [c8], route: [c8] = __SYMBOL_ROUTE__)-> [c8] {
     if let Ok(i) = index::findSub(content, __DOC_CONFIG_OPENING__) {
-        let cut  = i + __DOC_CONFIG_OPENING__.len;
+        let cut = i + __DOC_CONFIG_OPENING__.len;
         let flag = if (route == __SYMBOL_ROUTE__) {
             __SERVE_FLAG__
         } else {
@@ -628,12 +661,14 @@ prv fn loadIndex(cwd: Path, args: &Config, target: Target)-> &index::SymbolIndex
         return copy index::SymbolIndex(symbols, reexports-> reexports);
     }
 
-    utils::log::warn("Warning",
-                     "no documentation file '",
-                     jsonFile.toStr(),
-                     "', '",
-                     __SYMBOL_ROUTE__,
-                     "' will find nothing");
+    utils::log::warn(
+        "Warning",
+        "no documentation file '",
+        jsonFile.toStr(),
+        "', '",
+        __SYMBOL_ROUTE__,
+        "' will find nothing",
+    );
 
     copy index::SymbolIndex(none_::NONE_SYMBOL)
 }

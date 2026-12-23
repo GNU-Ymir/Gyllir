@@ -39,13 +39,15 @@ __test empty_configuration_defaults {
 
 __test explicit_constructor_sets_given_fields {
     // The explicit constructor only sets the fields it is given, the rest keep their defaults
-    let cfg = GyllirPackageConfiguration("my-pkg",
-                                         "MIT",
-                                         "a test package",
-                                         BuildType("library"),
-                                         Version(1u32, 2u32, 3u32),
-                                         copy ["alice", "bob"],
-                                         registry-> Url("local:some/registry"));
+    let cfg = GyllirPackageConfiguration(
+        "my-pkg",
+        "MIT",
+        "a test package",
+        BuildType("library"),
+        Version(1u32, 2u32, 3u32),
+        copy ["alice", "bob"],
+        registry-> Url("local:some/registry"),
+    );
 
     assert(cfg.name == "my-pkg", "unexpected name");
     assert(cfg.license == "MIT", "unexpected license");
@@ -164,11 +166,12 @@ __test missing_mandatory_entry_names_it {
 __test every_mandatory_entry_checked {
     // Every mandatory entry is checked the same way, and the version, which is read by a dedicated
     // parser, is no exception
-    let entries = copy [("name", "missing required entry 'name', for example: name = \"my-package\""),
-                        ("license", "missing required entry 'license', for example: license = \"GPL-v3\""),
-                        ("description",
-                         "missing required entry 'description', for example: description = \"what the package does\""),
-                        ("version", "missing required entry 'version', for example: version = \"0.1.0\"")];
+    let entries = copy [
+        ("name", "missing required entry 'name', for example: name = \"my-package\""),
+        ("license", "missing required entry 'license', for example: license = \"GPL-v3\""),
+        ("description", "missing required entry 'description', for example: description = \"what the package does\""),
+        ("version", "missing required entry 'version', for example: version = \"0.1.0\""),
+    ];
 
     for e in entries {
         let dmut d = copy Dict();
@@ -208,10 +211,12 @@ __test wrongly_typed_optional_entry_names_it {
         a: &AssertError => { msg = a.msg; }
     }
 
-    assert(msg
-           == "'compiler' must be a table, pinning a release or naming a binary, for example: "
-              ~ "[compiler]\nversion = \"1.18.0\", or [compiler]\nbin = \"gyc\"",
-           "unexpected error: " ~ msg);
+    assert(
+        msg
+        == "'compiler' must be a table, pinning a release or naming a binary, for example: "
+           ~ "[compiler]\nversion = \"1.18.0\", or [compiler]\nbin = \"gyc\"",
+        "unexpected error: " ~ msg,
+    );
 }
 
 __test tests_false_disables_synthesized_target {
@@ -252,8 +257,10 @@ __test tests_false_with_test_root_rejected {
         a: &AssertError => { msg = a.msg; }
     }
 
-    assert(msg == "'tests' is set to false, the package declares no unittest, it cannot declare 'test-root'",
-           "unexpected error: " ~ msg);
+    assert(
+        msg == "'tests' is set to false, the package declares no unittest, it cannot declare 'test-root'",
+        "unexpected error: " ~ msg,
+    );
 }
 
 __test wrongly_typed_authors_field_rejected {
@@ -275,8 +282,10 @@ __test wrongly_typed_authors_field_rejected {
         a: &AssertError => { msg = a.msg; }
     }
 
-    assert(msg == "'authors' must be an array of strings, for example: authors = [\"me <me@example.com>\"]",
-           "unexpected error: " ~ msg);
+    assert(
+        msg == "'authors' must be an array of strings, for example: authors = [\"me <me@example.com>\"]",
+        "unexpected error: " ~ msg,
+    );
 }
 
 __test unknown_entry_rejected {
@@ -436,9 +445,12 @@ __test only_path_targets_synthesize_no_target {
         a: &AssertError => { msg = a.msg; }
     }
 
-    assert(msg == "'type' describes a single artifact, it cannot be declared at the top level of a package that "
+    assert(
+        msg
+        == "'type' describes a single artifact, it cannot be declared at the top level of a package that "
            ~ "declares '[targets.*]' tables: move it into every target that needs it",
-           "unexpected error: " ~ msg);
+        "unexpected error: " ~ msg,
+    );
 }
 
 __test type_defaults_to_executable {
@@ -680,8 +692,10 @@ __test std_table_refused_on_the_root_package {
         "std" : {"version" : ">=1.2.0"}
     });
 
-    assert(msg == "'[std]' is not read anymore, the std lib is the one the compiler ships: remove the table",
-           "unexpected error: " ~ msg);
+    assert(
+        msg == "'[std]' is not read anymore, the std lib is the one the compiler ships: remove the table",
+        "unexpected error: " ~ msg,
+    );
 }
 
 __test std_table_ignored_on_another_package {
@@ -694,8 +708,10 @@ __test std_table_ignored_on_another_package {
         "std" : {"version" : ">=1.2.0", "url" : "git:git@example.com:me/midgard-fork.git"}
     }, root-> false);
 
-    assert(cfg.ignored == ["'[std]' is not read anymore, the std lib is the one the compiler ships, it is ignored"],
-           "the table should be reported as ignored");
+    assert(
+        cfg.ignored == ["'[std]' is not read anymore, the std lib is the one the compiler ships, it is ignored"],
+        "the table should be reported as ignored",
+    );
     assert("std" !in cfg.serialize(), "an ignored table should not be written back");
 }
 
@@ -729,7 +745,10 @@ __test compiler_table_older_than_brokkr_pins_gyc {
             "compiler" : {"version" : v}
         });
 
-        assert(cfg.compilerName == name, "the release " ~ v ~ " should be one of " ~ name ~ ", not " ~ cfg.compilerName);
+        assert(
+            cfg.compilerName == name,
+            "the release " ~ v ~ " should be one of " ~ name ~ ", not " ~ cfg.compilerName,
+        );
     }
 }
 
@@ -743,8 +762,10 @@ __test compiler_table_names_the_compiler_of_the_release {
         "compiler" : {"name" : "gyc", "version" : "1.17.0"}
     });
 
-    assert(cfg.hasCompilerVersion && cfg.compilerName == "gyc" && cfg.compilerVersion == Version(1u32, 17u32, 0u32),
-           "the release should be the one of gyc");
+    assert(
+        cfg.hasCompilerVersion && cfg.compilerName == "gyc" && cfg.compilerVersion == Version(1u32, 17u32, 0u32),
+        "the release should be the one of gyc",
+    );
 }
 
 __test compiler_table_unknown_name_rejected {
@@ -783,8 +804,10 @@ __test compiler_table_bin_is_exclusive {
         "compiler" : {"bin" : "gyc", "version" : "1.17.0"}
     });
 
-    assert(withVersion == "'[compiler]', 'version' installs a release, 'bin' names a binary, declare only one of them",
-           "unexpected error: " ~ withVersion);
+    assert(
+        withVersion == "'[compiler]', 'version' installs a release, 'bin' names a binary, declare only one of them",
+        "unexpected error: " ~ withVersion,
+    );
 
     let withName = loadError(json #{
         "name" : "myapp",
@@ -794,8 +817,10 @@ __test compiler_table_bin_is_exclusive {
         "compiler" : {"bin" : "gyc", "name" : "gyc"}
     });
 
-    assert(withName == "'[compiler]', 'name' selects the compiler 'version' installs, it is not read with 'bin'",
-           "unexpected error: " ~ withName);
+    assert(
+        withName == "'[compiler]', 'name' selects the compiler 'version' installs, it is not read with 'bin'",
+        "unexpected error: " ~ withName,
+    );
 
     let empty = loadError(json #{
         "name" : "myapp",
@@ -805,8 +830,10 @@ __test compiler_table_bin_is_exclusive {
         "compiler" : {"bin" : ""}
     });
 
-    assert(empty == "'[compiler]', 'bin' must name a compiler binary, for example: bin = \"gyc\"",
-           "unexpected error: " ~ empty);
+    assert(
+        empty == "'[compiler]', 'bin' must name a compiler binary, for example: bin = \"gyc\"",
+        "unexpected error: " ~ empty,
+    );
 }
 
 __test compiler_string_is_rejected {
@@ -819,9 +846,12 @@ __test compiler_string_is_rejected {
         "compiler" : "gyc"
     });
 
-    assert(msg == "'compiler = \"gyc\"' is not read anymore, a binary is named by the '[compiler]' table: "
-                  ~ "[compiler]\nbin = \"gyc\"",
-           "unexpected error: " ~ msg);
+    assert(
+        msg
+        == "'compiler = \"gyc\"' is not read anymore, a binary is named by the '[compiler]' table: "
+           ~ "[compiler]\nbin = \"gyc\"",
+        "unexpected error: " ~ msg,
+    );
 }
 
 __test compiler_string_ignored_on_another_package {
@@ -835,9 +865,12 @@ __test compiler_string_ignored_on_another_package {
         "compiler" : "gyc"
     }, root-> false);
 
-    assert(cfg.ignored == ["'compiler = \"gyc\"' is not read anymore, it is ignored: the package is built with the "
-                           ~ "compiler of the root package"],
-           "the string should be reported as ignored");
+    assert(
+        cfg.ignored
+        == ["'compiler = \"gyc\"' is not read anymore, it is ignored: the package is built with the "
+            ~ "compiler of the root package"],
+        "the string should be reported as ignored",
+    );
     assert(cfg.compiler == "brokkr" && !cfg.hasCompilerVersion, "the string should not choose the compiler");
 }
 
@@ -873,8 +906,10 @@ __test compiler_table_missing_version_rejected {
         a: &AssertError => { msg = a.msg; }
     }
 
-    assert(msg == "'[compiler]', missing entry 'version' or 'bin', for example: version = \"1.18.0\", or bin = \"gyc\"",
-           "unexpected error: " ~ msg);
+    assert(
+        msg == "'[compiler]', missing entry 'version' or 'bin', for example: version = \"1.18.0\", or bin = \"gyc\"",
+        "unexpected error: " ~ msg,
+    );
 }
 
 __test compiler_table_unknown_entry_rejected {
@@ -915,8 +950,10 @@ __test compiler_table_rejects_what_is_not_a_release {
             a: &AssertError => { msg = a.msg; }
         }
 
-        assert(msg == "'[compiler]', 'version' must name a single release of brokkr, for example: version = \"1.18.0\"",
-               "unexpected error for " ~ v ~ ": " ~ msg);
+        assert(
+            msg == "'[compiler]', 'version' must name a single release of brokkr, for example: version = \"1.18.0\"",
+            "unexpected error for " ~ v ~ ": " ~ msg,
+        );
     }
 }
 
@@ -942,8 +979,10 @@ __test compiler_table_survives_round_trip {
     } else assert(false, "expected a serialized '[compiler]' table");
 
     let back = GyllirPackageConfiguration(serialized);
-    assert(back.hasCompilerVersion && back.compilerVersion == Version(1u32, 18u32, 3u32),
-           "the '[compiler]' table should survive the round trip");
+    assert(
+        back.hasCompilerVersion && back.compilerVersion == Version(1u32, 18u32, 3u32),
+        "the '[compiler]' table should survive the round trip",
+    );
 
     let gyc = GyllirPackageConfiguration(json #{
         "name" : "myapp",
@@ -954,8 +993,10 @@ __test compiler_table_survives_round_trip {
     });
 
     let gycBack = GyllirPackageConfiguration(gyc.serialize());
-    assert(gycBack.compilerName == "gyc" && gycBack.compilerVersion == Version(1u32, 17u32, 0u32),
-           "the compiler of the release should survive the round trip");
+    assert(
+        gycBack.compilerName == "gyc" && gycBack.compilerVersion == Version(1u32, 17u32, 0u32),
+        "the compiler of the release should survive the round trip",
+    );
 }
 
 __test compiler_bin_survives_round_trip {
@@ -1029,9 +1070,12 @@ __test gyllir_table_requiring_a_later_gyllir_refused_on_the_root_package {
         a: &AssertError => { a.msg }
     };
 
-    assert(msg == "the package requires gyllir 1.22.0 or later ('[gyllir]' table), this is gyllir 1.21.3: "
-                  ~ "install that release of gyllir or a later one",
-           "unexpected error: " ~ msg);
+    assert(
+        msg
+        == "the package requires gyllir 1.22.0 or later ('[gyllir]' table), this is gyllir 1.21.3: "
+           ~ "install that release of gyllir or a later one",
+        "unexpected error: " ~ msg,
+    );
 }
 
 __test gyllir_table_requiring_a_later_gyllir_warned_on_another_package {
@@ -1044,9 +1088,12 @@ __test gyllir_table_requiring_a_later_gyllir_warned_on_another_package {
         "gyllir" : {"version" : "1.22.0"}
     }, root-> false, gyllir-> Version(1u32, 21u32, 3u32));
 
-    assert(cfg.warnings == ["the package requires gyllir 1.22.0 or later ('[gyllir]' table), this is gyllir 1.21.3, "
-                            ~ "which may misread it"],
-           "the requirement should be warned of");
+    assert(
+        cfg.warnings
+        == ["the package requires gyllir 1.22.0 or later ('[gyllir]' table), this is gyllir 1.21.3, "
+            ~ "which may misread it"],
+        "the requirement should be warned of",
+    );
 
     // one that does not read anymore is refused, telling why
     let msg = {
@@ -1063,9 +1110,12 @@ __test gyllir_table_requiring_a_later_gyllir_warned_on_another_package {
         a: &AssertError => { a.msg }
     };
 
-    assert(msg == "the package requires gyllir 1.22.0 or later ('[gyllir]' table), this is gyllir 1.21.3, "
-                  ~ "which cannot read it: 'some-later-entry' is not a known entry",
-           "unexpected error: " ~ msg);
+    assert(
+        msg
+        == "the package requires gyllir 1.22.0 or later ('[gyllir]' table), this is gyllir 1.21.3, "
+           ~ "which cannot read it: 'some-later-entry' is not a known entry",
+        "unexpected error: " ~ msg,
+    );
 }
 
 __test gyllir_table_of_an_earlier_major_warned {
@@ -1078,13 +1128,16 @@ __test gyllir_table_of_an_earlier_major_warned {
         "gyllir" : {"version" : "1.20.1"}
     }, gyllir-> Version(2u32, 0u32, 0u32));
 
-    assert(cfg.warnings == ["the package is written for gyllir 1.20.1 ('[gyllir]' table), this is gyllir 2.0.0, "
-                            ~ "of a later major release, which may read it differently"],
-           "the earlier major should be warned of");
+    assert(
+        cfg.warnings
+        == ["the package is written for gyllir 1.20.1 ('[gyllir]' table), this is gyllir 2.0.0, "
+            ~ "of a later major release, which may read it differently"],
+        "the earlier major should be warned of",
+    );
 }
 
 __test gyllir_table_malformed {
-    let example = "version = \"" ~ __GYLLIR_VERSION__ ~ "\"";
+    let example  = "version = \"" ~ __GYLLIR_VERSION__ ~ "\"";
     let numbered = "'[gyllir]', 'version' must be a numbered release of gyllir, for example: " ~ example;
     for v in ["*", "preview"] {
         let msg = loadError(json #{
@@ -1104,8 +1157,10 @@ __test gyllir_table_malformed {
         "version" : "1.0.0",
         "gyllir" : {"version" : 1}
     });
-    assert(notString == "'[gyllir]', 'version' must be a string, for example: version = \"0.1.0\"",
-           "unexpected error: " ~ notString);
+    assert(
+        notString == "'[gyllir]', 'version' must be a string, for example: version = \"0.1.0\"",
+        "unexpected error: " ~ notString,
+    );
 
     let missing = loadError(json #{
         "name" : "myapp",
@@ -1114,9 +1169,12 @@ __test gyllir_table_malformed {
         "version" : "1.0.0",
         "gyllir" : {}
     });
-    assert(missing == "'[gyllir]', missing entry 'version', the release of gyllir the package is written for, "
-                      ~ "for example: " ~ example,
-           "unexpected error: " ~ missing);
+    assert(
+        missing
+        == "'[gyllir]', missing entry 'version', the release of gyllir the package is written for, " ~ "for example: "
+           ~ example,
+        "unexpected error: " ~ missing,
+    );
 
     let unknown = loadError(json #{
         "name" : "myapp",
@@ -1134,9 +1192,12 @@ __test gyllir_table_malformed {
         "version" : "1.0.0",
         "gyllir" : "1.20.1"
     });
-    assert(notTable == "'gyllir' must be a table, declaring the release of gyllir the package is written for: "
-                       ~ "[gyllir]\n" ~ example,
-           "unexpected error: " ~ notTable);
+    assert(
+        notTable
+        == "'gyllir' must be a table, declaring the release of gyllir the package is written for: " ~ "[gyllir]\n"
+           ~ example,
+        "unexpected error: " ~ notTable,
+    );
 }
 
 prv fn loadError(cfg: &Config)-> [c8] {
@@ -1177,14 +1238,18 @@ __test command_placeholders_resolved {
         let (lines, cwd) = cfg.expandCommand(c, cli);
         assert(lines == copy [copy ["mv", "libresult.a", "libresult_1.2.3_result.a"]], "unexpected rename arguments");
         assert(cwd.toStr() == "app/out", "unexpected rename cwd: " ~ cwd.toStr());
-        assert(c.cmds == copy ["mv libresult.a libresult_{{version}}_{{ targets.result.name }}.a"],
-               "the declared command should be kept as written, to be written back as is");
+        assert(
+            c.cmds == copy ["mv libresult.a libresult_{{version}}_{{ targets.result.name }}.a"],
+            "the declared command should be kept as written, to be written back as is",
+        );
     } else assert(false, "expected a \"rename\" command");
 
     if let Ok(c) = cfg.commands[]["info"] {
         let (lines, _) = cfg.expandCommand(c, cli);
-        assert(lines == copy [copy ["echo", "two targets", "alice, bob", "v1.2.3", "cli:executable", "library:res"]],
-               "unexpected info arguments");
+        assert(
+            lines == copy [copy ["echo", "two targets", "alice, bob", "v1.2.3", "cli:executable", "library:res"]],
+            "unexpected info arguments",
+        );
     } else assert(false, "expected an \"info\" command");
 }
 
@@ -1223,8 +1288,10 @@ __test command_list_placeholders_resolved_per_line {
     for _, t in cfg.targets() {
         if let Ok(c) = cfg.commands[]["publish"] {
             let (lines, _) = cfg.expandCommand(c, t);
-            assert(lines == copy [copy ["mkdir", "-p", "dist/0.4.0"], copy ["cp", "libmyapp.a", "dist/0.4.0/"]],
-                   "unexpected publish command lines");
+            assert(
+                lines == copy [copy ["mkdir", "-p", "dist/0.4.0"], copy ["cp", "libmyapp.a", "dist/0.4.0/"]],
+                "unexpected publish command lines",
+            );
         } else assert(false, "expected a \"publish\" command");
     }
 }
@@ -1239,11 +1306,14 @@ __test unknown_placeholder_of_command_list_names_the_line {
         "commands" : {"truc" : {"cmd" : ["echo {{version}}", "echo {{verison}}"]}}
     });
 
-    assert(msg == "'[commands.truc]', 'cmd[1]', unknown placeholder '{{verison}}', expecting one of: name, version, "
+    assert(
+        msg
+        == "'[commands.truc]', 'cmd[1]', unknown placeholder '{{verison}}', expecting one of: name, version, "
            ~ "version.major, version.minor, version.patch, license, description, authors, target.<field>, or "
            ~ "targets.<name>.<field>, with <field> one of: name, type, description, output, output-dir, source-dir, test-dir "
            ~ "and <name> one of: myapp",
-           "unexpected error: " ~ msg);
+        "unexpected error: " ~ msg,
+    );
 }
 
 __test install_table_parsed_and_resolved {
@@ -1264,14 +1334,19 @@ __test install_table_parsed_and_resolved {
     assert(cfg.install[].len == 2us, "expected the two declared install commands");
     if let Ok(c) = cfg.install[]["bin"] {
         let (lines, cwd) = cfg.expandInstallCommand(c, "/opt/tool");
-        assert(lines == copy [copy ["mkdir", "-p", "/opt/tool/bin"], copy ["cp", "tool-cli", "/opt/tool/bin/"]],
-               "unexpected bin command lines");
+        assert(
+            lines == copy [copy ["mkdir", "-p", "/opt/tool/bin"], copy ["cp", "tool-cli", "/opt/tool/bin/"]],
+            "unexpected bin command lines",
+        );
         assert(cwd.toStr() == "out", "unexpected cwd: " ~ cwd.toStr());
     } else assert(false, "expected a \"bin\" install command");
 
     if let Ok(c) = cfg.install[]["doc"] {
         let (lines, _) = cfg.expandInstallCommand(c, "/usr/local");
-        assert(lines == copy [copy ["cp", "-r", "__doc", "/usr/local/share/doc/tool-2.1.0"]], "unexpected doc command line");
+        assert(
+            lines == copy [copy ["cp", "-r", "__doc", "/usr/local/share/doc/tool-2.1.0"]],
+            "unexpected doc command line",
+        );
     } else assert(false, "expected a \"doc\" install command");
 
     // written back next to the rest of the package, and read again
@@ -1289,9 +1364,12 @@ __test install_placeholder_of_target_being_built_rejected {
         "install" : {"bin" : {"cmd" : "cp {{target.output}} {{prefix}}/bin/"}}
     });
 
-    assert(msg == "'[install.bin]', 'cmd', unknown placeholder '{{target.output}}', an install command runs once for "
+    assert(
+        msg
+        == "'[install.bin]', 'cmd', unknown placeholder '{{target.output}}', an install command runs once for "
            ~ "the whole package, not for a target being built, name the target instead: targets.<name>.output",
-           "unexpected error: " ~ msg);
+        "unexpected error: " ~ msg,
+    );
 }
 
 __test unknown_install_placeholder_rejected {
@@ -1303,11 +1381,14 @@ __test unknown_install_placeholder_rejected {
         "install" : {"bin" : {"cmd" : ["mkdir -p {{prefix}}/bin", "cp tool {{prefx}}/bin/"]}}
     });
 
-    assert(msg == "'[install.bin]', 'cmd[1]', unknown placeholder '{{prefx}}', expecting one of: name, version, "
+    assert(
+        msg
+        == "'[install.bin]', 'cmd[1]', unknown placeholder '{{prefx}}', expecting one of: name, version, "
            ~ "version.major, version.minor, version.patch, license, description, authors, prefix, or "
            ~ "targets.<name>.<field>, with <field> one of: name, type, description, output, output-dir, source-dir, test-dir "
            ~ "and <name> one of: tool",
-           "unexpected error: " ~ msg);
+        "unexpected error: " ~ msg,
+    );
 }
 
 __test prefix_placeholder_only_in_install_commands {
@@ -1320,8 +1401,10 @@ __test prefix_placeholder_only_in_install_commands {
         "commands" : {"truc" : {"cmd" : "echo {{prefix}}"}}
     });
 
-    assert(msg.len > 60us && msg[0us .. 60us] == "'[commands.truc]', 'cmd', unknown placeholder '{{prefix}}', ",
-           "unexpected error: " ~ msg);
+    assert(
+        msg.len > 60us && msg[0us .. 60us] == "'[commands.truc]', 'cmd', unknown placeholder '{{prefix}}', ",
+        "unexpected error: " ~ msg,
+    );
 }
 
 __test unknown_command_placeholder_rejected {
@@ -1334,11 +1417,14 @@ __test unknown_command_placeholder_rejected {
         "commands" : {"truc" : {"cmd" : "mv libresult.a libresult_{{verison}}.a"}}
     });
 
-    assert(msg == "'[commands.truc]', 'cmd', unknown placeholder '{{verison}}', expecting one of: name, version, "
+    assert(
+        msg
+        == "'[commands.truc]', 'cmd', unknown placeholder '{{verison}}', expecting one of: name, version, "
            ~ "version.major, version.minor, version.patch, license, description, authors, target.<field>, or "
            ~ "targets.<name>.<field>, with <field> one of: name, type, description, output, output-dir, source-dir, test-dir "
            ~ "and <name> one of: myapp",
-           "unexpected error: " ~ msg);
+        "unexpected error: " ~ msg,
+    );
 }
 
 __test missing_target_placeholder_rejected {
@@ -1352,9 +1438,12 @@ __test missing_target_placeholder_rejected {
         "commands" : {"truc" : {"cmd" : "mv libresult.a libresult_{{targets.reslt.name}}.a"}}
     });
 
-    assert(msg == "'[commands.truc]', 'cmd', unknown placeholder '{{targets.reslt.name}}', the package declares no "
+    assert(
+        msg
+        == "'[commands.truc]', 'cmd', unknown placeholder '{{targets.reslt.name}}', the package declares no "
            ~ "target named 'reslt', its targets are: result",
-           "unexpected error: " ~ msg);
+        "unexpected error: " ~ msg,
+    );
 }
 
 __test unknown_target_field_placeholder_rejected {
@@ -1367,9 +1456,12 @@ __test unknown_target_field_placeholder_rejected {
         "commands" : {"truc" : {"cmd" : "echo {{targets.result.flags}}"}}
     });
 
-    assert(msg == "'[commands.truc]', 'cmd', unknown placeholder '{{targets.result.flags}}', a target field is one "
+    assert(
+        msg
+        == "'[commands.truc]', 'cmd', unknown placeholder '{{targets.result.flags}}', a target field is one "
            ~ "of: name, type, description, output, output-dir, source-dir, test-dir",
-           "unexpected error: " ~ msg);
+        "unexpected error: " ~ msg,
+    );
 }
 
 __test version_component_of_named_version_rejected {
@@ -1381,9 +1473,12 @@ __test version_component_of_named_version_rejected {
         "commands" : {"truc" : {"cmd" : "echo {{version}} {{version.major}}"}}
     });
 
-    assert(msg == "'[commands.truc]', 'cmd', unknown placeholder '{{version.major}}', the version \"nightly\" is not "
+    assert(
+        msg
+        == "'[commands.truc]', 'cmd', unknown placeholder '{{version.major}}', the version \"nightly\" is not "
            ~ "numbered, it has no major, minor or patch",
-           "unexpected error: " ~ msg);
+        "unexpected error: " ~ msg,
+    );
 }
 
 __test malformed_cwd_placeholder_rejected {
@@ -1405,8 +1500,10 @@ __test malformed_cwd_placeholder_rejected {
 
     let msg = loadError(cfg);
 
-    assert(msg == "'[commands.truc]', 'cwd', placeholder '{{version' is never closed, expecting '}}'",
-           "unexpected error: " ~ msg);
+    assert(
+        msg == "'[commands.truc]', 'cwd', placeholder '{{version' is never closed, expecting '}}'",
+        "unexpected error: " ~ msg,
+    );
 }
 
 /*!
@@ -1494,8 +1591,11 @@ __test empty_top_level_output_dir_rejected {
         "output-dir" : ""
     });
 
-    assert(msg == "'output-dir' must name a directory, \".\" being the package directory, for example: output-dir = \"bin\"",
-           "unexpected error: " ~ msg);
+    assert(
+        msg
+        == "'output-dir' must name a directory, \".\" being the package directory, for example: output-dir = \"bin\"",
+        "unexpected error: " ~ msg,
+    );
 }
 
 __test output_dir_placeholder_resolved {

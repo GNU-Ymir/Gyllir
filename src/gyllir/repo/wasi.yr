@@ -3,10 +3,10 @@ in wasi;
 use gyllir::config::cache;
 use gyllir::repo::{cache, toolchain};
 
-use std::{fs, stream};
-use std::digest;
+use std::{digest, fs, stream};
 use std::encoding::hex;
-use std::{time, time::date};
+use std::time;
+use std::time::date;
 
 /**
  * Installs the release of the wasi-sdk a WebAssembly target is built with into the gyllir cache, as
@@ -41,12 +41,14 @@ pub record WasiSdkInstaller {
      *    - asset: the archive of the release, "" for the one built for 'machine'
      *    - sha256: the sha256 of 'asset', the pinned one of the release when 'asset' is ""
      * */
-    pub self (cache: GyllirCache = GyllirCache(),
-              release: [c8] = wasiSdkReleaseUrl(),
-              version: [c8] = defaults::__WASI_SDK_VERSION__,
-              machine: [c8] = "",
-              asset: [c8] = "",
-              sha256: [c8] = "")
+    pub self (
+        cache: GyllirCache = GyllirCache(),
+        release: [c8] = wasiSdkReleaseUrl(),
+        version: [c8] = defaults::__WASI_SDK_VERSION__,
+        machine: [c8] = "",
+        asset: [c8] = "",
+        sha256: [c8] = "",
+    )
         with _cache = cache
         , _release = release
         , _version = version
@@ -98,7 +100,7 @@ pub record WasiSdkInstaller {
         }
 
         let (asset, sha256) = self.asset();
-        let url = self._release ~ "/" ~ asset;
+        let url             = self._release ~ "/" ~ asset;
         let (code, headers) = runCaptured("curl", copy ["-fsSIL", url]);
         if (code != 0) {
             throw copy AssertError(what ~ " could not be found at " ~ url);
@@ -134,12 +136,14 @@ pub record WasiSdkInstaller {
             fs::removeDir(tmp, recursive-> true)?;
         }
 
-        self._cache.add(CachedItem(self.itemPath(),
-                                   __WASI_SDK_ITEM_KIND__,
-                                   "wasi-sdk",
-                                   self._version,
-                                   source-> url,
-                                   installed-> DateTime(Instant::now()).format(fmt-> "%Y-%m-%d %H:%M")));
+        self._cache.add(CachedItem(
+            self.itemPath(),
+            __WASI_SDK_ITEM_KIND__,
+            "wasi-sdk",
+            self._version,
+            source-> url,
+            installed-> DateTime(Instant::now()).format(fmt-> "%Y-%m-%d %H:%M"),
+        ));
 
         utils::log::info("Installed", what, " in ", dir.toStr());
         dir
@@ -178,9 +182,13 @@ pub record WasiSdkInstaller {
             }
         }
 
-        let (code, err) = runCaptured("tar", copy ["-xzf", archive.toStr(), "-C", root.toStr(), "--strip-components=1"]);
+        let (code, err) = runCaptured(
+            "tar",
+            copy ["-xzf", archive.toStr(), "-C", root.toStr(), "--strip-components=1"],
+        );
         if (code != 0) {
-            throw copy AssertError("could not extract the archive of " ~ what ~ " (tar -xzf): " ~ utils::errors::singleLine(err));
+            throw copy AssertError("could not extract the archive of " ~ what ~ " (tar -xzf): "
+                                   ~ utils::errors::singleLine(err));
         }
 
         for t in [defaults::__WASI_SDK_CLANG__, defaults::__WASI_SDK_AR__, defaults::__WASI_SDK_LD__] {
@@ -195,9 +203,8 @@ pub record WasiSdkInstaller {
  * @returns: true iif 'dir' holds the tools gyllir runs of a wasi-sdk
  * */
 pub fn isComplete(dir: Path)-> bool {
-    fs::isFile(dir.push(defaults::__WASI_SDK_CLANG__))
-        && fs::isFile(dir.push(defaults::__WASI_SDK_AR__))
-        && fs::isFile(dir.push(defaults::__WASI_SDK_LD__))
+    fs::isFile(dir.push(defaults::__WASI_SDK_CLANG__)) && fs::isFile(dir.push(defaults::__WASI_SDK_AR__))
+    && fs::isFile(dir.push(defaults::__WASI_SDK_LD__))
 }
 
 /**
@@ -233,9 +240,9 @@ pub fn checkSha256(what: [c8], file: Path, sha256: [c8])
 pub fn sha256Of(file: Path)-> [c8]
     throws FsError
 {
-    let dmut f = File::open(file);
-    let dmut h = copy Sha256();
-    let dmut buffer = copy [0u8 ; 1048576us];
+    let dmut f      = File::open(file);
+    let dmut h      = copy Sha256();
+    let dmut buffer = copy [0u8; 1048576us];
     {
         loop {
             let read = f:.readRaw(alias buffer);

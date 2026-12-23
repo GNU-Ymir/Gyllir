@@ -2,9 +2,7 @@ in git;
 
 use gyllir::utils::errors;
 
-use std::{fs, io, stream};
-use std::concurrency;
-use std::syntax;
+use std::{concurrency, fs, io, stream, syntax};
 
 /**
  * Record used to manage a git repository
@@ -78,9 +76,11 @@ pub record GitManager {
         let parent = self._cwd.parent();
         fs::createDir(parent)?;
 
-        let dmut proc = copy SubProcess("git",
-                                        copy ["clone", "--bare", "--filter=blob:none", "-q", url, self._cwd.file()],
-                                        cwd-> parent);
+        let dmut proc = copy SubProcess(
+            "git",
+            copy ["clone", "--bare", "--filter=blob:none", "-q", url, self._cwd.file()],
+            cwd-> parent,
+        );
         proc:.start();
 
         let code = proc:.waitBlocking();
@@ -426,8 +426,11 @@ pub record GitManager {
      * @returns: true iif the local repository has a tag named exactly 'name'
      * */
     pub fn hasTag(self, name: [c8])-> bool {
-        let dmut proc = copy SubProcess("git", copy ["rev-parse", "-q", "--verify", "refs/tags/" ~ name],
-                                        cwd-> self._cwd);
+        let dmut proc = copy SubProcess(
+            "git",
+            copy ["rev-parse", "-q", "--verify", "refs/tags/" ~ name],
+            cwd-> self._cwd,
+        );
         proc:.start();
 
         proc:.waitBlocking() == 0

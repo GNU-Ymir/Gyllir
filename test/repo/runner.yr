@@ -2,8 +2,9 @@ use ::repo::fixture;
 use gyllir::config::_;
 use gyllir::repo::runner;
 
-use std::{config, config::json, fs};
-use std::concurrency;
+use std::{concurrency, fs};
+use std::config;
+use std::config::json;
 
 /**
  * Write an executable shell script exiting with a given code, standing in for an artifact that
@@ -66,12 +67,7 @@ fn mkSignalKilledArtifact(dir: Path, name: [c8])
 
 __test reject_library_target_run {
     // run() on a library target (not forUnitTest) rejects before doing anything else
-    let cfg = GyllirPackageConfiguration("mylib",
-                                         "MIT",
-                                         "d",
-                                         BuildType("library"),
-                                         Version(1u32, 0u32, 0u32),
-                                         []);
+    let cfg = GyllirPackageConfiguration("mylib", "MIT", "d", BuildType("library"), Version(1u32, 0u32, 0u32), []);
 
     let runner = RepoRunner(Path("."), copy Dict(), cfg, soleTarget(cfg), false);
 
@@ -83,8 +79,10 @@ __test reject_library_target_run {
         _: &FsError     => { msg = ""; }
     }
 
-    assert(msg == "target 'mylib' is a library, 'gyllir run' only runs an executable target",
-           "unexpected error: " ~ msg);
+    assert(
+        msg == "target 'mylib' is a library, 'gyllir run' only runs an executable target",
+        "unexpected error: " ~ msg,
+    );
 }
 
 __test run_returns_artifact_exit_code {
@@ -97,8 +95,10 @@ __test run_returns_artifact_exit_code {
     assert(RepoRunner(dir, copy Dict(), cfg, soleTarget(cfg), false).run() == 0, "a passing artifact should report 0");
 
     mkArtifact(dir, "myapp", "3");
-    assert(RepoRunner(dir, copy Dict(), cfg, soleTarget(cfg), false).run() == 3,
-           "the exit code of the artifact should be reported");
+    assert(
+        RepoRunner(dir, copy Dict(), cfg, soleTarget(cfg), false).run() == 3,
+        "the exit code of the artifact should be reported",
+    );
 }
 
 __test unittest_run_executes_test_binary {
@@ -108,8 +108,10 @@ __test unittest_run_executes_test_binary {
     mkArtifact(dir, "myapp", "1");
     mkArtifact(dir, "myapp.test", "0");
 
-    assert(RepoRunner(dir, copy Dict(), cfg, soleTarget(cfg), true).run() == 0,
-           "the unittest executable should be the one run");
+    assert(
+        RepoRunner(dir, copy Dict(), cfg, soleTarget(cfg), true).run() == 0,
+        "the unittest executable should be the one run",
+    );
 }
 
 __test run_executes_renamed_output_artifact {
@@ -118,8 +120,10 @@ __test run_executes_renamed_output_artifact {
     let cfg = mkTargetsConfig("myapp", json #{"app" : {"output" : "renamed"}});
     mkArtifact(dir, "renamed", "5");
 
-    assert(RepoRunner(dir, copy Dict(), cfg, namedTarget(cfg, "app"), false).run() == 5,
-           "the runner should execute the artifact named by \"output\"");
+    assert(
+        RepoRunner(dir, copy Dict(), cfg, namedTarget(cfg, "app"), false).run() == 5,
+        "the runner should execute the artifact named by \"output\"",
+    );
 }
 
 __test library_target_unittest_runs_normally {
@@ -128,8 +132,10 @@ __test library_target_unittest_runs_normally {
     let cfg = mkTargetsConfig("multi", json #{"mylib" : {"type" : "library"}});
     mkArtifact(dir, "mylib.test", "2");
 
-    assert(RepoRunner(dir, copy Dict(), cfg, namedTarget(cfg, "mylib"), true).run() == 2,
-           "the unittest executable of a library target should be run");
+    assert(
+        RepoRunner(dir, copy Dict(), cfg, namedTarget(cfg, "mylib"), true).run() == 2,
+        "the unittest executable of a library target should be run",
+    );
 }
 
 __test run_forwards_command_line_arguments_to_the_artifact {
@@ -190,8 +196,10 @@ __test unittest_run_sets_environment {
     args["resume"] = copy Bool(true);
 
     let env = copy [("GYLLIR_A", "a b"), ("GYLLIR_B", "x=y")];
-    assert(RepoRunner(dir, args, cfg, soleTarget(cfg), true, env-> env).run() == 0,
-           "the recording artifact should exit 0");
+    assert(
+        RepoRunner(dir, args, cfg, soleTarget(cfg), true, env-> env).run() == 0,
+        "the recording artifact should exit 0",
+    );
 
     let dmut w  = File::open(dir.push("witness.txt"), read-> true);
     let content = w:.readAll();
@@ -206,8 +214,10 @@ __test run_reports_signal_as_128_plus_signal_number {
     let cfg = mkConfig("myapp", "executable");
     mkSignalKilledArtifact(dir, "myapp");
 
-    assert(RepoRunner(dir, copy Dict(), cfg, soleTarget(cfg), false).run() == 128 + 9,
-           "a SIGKILL'd artifact should report 128 + 9");
+    assert(
+        RepoRunner(dir, copy Dict(), cfg, soleTarget(cfg), false).run() == 128 + 9,
+        "a SIGKILL'd artifact should report 128 + 9",
+    );
 }
 
 __test run_executes_artifact_of_output_dir_from_package_directory {
@@ -225,15 +235,19 @@ __test run_executes_artifact_of_output_dir_from_package_directory {
     proc:.start();
     proc:.waitBlocking();
 
-    assert(RepoRunner(dir, copy Dict(), cfg, namedTarget(cfg, "app"), false).run() == 4,
-           "the artifact of the output directory should be the one run");
+    assert(
+        RepoRunner(dir, copy Dict(), cfg, namedTarget(cfg, "app"), false).run() == 4,
+        "the artifact of the output directory should be the one run",
+    );
 
     let dmut w  = File::open(dir.push("witness.txt"), read-> true);
     let content = w:.readAll();
     w:.close();
 
-    assert(Path(content[0us .. $ - 1us]).normalize().toStr() == dir.normalize().toStr(),
-           "the artifact should run from the package directory, not from \"" ~ content ~ "\"");
+    assert(
+        Path(content[0us .. $ - 1us]).normalize().toStr() == dir.normalize().toStr(),
+        "the artifact should run from the package directory, not from \"" ~ content ~ "\"",
+    );
 }
 
 __test unittest_run_executes_test_binary_of_output_dir {
@@ -243,6 +257,8 @@ __test unittest_run_executes_test_binary_of_output_dir {
     fs::createDir(dir.push("out").push("bin"), recursive-> true);
     mkArtifact(dir.push("out").push("bin"), "app.test", "6");
 
-    assert(RepoRunner(dir, copy Dict(), cfg, namedTarget(cfg, "app"), true).run() == 6,
-           "the unittest executable of the output directory should be the one run");
+    assert(
+        RepoRunner(dir, copy Dict(), cfg, namedTarget(cfg, "app"), true).run() == 6,
+        "the unittest executable of the output directory should be the one run",
+    );
 }

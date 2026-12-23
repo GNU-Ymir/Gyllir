@@ -30,7 +30,7 @@ __test explicit_equality_on_a_name {
 __test serialized_filter_reads_back_as_itself {
     // Every filter reads back from its serialization as the filter it was serialized from
     for f in copy ["1.2.3", "master", ">1.0.0", ">=1.0.0", "<1.0.0", "<=1.0.0", "!=1.0.0", "!=master", "*"] {
-        let vf = VersionFilter(copy [f]);
+        let vf   = VersionFilter(copy [f]);
         let back = VersionFilter(copy [to!{[c8]} (vf.serialize())]);
 
         let dmut a = copy StringStream();
@@ -83,9 +83,12 @@ __test not_equal_any_version_rejected {
         a: &AssertError => { msg = a.msg; }
     }
 
-    assert(msg == "'version' is invalid: \"!=*\" excludes \"*\", which stands for every version, leaving none to "
-                  ~ "choose from",
-           "unexpected error: " ~ msg);
+    assert(
+        msg
+        == "'version' is invalid: \"!=*\" excludes \"*\", which stands for every version, leaving none to "
+           ~ "choose from",
+        "unexpected error: " ~ msg,
+    );
 }
 
 __test not_equal_deserialized_from_array {
@@ -132,10 +135,12 @@ __test comparator_requires_numbered_version {
         a: &AssertError => { msg = a.msg; }
     }
 
-    assert(msg
-           == "'version' is invalid: \">master\" compares against \"master\", which is not a numbered version, "
-              ~ "only a version like \"1.0.0\" can be compared",
-           "unexpected error: " ~ msg);
+    assert(
+        msg
+        == "'version' is invalid: \">master\" compares against \"master\", which is not a numbered version, "
+           ~ "only a version like \"1.0.0\" can be compared",
+        "unexpected error: " ~ msg,
+    );
 }
 
 __test filter_not_comparator_plus_version_rejected {
@@ -147,10 +152,12 @@ __test filter_not_comparator_plus_version_rejected {
         a: &AssertError => { msg = a.msg; }
     }
 
-    assert(msg
-           == "'version' is invalid: \"><1.0.0\" is not a version filter, expecting a version like \"1.0.0\", "
-              ~ "a name like \"master\", or \"*\" for any of them, optionally prefixed by '>', '>=', '<', '<=', '=' or '!='",
-           "unexpected error: " ~ msg);
+    assert(
+        msg
+        == "'version' is invalid: \"><1.0.0\" is not a version filter, expecting a version like \"1.0.0\", "
+           ~ "a name like \"master\", or \"*\" for any of them, optionally prefixed by '>', '>=', '<', '<=', '=' or '!='",
+        "unexpected error: " ~ msg,
+    );
 }
 
 __test entry_the_filter_was_read_from_is_named {
@@ -163,10 +170,12 @@ __test entry_the_filter_was_read_from_is_named {
         a: &AssertError => { msg = a.msg; }
     }
 
-    assert(msg
-           == "'[dependencies.foo]', 'version' is invalid: \">master\" compares against \"master\", "
-              ~ "which is not a numbered version, only a version like \"1.0.0\" can be compared",
-           "unexpected error: " ~ msg);
+    assert(
+        msg
+        == "'[dependencies.foo]', 'version' is invalid: \">master\" compares against \"master\", "
+           ~ "which is not a numbered version, only a version like \"1.0.0\" can be compared",
+        "unexpected error: " ~ msg,
+    );
 }
 
 __test deserialize_single_filter_from_string {
@@ -199,9 +208,10 @@ __test non_string_array_element_rejected {
         a: &AssertError => { msg = a.msg; }
     }
 
-    assert(msg
-           == "'version' must be an array of version filter strings, for example: version = [\">=1.0.0\", \"<2.0.0\"]",
-           "unexpected error: " ~ msg);
+    assert(
+        msg == "'version' must be an array of version filter strings, for example: version = [\">=1.0.0\", \"<2.0.0\"]",
+        "unexpected error: " ~ msg,
+    );
 }
 
 __test non_string_non_array_config_rejected {
@@ -213,17 +223,21 @@ __test non_string_non_array_config_rejected {
         a: &AssertError => { msg = a.msg; }
     }
 
-    assert(msg == "'version' must be a version filter, or an array of them, for example: version = \">=1.0.0\"",
-           "unexpected error: " ~ msg);
+    assert(
+        msg == "'version' must be a version filter, or an array of them, for example: version = \">=1.0.0\"",
+        "unexpected error: " ~ msg,
+    );
 }
 
 __test select_returns_highest_passing_candidate {
     // select() returns the most recent (highest) candidate that passes every filter,
     // not just the first one that happens to pass
     let vf = VersionFilter(copy [">1.0.0"]);
-    let candidates = copy [(Version(0u32, 9u32, 0u32), "too-old"),
-                           (Version(1u32, 5u32, 0u32), "good"),
-                           (Version(2u32, 0u32, 0u32), "best")];
+    let candidates = copy [
+        (Version(0u32, 9u32, 0u32), "too-old"),
+        (Version(1u32, 5u32, 0u32), "good"),
+        (Version(2u32, 0u32, 0u32), "best"),
+    ];
 
     let (selected, name) = vf.select(candidates);
     assert(name == "best", "expected the highest passing candidate to be selected");
@@ -234,10 +248,12 @@ __test select_order_of_candidates_does_not_matter {
     // The order of the candidate list must not matter: the highest passing version wins
     // even when it isn't the last (or first) one in the list
     let vf = VersionFilter(copy [">1.0.0"]);
-    let candidates = copy [(Version(1u32, 5u32, 0u32), "good"),
-                           (Version(3u32, 0u32, 0u32), "best"),
-                           (Version(2u32, 0u32, 0u32), "also-good"),
-                           (Version(0u32, 5u32, 0u32), "too-old")];
+    let candidates = copy [
+        (Version(1u32, 5u32, 0u32), "good"),
+        (Version(3u32, 0u32, 0u32), "best"),
+        (Version(2u32, 0u32, 0u32), "also-good"),
+        (Version(0u32, 5u32, 0u32), "too-old"),
+    ];
 
     let (selected, name) = vf.select(candidates);
     assert(name == "best", "expected the highest passing candidate to be selected regardless of list order");
@@ -247,22 +263,24 @@ __test select_order_of_candidates_does_not_matter {
 __test select_skips_the_excluded_version {
     // select() never picks an excluded version, even the highest one: the next highest passing one wins
     let vf = VersionFilter(copy [">= 1.2.0", "!= 1.2.3"]);
-    let candidates = copy [(Version(1u32, 1u32, 0u32), "too-old"),
-                           (Version(1u32, 2u32, 2u32), "good"),
-                           (Version(1u32, 2u32, 3u32), "vulnerable")];
+    let candidates = copy [
+        (Version(1u32, 1u32, 0u32), "too-old"),
+        (Version(1u32, 2u32, 2u32), "good"),
+        (Version(1u32, 2u32, 3u32), "vulnerable"),
+    ];
 
     let (selected, name) = vf.select(candidates);
     assert(name == "good", "expected the excluded version to be skipped, got " ~ name);
     assert(selected == Version(1u32, 2u32, 2u32), "unexpected selected version");
 
-    let withFix = copy [(Version(1u32, 2u32, 3u32), "vulnerable"), (Version(1u32, 2u32, 4u32), "fix")];
+    let withFix      = copy [(Version(1u32, 2u32, 3u32), "vulnerable"), (Version(1u32, 2u32, 4u32), "fix")];
     let (_, fixName) = vf.select(withFix);
     assert(fixName == "fix", "expected the version after the excluded one to be selected, got " ~ fixName);
 }
 
 __test select_rejects_when_only_the_excluded_version_is_offered {
     // A dependency offering only the excluded version has nothing to select, and says what it offered
-    let vf = VersionFilter(copy [">= 1.2.0", "!= 1.2.3"]);
+    let vf         = VersionFilter(copy [">= 1.2.0", "!= 1.2.3"]);
     let candidates = copy [(Version(1u32, 2u32, 3u32), "vulnerable")];
 
     let mut msg = "";
@@ -272,8 +290,10 @@ __test select_rejects_when_only_the_excluded_version_is_offered {
         a: &AssertError => { msg = a.msg; }
     }
 
-    assert(msg == "dependency 'foo' has no version matching [>=1.2.0, !=1.2.3], available versions are [1.2.3]",
-           "unexpected error: " ~ msg);
+    assert(
+        msg == "dependency 'foo' has no version matching [>=1.2.0, !=1.2.3], available versions are [1.2.3]",
+        "unexpected error: " ~ msg,
+    );
 }
 
 __test select_rejects_when_no_candidate_passes {
@@ -304,8 +324,10 @@ __test named_select_rejection_names_dependency {
         a: &AssertError => { msg = a.msg; }
     }
 
-    assert(msg == "dependency 'foo' has no version matching [>1.0.0], available versions are [0.1.0]",
-           "unexpected error: " ~ msg);
+    assert(
+        msg == "dependency 'foo' has no version matching [>1.0.0], available versions are [0.1.0]",
+        "unexpected error: " ~ msg,
+    );
 }
 
 __test select_rejection_when_no_version_at_all {
@@ -320,8 +342,10 @@ __test select_rejection_when_no_version_at_all {
         a: &AssertError => { msg = a.msg; }
     }
 
-    assert(msg == "dependency 'foo' has no version matching [>1.0.0], it declares no version at all",
-           "unexpected error: " ~ msg);
+    assert(
+        msg == "dependency 'foo' has no version matching [>1.0.0], it declares no version at all",
+        "unexpected error: " ~ msg,
+    );
 }
 
 __test serialize_single_filter_round_trips {
@@ -353,12 +377,14 @@ __test textual_representation_of_several_filters {
 
 __test serialize_keeps_comparator_in_front {
     // Serializing a single filter keeps the comparator in front of the version
-    for c in copy [(">1.0.0", ">1.0.0"),
-                   (">=1.0.0", ">=1.0.0"),
-                   ("<1.0.0", "<1.0.0"),
-                   ("<=1.0.0", "<=1.0.0"),
-                   ("1.0.0", "=1.0.0"),
-                   ("!=1.0.0", "!=1.0.0")] {
+    for c in copy [
+        (">1.0.0", ">1.0.0"),
+        (">=1.0.0", ">=1.0.0"),
+        ("<1.0.0", "<1.0.0"),
+        ("<=1.0.0", "<=1.0.0"),
+        ("1.0.0", "=1.0.0"),
+        ("!=1.0.0", "!=1.0.0"),
+    ] {
         let serialized = to!{[c8]} (VersionFilter(copy [c.0]).serialize());
         assert(serialized == c.1, "unexpected serialization of the filter " ~ c.0 ~ " : " ~ serialized);
     }

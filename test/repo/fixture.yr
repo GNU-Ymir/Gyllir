@@ -6,10 +6,9 @@
 use gyllir::{config::_, utils::_};
 use gyllir::repo::defaults;
 
-use std::{config, config::json, config::toml, fs};
-use std::concurrency;
-use std::conv;
-use std::syntax;
+use std::{concurrency, conv, fs, syntax};
+use std::config;
+use std::config::{json, toml};
 
 /**
  * @params:
@@ -19,7 +18,11 @@ use std::syntax;
  *    otherwise
  * */
 pub fn libFile(output: [c8])-> [c8] {
-    if (gyllir::args::compilerWritesLibraryOfYIL()) { defaults::ylibFileName(output) } else { defaults::libraryFileName(output) }
+    if (gyllir::args::compilerWritesLibraryOfYIL()) {
+        defaults::ylibFileName(output)
+    } else {
+        defaults::libraryFileName(output)
+    }
 }
 
 /**
@@ -29,7 +32,8 @@ pub fn libFile(output: [c8])-> [c8] {
  *    'libFile')
  * */
 pub fn cachedLibFile(output: [c8])-> [c8] {
-    output ~ "." ~ if (gyllir::args::compilerWritesLibraryOfYIL()) {
+    output ~ "."
+    ~ if (gyllir::args::compilerWritesLibraryOfYIL()) {
         defaults::__YLIB_EXTENSION__
     } else {
         defaults::__LIBRARY_EXTENSION__
@@ -61,8 +65,10 @@ pub fn mkExecutableProject(name: [c8])-> Path
     throws FsError
 {
     let dir = fs::tempDirectory(prefix-> "gyllir_it_");
-    writeSource(dir.push(defaults::__SRC_DIR__).push(defaults::__MAIN_FILE__),
-                "use std::io;\n\nfn main() {\n    println(\"hello from " ~ name ~ "\");\n}\n");
+    writeSource(
+        dir.push(defaults::__SRC_DIR__).push(defaults::__MAIN_FILE__),
+        "use std::io;\n\nfn main() {\n    println(\"hello from " ~ name ~ "\");\n}\n",
+    );
 
     dir
 }
@@ -80,10 +86,14 @@ pub fn mkLibraryProject(suffix: [c8] = "")-> Path
     throws FsError
 {
     let dir = fs::tempDirectory(prefix-> "gyllir_it_");
-    writeSource(dir.push(defaults::__SRC_DIR__).push(defaults::__LIB_FILE__),
-                "pub mod .helper" ~ suffix ~ ";\n\npub fn root" ~ suffix ~ "()-> i32 {\n    42\n}\n");
-    writeSource(dir.push(defaults::__SRC_DIR__).push("helper" ~ suffix).addExtension(defaults::__YMIR_EXTENSION__),
-                "pub fn helper" ~ suffix ~ "()-> i32 {\n    1\n}\n");
+    writeSource(
+        dir.push(defaults::__SRC_DIR__).push(defaults::__LIB_FILE__),
+        "pub mod .helper" ~ suffix ~ ";\n\npub fn root" ~ suffix ~ "()-> i32 {\n    42\n}\n",
+    );
+    writeSource(
+        dir.push(defaults::__SRC_DIR__).push("helper" ~ suffix).addExtension(defaults::__YMIR_EXTENSION__),
+        "pub fn helper" ~ suffix ~ "()-> i32 {\n    1\n}\n",
+    );
 
     dir
 }
@@ -95,9 +105,11 @@ pub fn addUnitTests(dir: Path)
     throws FsError
 {
     // the asserted value is read at runtime: gyc rejects an assertion it can prove statically
-    writeSource(dir.push(defaults::__TEST_DIR__).push(defaults::__FST_TEST_FILE__),
-                "use std::env;\n\n__test {\n    assert(currentDir().toStr().len > 0us, \"the fixture unittest should "
-                ~ "pass\");\n}\n");
+    writeSource(
+        dir.push(defaults::__TEST_DIR__).push(defaults::__FST_TEST_FILE__),
+        "use std::env;\n\n__test {\n    assert(currentDir().toStr().len > 0us, \"the fixture unittest should "
+        ~ "pass\");\n}\n",
+    );
 }
 
 /**
@@ -109,12 +121,14 @@ pub fn addUnitTests(dir: Path)
 pub fn mkConfig(name: [c8], type: [c8])-> GyllirPackageConfiguration
     throws AssertError
 {
-    GyllirPackageConfiguration(name,
-                               "MIT",
-                               "an integration test project",
-                               BuildType(type),
-                               Version(1u32, 0u32, 0u32),
-                               [])
+    GyllirPackageConfiguration(
+        name,
+        "MIT",
+        "an integration test project",
+        BuildType(type),
+        Version(1u32, 0u32, 0u32),
+        [],
+    )
 }
 
 /**
@@ -289,11 +303,13 @@ pub fn commitAndTag(dir: Path, tag: [c8])
  *    - depPath: the repository the dependency is cloned from
  *    - version: the version filter of the dependency, accepting anything by default
  * */
-pub fn mkConfigWithGitDependency(name: [c8],
-                                 type: [c8],
-                                 depName: [c8],
-                                 depPath: Path,
-                                 version: [c8] = "*")-> GyllirPackageConfiguration
+pub fn mkConfigWithGitDependency(
+    name: [c8],
+    type: [c8],
+    depName: [c8],
+    depPath: Path,
+    version: [c8] = "*",
+)-> GyllirPackageConfiguration
     throws AssertError
 {
     let dmut url = copy Dict();
@@ -407,11 +423,13 @@ pub fn resolvedCommitOf(dir: Path, name: [c8])-> [c8]
  *    - depPath: the directory holding the dependency
  *    - version: the version filter of the dependency, accepting anything by default
  * */
-pub fn mkConfigWithDependency(name: [c8],
-                              type: [c8],
-                              depName: [c8],
-                              depPath: Path,
-                              version: [c8] = "*")-> GyllirPackageConfiguration
+pub fn mkConfigWithDependency(
+    name: [c8],
+    type: [c8],
+    depName: [c8],
+    depPath: Path,
+    version: [c8] = "*",
+)-> GyllirPackageConfiguration
     throws AssertError
 {
     let dmut url = copy Dict();
@@ -449,16 +467,24 @@ pub fn mkMultiTargetProject()-> Path
     let dir = fs::tempDirectory(prefix-> "gyllir_it_multi_");
     let src = dir.push(defaults::__SRC_DIR__);
 
-    writeSource(src.push("mylib").addExtension(defaults::__YMIR_EXTENSION__),
-                "pub mod ::helper;\n\npub fn root()-> i32 {\n    42\n}\n");
-    writeSource(src.push("mylib").push("helper").addExtension(defaults::__YMIR_EXTENSION__),
-                "pub fn helper()-> i32 {\n    1\n}\n");
+    writeSource(
+        src.push("mylib").addExtension(defaults::__YMIR_EXTENSION__),
+        "pub mod ::helper;\n\npub fn root()-> i32 {\n    42\n}\n",
+    );
+    writeSource(
+        src.push("mylib").push("helper").addExtension(defaults::__YMIR_EXTENSION__),
+        "pub fn helper()-> i32 {\n    1\n}\n",
+    );
 
     // 'cli' reaches the library through the '-I' of the target it links
-    writeSource(src.push("cli").addExtension(defaults::__YMIR_EXTENSION__),
-                "use std::io;\nuse mylib;\n\nfn main() {\n    println(\"cli says \", mylib::root());\n}\n");
-    writeSource(src.push("tool").addExtension(defaults::__YMIR_EXTENSION__),
-                "use std::io;\n\nfn main() {\n    println(\"tool\");\n}\n");
+    writeSource(
+        src.push("cli").addExtension(defaults::__YMIR_EXTENSION__),
+        "use std::io;\nuse mylib;\n\nfn main() {\n    println(\"cli says \", mylib::root());\n}\n",
+    );
+    writeSource(
+        src.push("tool").addExtension(defaults::__YMIR_EXTENSION__),
+        "use std::io;\n\nfn main() {\n    println(\"tool\");\n}\n",
+    );
 
     dir
 }
@@ -532,11 +558,13 @@ pub fn mkMultiLibConfig()-> GyllirPackageConfiguration
  *    - depPath: the directory holding the dependency
  *    - targets: the names of the dependency's targets to select
  * */
-pub fn mkConfigWithSelectedDependency(name: [c8],
-                                      type: [c8],
-                                      depName: [c8],
-                                      depPath: Path,
-                                      targets: [[c8]])-> GyllirPackageConfiguration
+pub fn mkConfigWithSelectedDependency(
+    name: [c8],
+    type: [c8],
+    depName: [c8],
+    depPath: Path,
+    targets: [[c8]],
+)-> GyllirPackageConfiguration
     throws AssertError
 {
     let dmut url = copy Dict();
@@ -570,10 +598,12 @@ pub fn mkConfigWithSelectedDependency(name: [c8],
  *    - depName: the name of the dependency, "" for a package declaring none
  *    - depPath: the directory holding the dependency
  * */
-pub fn mkTargetsConfig(name: [c8],
-                       targets: &Config,
-                       depName: [c8] = "",
-                       depPath: Path = Path(""))-> GyllirPackageConfiguration
+pub fn mkTargetsConfig(
+    name: [c8],
+    targets: &Config,
+    depName: [c8] = "",
+    depPath: Path = Path(""),
+)-> GyllirPackageConfiguration
     throws AssertError
 {
     let dmut cfg = copy Dict();
@@ -613,13 +643,19 @@ pub fn mkCSourceProject()-> Path
     let dir = fs::tempDirectory(prefix-> "gyllir_it_csrc_");
     let src = dir.push(defaults::__SRC_DIR__);
 
-    writeSource(src.push("mylib").addExtension(defaults::__YMIR_EXTENSION__),
-                "extern (C) fn c_answer()-> i32;\n\npub fn answer()-> i32 {\n    return c_answer();\n}\n");
-    writeSource(src.push("cli").addExtension(defaults::__YMIR_EXTENSION__),
-                "use mylib;\n\nfn main()-> i32 {\n    return mylib::answer();\n}\n");
+    writeSource(
+        src.push("mylib").addExtension(defaults::__YMIR_EXTENSION__),
+        "extern (C) fn c_answer()-> i32;\n\npub fn answer()-> i32 {\n    return c_answer();\n}\n",
+    );
+    writeSource(
+        src.push("cli").addExtension(defaults::__YMIR_EXTENSION__),
+        "use mylib;\n\nfn main()-> i32 {\n    return mylib::answer();\n}\n",
+    );
 
-    writeSource(dir.push("csrc").push("nested").push("answer").addExtension(defaults::__C_EXTENSION__),
-                "int c_answer(void) {\n    return 42;\n}\n");
+    writeSource(
+        dir.push("csrc").push("nested").push("answer").addExtension(defaults::__C_EXTENSION__),
+        "int c_answer(void) {\n    return 42;\n}\n",
+    );
 
     dir
 }
@@ -808,8 +844,10 @@ pub fn mkRichProject()-> Path
 {
     let dir = fs::tempDirectory(prefix-> "gyllir_it_rich_");
     writeSource(dir.push(defaults::__SRC_DIR__).push(defaults::__MAIN_FILE__), __RICH_ROOT__);
-    writeSource(dir.push(defaults::__SRC_DIR__).push("main").push("sub").addExtension(defaults::__YMIR_EXTENSION__),
-                __RICH_SUB__);
+    writeSource(
+        dir.push(defaults::__SRC_DIR__).push("main").push("sub").addExtension(defaults::__YMIR_EXTENSION__),
+        __RICH_SUB__,
+    );
 
     dir
 }
@@ -830,9 +868,11 @@ pub fn mkFakeGycRelease(version: [c8], major: [c8] = "15")-> (Path, Path)
 {
     let dir = fs::tempDirectory(prefix-> "gyllir_gyc_");
     let pkg = dir.push("pkg");
-    writeSource(pkg.push("DEBIAN").push("control"),
-                "Package: gyc-" ~ major ~ "\nVersion: " ~ version ~ "\nArchitecture: amd64\n"
-                ~ "Maintainer: gyllir tests <tests@gyllir.local>\nDescription: a fake gyc\n");
+    writeSource(
+        pkg.push("DEBIAN").push("control"),
+        "Package: gyc-" ~ major ~ "\nVersion: " ~ version ~ "\nArchitecture: amd64\n"
+        ~ "Maintainer: gyllir tests <tests@gyllir.local>\nDescription: a fake gyc\n",
+    );
     writeSource(pkg.push(defaults::__GYC_BINARY__), "#!/bin/sh\nexec brokkr \"$@\"\n");
     fs::setPermissions(pkg.push(defaults::__GYC_BINARY__), 0o755);
 
@@ -843,9 +883,15 @@ pub fn mkFakeGycRelease(version: [c8], major: [c8] = "15")-> (Path, Path)
     let releases = dir.push("releases");
     fs::createDir(releases.push(version), recursive-> true);
 
-    let dmut proc = copy SubProcess("dpkg-deb",
-                                    copy ["--build", "--root-owner-group", pkg.toStr(),
-                                          releases.push(version).push(defaults::gycAsset(major, version)).toStr()]);
+    let dmut proc = copy SubProcess(
+        "dpkg-deb",
+        copy [
+            "--build",
+            "--root-owner-group",
+            pkg.toStr(),
+            releases.push(version).push(defaults::gycAsset(major, version)).toStr(),
+        ],
+    );
     proc:.start();
     if (proc:.waitBlocking() != 0) {
         throw copy AssertError("could not build the .deb of the fake gyc " ~ version);
@@ -874,9 +920,11 @@ pub fn mkFakeBrokkrRelease(version: [c8], formatter: [c8] = "")-> Path
 {
     let dir = fs::tempDirectory(prefix-> "gyllir_brokkr_");
     let pkg = dir.push("pkg");
-    writeSource(pkg.push("DEBIAN").push("control"),
-                "Package: brokkr\nVersion: " ~ version ~ "\nArchitecture: amd64\n"
-                ~ "Maintainer: gyllir tests <tests@gyllir.local>\nDescription: a fake brokkr\n");
+    writeSource(
+        pkg.push("DEBIAN").push("control"),
+        "Package: brokkr\nVersion: " ~ version ~ "\nArchitecture: amd64\n"
+        ~ "Maintainer: gyllir tests <tests@gyllir.local>\nDescription: a fake brokkr\n",
+    );
     writeSource(pkg.push(defaults::__BROKKR_BINARY__), "#!/bin/sh\necho \"$@\"\n");
     fs::setPermissions(pkg.push(defaults::__BROKKR_BINARY__), 0o755);
     if (formatter != "") {
@@ -890,9 +938,15 @@ pub fn mkFakeBrokkrRelease(version: [c8], formatter: [c8] = "")-> Path
     let releases = dir.push("releases");
     fs::createDir(releases.push(version), recursive-> true);
 
-    let dmut proc = copy SubProcess("dpkg-deb",
-                                    copy ["--build", "--root-owner-group", pkg.toStr(),
-                                          releases.push(version).push(defaults::brokkrAsset(version)).toStr()]);
+    let dmut proc = copy SubProcess(
+        "dpkg-deb",
+        copy [
+            "--build",
+            "--root-owner-group",
+            pkg.toStr(),
+            releases.push(version).push(defaults::brokkrAsset(version)).toStr(),
+        ],
+    );
     proc:.start();
     if (proc:.waitBlocking() != 0) {
         throw copy AssertError("could not build the .deb of the fake brokkr " ~ version);
@@ -904,7 +958,11 @@ pub fn mkFakeBrokkrRelease(version: [c8], formatter: [c8] = "")-> Path
 /**
  * @returns: 'cfg', with a '[compiler]' table pinning the release 'release' of the compiler 'name'
  * */
-pub fn withCompilerRelease(cfg: GyllirPackageConfiguration, release: [c8], name: [c8] = "gyc")-> GyllirPackageConfiguration
+pub fn withCompilerRelease(
+    cfg: GyllirPackageConfiguration,
+    release: [c8],
+    name: [c8] = "gyc",
+)-> GyllirPackageConfiguration
     throws AssertError
 {
     let dmut d = copy Dict();

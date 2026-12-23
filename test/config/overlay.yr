@@ -1,8 +1,7 @@
-use gyllir::config::_;
-use gyllir::config::overlay;
+use gyllir::config::{_, overlay};
 
-use std::config::toml;
 use std::syntax;
+use std::config::toml;
 
 /**
  * A complete 'gyllir.toml', depending on 'yassimp' from git
@@ -54,11 +53,15 @@ __test override_table_changes_only_the_keys_it_declares {
 
     let yassimp = dependency(cfg, "yassimp");
     assert(yassimp.url.toStr() == "local:/home/me/yassimp", "the url of yassimp should come from the override");
-    assert(yassimp.version.pass(Version(1u32, 2u32, 0u32)) && !yassimp.version.pass(Version(0u32, 9u32, 0u32)),
-           "the version filter of yassimp should be kept from gyllir.toml");
+    assert(
+        yassimp.version.pass(Version(1u32, 2u32, 0u32)) && !yassimp.version.pass(Version(0u32, 9u32, 0u32)),
+        "the version filter of yassimp should be kept from gyllir.toml",
+    );
     assert(yassimp.targets == ["yassimp"], "the link targets of yassimp should be kept from gyllir.toml");
-    assert(dependency(cfg, "ymath").url.toStr() == "git:git@github.com:me/ymath.git",
-           "a dependency the override does not name should be left alone");
+    assert(
+        dependency(cfg, "ymath").url.toStr() == "git:git@github.com:me/ymath.git",
+        "a dependency the override does not name should be left alone",
+    );
     assert(cfg.name == "balder", "the entries the override does not declare should be kept");
 }
 
@@ -69,8 +72,10 @@ __test override_url_is_replaced_as_a_whole {
                          ~ "[dependencies.ymath]\nurl = { local = \"/home/me/ymath\" }\n");
 
     assert(cfg.registry.toStr() == "local:/srv/registry", "the registry should be replaced");
-    assert(dependency(cfg, "ymath").url.toStr() == "local:/home/me/ymath",
-           "a string url should be replaced by a table one");
+    assert(
+        dependency(cfg, "ymath").url.toStr() == "local:/home/me/ymath",
+        "a string url should be replaced by a table one",
+    );
 }
 
 __test override_values_replace_and_new_keys_are_added {
@@ -89,8 +94,10 @@ __test override_compiler_is_replaced_whole {
     assert(bin.compiler == "/opt/ymir/bin/gyc" && !bin.hasCompilerVersion, "the compiler should be replaced");
 
     let release = overridden("[compiler]\nversion = \"1.18.0\"\n");
-    assert(release.compilerName == "brokkr" && release.compilerVersion == Version(1u32, 18u32, 0u32),
-           "the release should be replaced, the compiler it names included");
+    assert(
+        release.compilerName == "brokkr" && release.compilerVersion == Version(1u32, 18u32, 0u32),
+        "the release should be replaced, the compiler it names included",
+    );
 }
 
 __test override_dependency_only_in_the_override_is_added {
@@ -106,9 +113,12 @@ __test override_dependency_only_in_the_override_is_added {
         _               => { msg = "not an AssertError"; }
     }
 
-    assert(msg == "'[dependencies.yfreetype]', missing required entry 'version', for example: "
+    assert(
+        msg
+        == "'[dependencies.yfreetype]', missing required entry 'version', for example: "
            ~ "version = \">=1.0.0\", or \"*\" for any version",
-           "a dependency of the override should be validated like one of gyllir.toml: " ~ msg);
+        "a dependency of the override should be validated like one of gyllir.toml: " ~ msg,
+    );
 }
 
 __test override_leaves_its_inputs_untouched {
@@ -118,15 +128,21 @@ __test override_leaves_its_inputs_untouched {
 
     let cfg = GyllirPackageConfiguration(tracked);
     assert(cfg.name == "balder", "the top level of gyllir.toml should not be modified");
-    assert(dependency(cfg, "ymath").version.pass(Version(3u32, 0u32, 0u32)),
-           "a table of gyllir.toml should not be modified");
+    assert(
+        dependency(cfg, "ymath").version.pass(Version(3u32, 0u32, 0u32)),
+        "a table of gyllir.toml should not be modified",
+    );
 }
 
 __test override_redeclaring_dependencies {
     // an override that touches '[dependencies]' changes what is resolved, one that does not changes
     // nothing the lock file records
-    assert(redeclaresDependencies(toml::parse("[dependencies.yassimp]\nversion = \"*\"\n")),
-           "a '[dependencies]' table redeclares dependencies");
-    assert(!redeclaresDependencies(toml::parse("[compiler]\nbin = \"/opt/gyc\"\n[registry]\nlocal = \"/srv\"\n")),
-           "the compiler and the registry are not dependencies");
+    assert(
+        redeclaresDependencies(toml::parse("[dependencies.yassimp]\nversion = \"*\"\n")),
+        "a '[dependencies]' table redeclares dependencies",
+    );
+    assert(
+        !redeclaresDependencies(toml::parse("[compiler]\nbin = \"/opt/gyc\"\n[registry]\nlocal = \"/srv\"\n")),
+        "the compiler and the registry are not dependencies",
+    );
 }

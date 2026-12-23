@@ -4,10 +4,8 @@ use gyllir::{args, args::_, repo::_, utils::_, utils::dotenv};
 use gyllir::config::_;
 use gyllir::config::version::filter;
 
-use std::{config, fs, io, stream};
+use std::{concurrency, config, fs, io, stream, syntax};
 use std::algorithm::sorting;
-use std::concurrency;
-use std::syntax;
 
 extern (C) fn printf(c: *c8,...);
 extern (C) fn fflush(i: *void);
@@ -169,9 +167,11 @@ pub class GyllirManager {
      *    - installer: installs the release pinned by '[compiler]'
      *    - wasiInstaller: installs the wasi-sdk of the WebAssembly targets, when the user sets none
      */
-    pub self (args: [[c8]],
-              installer: CompilerInstaller = CompilerInstaller(),
-              wasiInstaller: WasiSdkInstaller = WasiSdkInstaller())
+    pub self (
+        args: [[c8]],
+        installer: CompilerInstaller = CompilerInstaller(),
+        wasiInstaller: WasiSdkInstaller = WasiSdkInstaller(),
+    )
         with _args = (copy GyllirArgumentParser()).parse(args)
         , _installer = installer
         , _wasiInstaller = wasiInstaller
@@ -185,20 +185,20 @@ pub class GyllirManager {
         if let Ok(c) = self._args["init"]? {
             RepoInitializer(c).run(self)
         } else if let Ok(c) = self._args["build"]? {
-            let cwd                     = env::currentDir();
-            let root                    = self:.loadToml(cwd);
+            let cwd                        = env::currentDir();
+            let root                       = self:.loadToml(cwd);
             let (pcwd, declared, pc, site) = self:.enterNamed(cwd, root, c);
-            let cfg                     = withOutputDirOverride(declared, gyllir::args::outputDirOption(c));
+            let cfg                        = withOutputDirOverride(declared, gyllir::args::outputDirOption(c));
             self:.loadLock(cwd, c, root);
             self:.buildTargets(pcwd, pc, cfg, self.selectTargets(cfg, pc), site-> site);
             self.writeLock(cwd, root);
         } else if let Ok(c) = self._args["run"]? {
-            let cwd                      = env::currentDir();
-            let root                     = self:.loadToml(cwd);
-            let (outputDir, raw)         = gyllir::args::splitRunOutputDir(c);
-            let (pcwd, declared, args)   = self:.enterRun(cwd, root, raw);
-            let cfg                      = withOutputDirOverride(declared, outputDir);
-            let (target, forwarded)      = self.selectRunTarget(cfg, args);
+            let cwd                    = env::currentDir();
+            let root                   = self:.loadToml(cwd);
+            let (outputDir, raw)       = gyllir::args::splitRunOutputDir(c);
+            let (pcwd, declared, args) = self:.enterRun(cwd, root, raw);
+            let cfg                    = withOutputDirOverride(declared, outputDir);
+            let (target, forwarded)    = self.selectRunTarget(cfg, args);
 
             // every argument of 'gyllir run' is forwarded to the executable, so it carries no flag
             // of its own: the lock file is honored, and rewritten when it is out of date
@@ -208,11 +208,11 @@ pub class GyllirManager {
 
             etc::c::process::_yrt_exit(RepoRunner(pcwd, forwarded, cfg, target, forUnitTest-> false).run());
         } else if let Ok(c) = self._args["install"]? {
-            let cwd                    = env::currentDir();
-            let root                   = self:.loadToml(cwd);
-            let (pcwd, cfg, named, _)  = self:.enterNamed(cwd, root, c);
-            let pc                     = withAbsolutePrefix(named, cwd);
-            let installers             = self:.installersOf(pcwd, cfg, pc);
+            let cwd                   = env::currentDir();
+            let root                  = self:.loadToml(cwd);
+            let (pcwd, cfg, named, _) = self:.enterNamed(cwd, root, c);
+            let pc                    = withAbsolutePrefix(named, cwd);
+            let installers            = self:.installersOf(pcwd, cfg, pc);
 
             // refused before anything is built: an install with nothing to install, or that cannot
             // write where it installs, is not worth a build
@@ -240,8 +240,8 @@ pub class GyllirManager {
             let (pcwd, cfg, named, _) = self:.enterNamed(cwd, root, c);
             let pc                    = withEntry(withoutEntry(named, "output-dir"), "release", copy Bool(true));
             let dir                   = gyllir::args::outputDirOption(c);
-            let outputDir             = if (dir == "" || Path(dir).isAbsolute()) { dir } else { cwd.push(dir).normalize().toStr() };
-            let releaser              = RepoReleaser(pcwd, pc, cfg, self.selectTargets(cfg, pc), outputDir-> outputDir);
+            let outputDir = if (dir == "" || Path(dir).isAbsolute()) { dir } else { cwd.push(dir).normalize().toStr() };
+            let releaser = RepoReleaser(pcwd, pc, cfg, self.selectTargets(cfg, pc), outputDir-> outputDir);
             let packages              = releaser.plan(alias self);
 
             self:.loadLock(cwd, c, root);
@@ -278,8 +278,14 @@ pub class GyllirManager {
             self.readTestFilters(c);
 
             self:.loadLock(cwd, c, root);
-            let (built, _, _) = self:.buildTargets(pcwd, pc, cfg, self.selectTestTargets(cfg, pc),
-                                                   forUnitTest-> true, site-> site);
+            let (built, _, _) = self:.buildTargets(
+                pcwd,
+                pc,
+                cfg,
+                self.selectTestTargets(cfg, pc),
+                forUnitTest-> true,
+                site-> site,
+            );
             self.writeLock(cwd, root);
 
             if let Ok(Bool(value-> _ = false)) = c["dry"]? {
@@ -359,9 +365,10 @@ pub class GyllirManager {
             self._machineLocal[file] = ();
         }
 
-        self:.withSiblings(path,
-                           self:.readPackage(path, defaults::__GYLLIR_OVERRIDE_FILENAME__,
-                                             mergeOverride(tracked, overriding), root))
+        self:.withSiblings(
+            path,
+            self:.readPackage(path, defaults::__GYLLIR_OVERRIDE_FILENAME__, mergeOverride(tracked, overriding), root),
+        )
     }
 
     /**
@@ -376,12 +383,14 @@ pub class GyllirManager {
     } catch {
         FsError() => {
             if (!fs::isFile(path.push(name))) {
-                utils::log::error("Error",
-                                  "no ",
-                                  name,
-                                  " in '",
-                                  path.toStr(),
-                                  "', run 'gyllir init' to create a package there");
+                utils::log::error(
+                    "Error",
+                    "no ",
+                    name,
+                    " in '",
+                    path.toStr(),
+                    "', run 'gyllir init' to create a package there",
+                );
             } else {
                 utils::log::error("Error", "failed to read '", self.namedFile(path, name), "'");
             }
@@ -392,15 +401,17 @@ pub class GyllirManager {
         // a file that is not even TOML: the parser locates the character it choked on, which is
         // all the user needs, a stack trace into the parser is noise
         s: &SyntaxError => {
-            utils::log::error("Error",
-                              "'",
-                              self.namedFile(path, name),
-                              "' is not valid TOML, line ",
-                              s.line,
-                              " column ",
-                              s.col,
-                              ": ",
-                              s.msg);
+            utils::log::error(
+                "Error",
+                "'",
+                self.namedFile(path, name),
+                "' is not valid TOML, line ",
+                s.line,
+                " column ",
+                s.col,
+                ": ",
+                s.msg,
+            );
             etc::c::process::_yrt_exit(-1);
             panic;
         }
@@ -502,10 +513,12 @@ pub class GyllirManager {
         let file = cwd.push(defaults::__GYLLIR_LOCK_FILENAME__);
         if (!fs::isFile(file)) {
             if (self._lockedMode && cfg.dependencies[].len != 0us) {
-                utils::log::error("Error",
-                                  "there is no '",
-                                  self.namedFile(cwd, defaults::__GYLLIR_LOCK_FILENAME__),
-                                  "' to honor, run 'gyllir build' once to write it, or drop the flag");
+                utils::log::error(
+                    "Error",
+                    "there is no '",
+                    self.namedFile(cwd, defaults::__GYLLIR_LOCK_FILENAME__),
+                    "' to honor, run 'gyllir build' once to write it, or drop the flag",
+                );
                 etc::c::process::_yrt_exit(-1);
             }
 
@@ -519,24 +532,28 @@ pub class GyllirManager {
         self._lock = copy LockFile(std::config::toml::parse(content));
     } catch {
         FsError() => {
-            utils::log::error("Error",
-                              "failed to read '",
-                              self.namedFile(cwd, defaults::__GYLLIR_LOCK_FILENAME__),
-                              "'");
+            utils::log::error(
+                "Error",
+                "failed to read '",
+                self.namedFile(cwd, defaults::__GYLLIR_LOCK_FILENAME__),
+                "'",
+            );
             etc::c::process::_yrt_exit(-1);
         }
         // a lock file is generated, so a malformed one was hand edited, or merged badly: the parser
         // locates the character it choked on, which is what tells the user which of the two it is
         s: &SyntaxError => {
-            utils::log::error("Error",
-                              "'",
-                              self.namedFile(cwd, defaults::__GYLLIR_LOCK_FILENAME__),
-                              "' is not valid TOML, line ",
-                              s.line,
-                              " column ",
-                              s.col,
-                              ": ",
-                              s.msg);
+            utils::log::error(
+                "Error",
+                "'",
+                self.namedFile(cwd, defaults::__GYLLIR_LOCK_FILENAME__),
+                "' is not valid TOML, line ",
+                s.line,
+                " column ",
+                s.col,
+                ": ",
+                s.msg,
+            );
             etc::c::process::_yrt_exit(-1);
         }
         a: &AssertError => {
@@ -578,11 +595,13 @@ pub class GyllirManager {
         }
 
         for n in names if n !in known {
-            utils::log::error("Error",
-                              "unknown dependency '",
-                              n,
-                              "', the locked dependencies are ",
-                              self.quotedNames(self.sortedNames(known)));
+            utils::log::error(
+                "Error",
+                "unknown dependency '",
+                n,
+                "', the locked dependencies are ",
+                self.quotedNames(self.sortedNames(known)),
+            );
             etc::c::process::_yrt_exit(-1);
         }
     }
@@ -637,12 +656,14 @@ pub class GyllirManager {
      *    - AssertError: if two different packages are resolved under the same name, which a lock
      *      file, keyed by name, cannot record
      * */
-    prv fn recordResolution(mut self,
-                            name: [c8],
-                            dependency: Dependency,
-                            version: Version,
-                            sha: [c8],
-                            conf: GyllirPackageConfiguration)
+    prv fn recordResolution(
+        mut self,
+        name: [c8],
+        dependency: Dependency,
+        version: Version,
+        sha: [c8],
+        conf: GyllirPackageConfiguration,
+    )
         throws AssertError
     {
         let url = dependency.url;
@@ -684,12 +705,14 @@ pub class GyllirManager {
         // the lock file is committed: a resolution that only holds on this machine has no place in
         // it, and neither has the absence of the ones the override replaced
         if (self._machineLocal.len != 0us) {
-            utils::log::info("Lock",
-                             "'",
-                             self.namedFile(cwd, defaults::__GYLLIR_LOCK_FILENAME__),
-                             "' is left as it is: the dependencies redeclared by ",
-                             self.quotedNames(self.sortedNames(self._machineLocal)),
-                             " only hold on this machine");
+            utils::log::info(
+                "Lock",
+                "'",
+                self.namedFile(cwd, defaults::__GYLLIR_LOCK_FILENAME__),
+                "' is left as it is: the dependencies redeclared by ",
+                self.quotedNames(self.sortedNames(self._machineLocal)),
+                " only hold on this machine",
+            );
             return;
         }
 
@@ -703,7 +726,7 @@ pub class GyllirManager {
         }
 
         let dmut visited: [[c8] => ()] = copy [];
-        let roots = self.lockRoots(cwd, cfg, alias visited);
+        let roots                      = self.lockRoots(cwd, cfg, alias visited);
 
         merged:.prune(roots);
 
@@ -718,12 +741,14 @@ pub class GyllirManager {
             // the entries an older gyllir wrote that this one drops(see 'LockFile') leave it as it is
             if (self._lock.toToml() == content) { return; }
 
-            utils::log::error("Error",
-                              "'",
-                              self.namedFile(cwd, defaults::__GYLLIR_LOCK_FILENAME__),
-                              "' is out of date with '",
-                              defaults::__GYLLIR_CONFIG_FILENAME__,
-                              "', run 'gyllir update' to bring it up to date");
+            utils::log::error(
+                "Error",
+                "'",
+                self.namedFile(cwd, defaults::__GYLLIR_LOCK_FILENAME__),
+                "' is out of date with '",
+                defaults::__GYLLIR_CONFIG_FILENAME__,
+                "', run 'gyllir update' to bring it up to date",
+            );
             etc::c::process::_yrt_exit(-1);
         }
 
@@ -739,10 +764,12 @@ pub class GyllirManager {
             f:.close();
         } catch {
             _: &FsError => {
-                utils::log::error("Error",
-                                  "failed to write '",
-                                  self.namedFile(cwd, defaults::__GYLLIR_LOCK_FILENAME__),
-                                  "'");
+                utils::log::error(
+                    "Error",
+                    "failed to write '",
+                    self.namedFile(cwd, defaults::__GYLLIR_LOCK_FILENAME__),
+                    "'",
+                );
                 etc::c::process::_yrt_exit(-1);
             }
         }
@@ -829,15 +856,17 @@ pub class GyllirManager {
      *    - .1: the root files to include to compile against the selected targets
      *    - .2: the archives to link against the selected targets
      * */
-    pub fn buildTargets(mut self,
-                        cwd: Path,
-                        args: &Config,
-                        declared: GyllirPackageConfiguration,
-                        selected: [[c8] => ()],
-                        forUnitTest: bool = false,
-                        forDoc: bool = false,
-                        dry: bool = false,
-                        site: [c8] = "")-> ([BuiltTarget], [Path], [Path])
+    pub fn buildTargets(
+        mut self,
+        cwd: Path,
+        args: &Config,
+        declared: GyllirPackageConfiguration,
+        selected: [[c8] => ()],
+        forUnitTest: bool = false,
+        forDoc: bool = false,
+        dry: bool = false,
+        site: [c8] = "",
+    )-> ([BuiltTarget], [Path], [Path])
         throws AssertError, RecursiveDependency
     {
         let key = cwd.normalize().toStr();
@@ -849,8 +878,16 @@ pub class GyllirManager {
 
         self._building[key] = ();
         {
-            self:.buildPackageTargets(cwd, args, declared, selected, forUnitTest-> forUnitTest, forDoc-> forDoc,
-                                      dry-> dry, site-> site)
+            self:.buildPackageTargets(
+                cwd,
+                args,
+                declared,
+                selected,
+                forUnitTest-> forUnitTest,
+                forDoc-> forDoc,
+                dry-> dry,
+                site-> site,
+            )
         } exit {
             self._building:.remove(key);
         }
@@ -859,15 +896,17 @@ pub class GyllirManager {
     /**
      * 'buildTargets', once the package is known not to be built already
      * */
-    prv fn buildPackageTargets(mut self,
-                               cwd: Path,
-                               args: &Config,
-                               declared: GyllirPackageConfiguration,
-                               selected: [[c8] => ()],
-                               forUnitTest: bool,
-                               forDoc: bool,
-                               dry: bool,
-                               site: [c8])-> ([BuiltTarget], [Path], [Path])
+    prv fn buildPackageTargets(
+        mut self,
+        cwd: Path,
+        args: &Config,
+        declared: GyllirPackageConfiguration,
+        selected: [[c8] => ()],
+        forUnitTest: bool,
+        forDoc: bool,
+        dry: bool,
+        site: [c8],
+    )-> ([BuiltTarget], [Path], [Path])
         throws AssertError, RecursiveDependency
     {
         let cfg     = self:.withRunCompiler(cwd, declared);
@@ -898,11 +937,15 @@ pub class GyllirManager {
             }
 
             if (name in selected) {
-                let (b, i, l) = self:.buildPathTarget(cwd, args, p,
-                                                      forUnitTest-> forUnitTest,
-                                                      forDoc-> forDoc,
-                                                      dry-> dry,
-                                                      site-> joinSite(site, name));
+                let (b, i, l) = self:.buildPathTarget(
+                    cwd,
+                    args,
+                    p,
+                    forUnitTest-> forUnitTest,
+                    forDoc-> forDoc,
+                    dry-> dry,
+                    site-> joinSite(site, name),
+                );
                 res ~= b;
                 outIncludes ~= i;
                 outLinks ~= l;
@@ -926,13 +969,15 @@ pub class GyllirManager {
                 // a target another one links is always built as an artifact first: the unittest and
                 // the documentation builds of a target produce nothing to link against
                 if (isLinked) {
-                    let (i, l) = RepoBuilder(cwd, args, cfg, t,
-                                             forUnitTest-> false,
-                                             dry-> dry,
-                                             toolchain-> toolchain).run(alias self,
-                                                                        targetIncludes-> includes,
-                                                                        targetLinks-> links,
-                                                                        hostLinks-> hostLinks);
+                    let (i, l) = RepoBuilder(
+                        cwd,
+                        args,
+                        cfg,
+                        t,
+                        forUnitTest-> false,
+                        dry-> dry,
+                        toolchain-> toolchain,
+                    ).run(alias self, targetIncludes-> includes, targetLinks-> links, hostLinks-> hostLinks);
 
                     builtIncludes[t.name] = i;
                     builtLinks[t.name] = l;
@@ -943,22 +988,24 @@ pub class GyllirManager {
 
                 if (isSelected) {
                     if (forDoc) {
-                        RepoDocBuilder(cwd, args, cfg,
-                                       target-> t,
-                                       site-> siteOf(site, t.name, multiSite),
-                                       toolchain-> toolchain).run(
-                            alias self,
-                            targetIncludes-> includes,
-                            targetLinks-> links
-                        );
+                        RepoDocBuilder(
+                            cwd,
+                            args,
+                            cfg,
+                            target-> t,
+                            site-> siteOf(site, t.name, multiSite),
+                            toolchain-> toolchain,
+                        ).run(alias self, targetIncludes-> includes, targetLinks-> links);
                     } else if (forUnitTest || !hasOwn) {
-                        let (i, l) = RepoBuilder(cwd, args, cfg, t,
-                                                 forUnitTest-> forUnitTest,
-                                                 dry-> dry,
-                                                 toolchain-> toolchain).run(alias self,
-                                                                            targetIncludes-> includes,
-                                                                            targetLinks-> links,
-                                                                            hostLinks-> hostLinks);
+                        let (i, l) = RepoBuilder(
+                            cwd,
+                            args,
+                            cfg,
+                            t,
+                            forUnitTest-> forUnitTest,
+                            dry-> dry,
+                            toolchain-> toolchain,
+                        ).run(alias self, targetIncludes-> includes, targetLinks-> links, hostLinks-> hostLinks);
 
                         if (!hasOwn) {
                             ownIncludes = i;
@@ -989,7 +1036,13 @@ pub class GyllirManager {
      * @throws:
      *    - AssertError: a release build is missing or outdated, or the verification of a target failed
      * */
-    pub fn verifyTargets(mut self, cwd: Path, args: &Config, declared: GyllirPackageConfiguration, selected: [[c8] => ()])
+    pub fn verifyTargets(
+        mut self,
+        cwd: Path,
+        args: &Config,
+        declared: GyllirPackageConfiguration,
+        selected: [[c8] => ()],
+    )
         throws AssertError, RecursiveDependency
     {
         self:.checkWritesQueries(cwd, declared);
@@ -1022,7 +1075,8 @@ pub class GyllirManager {
         let compiler = self:.withRunCompiler(cwd, declared).compiler;
         if (!gyllir::args::compilerWritesQueries(compiler-> compiler)) {
             let version = gyllir::args::compilerVersion(compiler-> compiler);
-            throw copy AssertError("the compiler '" ~ compiler ~ "'" ~ (if (version != "") { " (" ~ version ~ ")" } else { "" })
+            throw copy AssertError("the compiler '" ~ compiler ~ "'"
+                                   ~ (if (version != "") { " (" ~ version ~ ")" } else { "" })
                                    ~ " writes no SMT queries, the verification needs brokkr "
                                    ~ __FIRST_QUERIES_RELEASE__ ~ " or later");
         }
@@ -1034,7 +1088,13 @@ pub class GyllirManager {
      * @throws:
      *    - AssertError: the release build of a target is missing, or is not the one of its sources
      * */
-    pub fn verifiersOf(mut self, cwd: Path, args: &Config, declared: GyllirPackageConfiguration, selected: [[c8] => ()])-> [RepoVerifier]
+    pub fn verifiersOf(
+        mut self,
+        cwd: Path,
+        args: &Config,
+        declared: GyllirPackageConfiguration,
+        selected: [[c8] => ()],
+    )-> [RepoVerifier]
         throws AssertError, RecursiveDependency
     {
         let cfg       = self:.withRunCompiler(cwd, declared);
@@ -1154,7 +1214,7 @@ pub class GyllirManager {
         let dmut res: [[c8] => PathTarget] = copy [];
         if (missing.len == 0us) { return (path, res); }
 
-        let here = canonicalDir(path);
+        let here                   = canonicalDir(path);
         let mut candidates: [Path] = [];
         if let Ok(d) = self._declaring[path.normalize().toStr()] { candidates ~= [d]; }
 
@@ -1215,8 +1275,8 @@ pub class GyllirManager {
     prv fn linkPathTarget(mut self, cwd: Path, args: &Config, p: PathTarget, sub: [c8], dry: bool)-> ([Path], [Path])
         throws AssertError, RecursiveDependency
     {
-        let (dir, conf) = self:.loadPathTarget(cwd, p);
-        let targets     = conf.targets();
+        let (dir, conf)  = self:.loadPathTarget(cwd, p);
+        let targets      = conf.targets();
         let (head, rest) = splitTargetRef(sub);
 
         // a target of a path target of the sub-package: that one is linked, from the sub-package
@@ -1269,14 +1329,16 @@ pub class GyllirManager {
      *    - site: the site the documentation of the sub-package goes to
      * @returns: see 'buildTargets'
      * */
-    prv fn buildPathTarget(mut self,
-                           cwd: Path,
-                           args: &Config,
-                           p: PathTarget,
-                           forUnitTest: bool,
-                           forDoc: bool,
-                           dry: bool,
-                           site: [c8])-> ([BuiltTarget], [Path], [Path])
+    prv fn buildPathTarget(
+        mut self,
+        cwd: Path,
+        args: &Config,
+        p: PathTarget,
+        forUnitTest: bool,
+        forDoc: bool,
+        dry: bool,
+        site: [c8],
+    )-> ([BuiltTarget], [Path], [Path])
         throws AssertError, RecursiveDependency
     {
         let (dir, conf) = self:.loadPathTarget(cwd, p);
@@ -1285,11 +1347,16 @@ pub class GyllirManager {
 
         // the documentation of the sub-package goes to the documentation directory of the package
         let subArgs = if (forDoc) { withDocOutput(args, cwd) } else { args };
-        self:.buildTargets(dir, subArgs, conf, selection,
-                           forUnitTest-> forUnitTest,
-                           forDoc-> forDoc,
-                           dry-> dry,
-                           site-> site)
+        self:.buildTargets(
+            dir,
+            subArgs,
+            conf,
+            selection,
+            forUnitTest-> forUnitTest,
+            forDoc-> forDoc,
+            dry-> dry,
+            site-> site,
+        )
     }
 
     /**
@@ -1329,14 +1396,18 @@ pub class GyllirManager {
      *    - .2: 'args', naming the target of that package the command line names, if any
      *    - .3: the site of the documentation of that package(see 'buildTargets')
      * */
-    pub fn enterNamed(mut self, cwd: Path, cfg: GyllirPackageConfiguration, args: &Config, forDoc: bool = false)
-        -> (Path, GyllirPackageConfiguration, &Config, [c8])
+    pub fn enterNamed(mut self, cwd: Path, cfg: GyllirPackageConfiguration, args: &Config, forDoc: bool = false)-> (
+        Path,
+        GyllirPackageConfiguration,
+        &Config,
+        [c8],
+    )
         throws AssertError
     {
-        let mut pcwd = cwd;
-        let mut pcfg = cfg;
+        let mut pcwd  = cwd;
+        let mut pcfg  = cfg;
         let mut pargs = args;
-        let mut site = "";
+        let mut site  = "";
         while let Ok(Str(value-> name)) = pargs["target"]? {
             let (head, rest) = splitTargetRef(name);
             if let Ok(p) = pcfg.pathTargets()[head] {
@@ -1350,7 +1421,11 @@ pub class GyllirManager {
                 site = joinSite(site, head);
                 pcwd = dir;
                 pcfg = conf;
-                pargs = if (rest == "") { withoutEntry(pargs, "target") } else { withEntry(pargs, "target", copy Str(rest)) };
+                pargs = if (rest == "") {
+                    withoutEntry(pargs, "target")
+                } else {
+                    withEntry(pargs, "target", copy Str(rest))
+                };
             } else {
                 break;
             }
@@ -1368,8 +1443,11 @@ pub class GyllirManager {
      * @returns: the root directory and the configuration of the package the command acts on, and its
      *    arguments, the first naming a target of that package, if any
      * */
-    pub fn enterRun(mut self, cwd: Path, cfg: GyllirPackageConfiguration, args: &Config)
-        -> (Path, GyllirPackageConfiguration, &Config)
+    pub fn enterRun(mut self, cwd: Path, cfg: GyllirPackageConfiguration, args: &Config)-> (
+        Path,
+        GyllirPackageConfiguration,
+        &Config,
+    )
         throws AssertError
     {
         let mut values: [[c8]] = [];
@@ -1379,8 +1457,8 @@ pub class GyllirManager {
             }
         }
 
-        let mut pcwd = cwd;
-        let mut pcfg = cfg;
+        let mut pcwd    = cwd;
+        let mut pcfg    = cfg;
         let mut entered = false;
         while values.len > 0us {
             let (head, rest) = splitTargetRef(values[0]);
@@ -1422,7 +1500,7 @@ pub class GyllirManager {
     prv fn installersOf(mut self, cwd: Path, cfg: GyllirPackageConfiguration, args: &Config)-> [RepoInstaller]
         throws AssertError, RecursiveDependency
     {
-        let all = self:.collectInstallers(cwd, cfg, args);
+        let all                      = self:.collectInstallers(cwd, cfg, args);
         let mut res: [RepoInstaller] = [];
         for i in all if i.hasSomething() {
             res ~= [i];
@@ -1438,7 +1516,7 @@ pub class GyllirManager {
     prv fn collectInstallers(mut self, cwd: Path, cfg: GyllirPackageConfiguration, args: &Config)-> [RepoInstaller]
         throws AssertError, RecursiveDependency
     {
-        let selected = self.selectTargets(cfg, args);
+        let selected              = self.selectTargets(cfg, args);
         let mut targets: [Target] = [];
         for t in self.orderedTargets(cfg, cfg.targets()) if t.name in selected {
             targets ~= [t];
@@ -1590,13 +1668,15 @@ pub class GyllirManager {
 
             self._compilerRelease = release;
         } else if (release != "" && release != self._compilerRelease) {
-            utils::log::warn("Resolving",
-                             cfg.name,
-                             " declares ",
-                             release,
-                             ", it is built with ",
-                             (if (self._compilerRelease != "") { self._compilerRelease } else { self._compiler }),
-                             " like the rest of the package");
+            utils::log::warn(
+                "Resolving",
+                cfg.name,
+                " declares ",
+                release,
+                ", it is built with ",
+                (if (self._compilerRelease != "") { self._compilerRelease } else { self._compiler }),
+                " like the rest of the package",
+            );
         }
 
         let mut res = cfg;
@@ -1620,7 +1700,8 @@ pub class GyllirManager {
             let user = unsafe { env::getVar(defaults::__WASI_SDK_ENV_VAR__) };
             if (user != "") {
                 if (!gyllir::repo::wasi::isComplete(Path(user))) {
-                    throw copy AssertError(defaults::__WASI_SDK_ENV_VAR__ ~ " names '" ~ user ~ "', which is not a wasi-sdk: it lacks one of "
+                    throw copy AssertError(defaults::__WASI_SDK_ENV_VAR__ ~ " names '" ~ user
+                                           ~ "', which is not a wasi-sdk: it lacks one of "
                                            ~ defaults::__WASI_SDK_CLANG__ ~ ", " ~ defaults::__WASI_SDK_AR__ ~ " and "
                                            ~ defaults::__WASI_SDK_LD__ ~ " (unset it to let gyllir install one)");
                 }
@@ -1660,8 +1741,8 @@ pub class GyllirManager {
         throws AssertError
     {
         let release = name ~ " " ~ version;
-        let dir  = self._installer.install(name, version, offline-> self._offline);
-        let link = cwd.push(defaults::__DEPENCY_DIR__).push(defaults::__COMPILER_DEP_NAME__);
+        let dir     = self._installer.install(name, version, offline-> self._offline);
+        let link    = cwd.push(defaults::__DEPENCY_DIR__).push(defaults::__COMPILER_DEP_NAME__);
         {
             let linked = if (isLink(link)) { readLink(link) == dir } else { false };
             if (!linked) {
@@ -1829,7 +1910,13 @@ pub class GyllirManager {
      *    - filters: the filters of the command line
      *    - selections: what the filters select in each target
      * */
-    prv fn checkSelections(self, targets: [BuiltTarget], runners: [RepoRunner], filters: [TestFilter], selections: [TestSelection])
+    prv fn checkSelections(
+        self,
+        targets: [BuiltTarget],
+        runners: [RepoRunner],
+        filters: [TestFilter],
+        selections: [TestSelection],
+    )
         throws AssertError
     {
         for i, f in filters {
@@ -1952,7 +2039,8 @@ pub class GyllirManager {
                 };
 
                 if (!isTarget && !(h in dependencies && t.selects(h))) {
-                    throw copy AssertError("target '" ~ name ~ "' leaves '" ~ h ~ "' to its host, but neither selects a "
+                    throw copy AssertError("target '" ~ name ~ "' leaves '" ~ h
+                                           ~ "' to its host, but neither selects a "
                                            ~ "dependency nor links a target of that name: 'host-provided' names "
                                            ~ "an entry of its 'dependencies' or of its 'targets'");
                 }
@@ -1998,8 +2086,10 @@ pub class GyllirManager {
      *    - includes: the root files produced by the targets already built, by target name
      *    - links: the archives produced by the targets already built, by target name
      * */
-    prv fn gatherTargetArtifacts(self, t: Target, includes: [[c8] => [Path]], links: [[c8] => [Path]])-> ([Path],
-                                                                                                          [Path]) {
+    prv fn gatherTargetArtifacts(self, t: Target, includes: [[c8] => [Path]], links: [[c8] => [Path]])-> (
+        [Path],
+        [Path],
+    ) {
         let mut resIncludes: [Path] = [];
         let mut resLinks: [Path]    = [];
         for d in t.targets {
@@ -2105,20 +2195,23 @@ pub class GyllirManager {
     pub fn sortedNames {T} (self, elements: [[c8] => T])-> [[c8]] {
         let names: [[c8]]       = copy [k for k, _ in elements];
         let mut res: [mut [c8]] = copy names;
-        sorting::sort(alias res, |x, y| {
-            let mut i     = 0us;
-            let mut lower = x.len < y.len;
-            while i < x.len && i < y.len {
-                if (x[i] != y[i]) {
-                    lower = x[i] < y[i];
-                    break;
+        sorting::sort(
+            alias res,
+            |x, y| {
+                let mut i     = 0us;
+                let mut lower = x.len < y.len;
+                while i < x.len && i < y.len {
+                    if (x[i] != y[i]) {
+                        lower = x[i] < y[i];
+                        break;
+                    }
+
+                    i += 1us;
                 }
 
-                i += 1us;
-            }
-
-            lower
-        });
+                lower
+            },
+        );
 
         res
     }
@@ -2171,11 +2264,13 @@ pub class GyllirManager {
      *    - AssertError: 'dependency' selects a target the package does not declare, or one that is
      *      not a library
      * */
-    pub fn selectDependencyTargets(self,
-                                   name: [c8],
-                                   dependency: Dependency,
-                                   targets: [[c8] => Target],
-                                   libTargets: [[c8] => ()])-> [[c8] => ()]
+    pub fn selectDependencyTargets(
+        self,
+        name: [c8],
+        dependency: Dependency,
+        targets: [[c8] => Target],
+        libTargets: [[c8] => ()],
+    )-> [[c8] => ()]
         throws AssertError
     {
         let dmut res: [[c8] => ()] = copy [];
@@ -2195,8 +2290,8 @@ pub class GyllirManager {
                     let why = if (target.type.isStatic()) {
                         ", a static library is only linked by the targets of its own package"
                     } else { "" };
-                    throw copy AssertError("dependency '" ~ name ~ "' links target '" ~ t
-                                           ~ "', which is not a library" ~ why);
+                    throw copy AssertError("dependency '" ~ name ~ "' links target '" ~ t ~ "', which is not a library"
+                                           ~ why);
                 }
 
                 throw copy AssertError("dependency '" ~ name ~ "' links the unknown target '" ~ t ~ "', "
@@ -2227,12 +2322,10 @@ pub class GyllirManager {
      *    - .0: the list of path to the root files of libraries to include
      *    - .1: the list of path to the built libraries to link
      */
-    pub fn resolveDependency(mut self,
-                             args: &Config,
-                             cwd: Path,
-                             name: [c8],
-                             dependency: Dependency,
-                             dry: bool)-> ([Path], [Path])
+    pub fn resolveDependency(mut self, args: &Config, cwd: Path, name: [c8], dependency: Dependency, dry: bool)-> (
+        [Path],
+        [Path],
+    )
         throws RecursiveDependency
     {
         if (dependency.url in self._depPackages) {
@@ -2249,9 +2342,20 @@ pub class GyllirManager {
                 // has to suit this package as well
                 if (!dependency.version.pass(r._0)) {
                     let dmut msg = copy StringStream();
-                    msg:.write("dependency '", name, "' is resolved at ", r._0[], " for '", r._2, "', which '",
-                               cwd.toStr(), "' refuses(", dependency.version, "): a package and the sub-packages of ",
-                               "its path targets share their dependencies, their versions have to agree");
+                    msg:.write(
+                        "dependency '",
+                        name,
+                        "' is resolved at ",
+                        r._0[],
+                        " for '",
+                        r._2,
+                        "', which '",
+                        cwd.toStr(),
+                        "' refuses(",
+                        dependency.version,
+                        "): a package and the sub-packages of ",
+                        "its path targets share their dependencies, their versions have to agree",
+                    );
                     throw copy AssertError(msg[]);
                 }
 
@@ -2261,7 +2365,6 @@ pub class GyllirManager {
                 self._resolvedDirs[depPath.toStr()] = (v, h, cwd.toStr());
                 (c, v, h)
             };
-
 
             // the override of a local dependency is read, its checkout belongs to the user just as
             // the override does; the one of a cloned dependency was committed by mistake, from
@@ -2286,8 +2389,8 @@ pub class GyllirManager {
 
             // the path targets of the dependency it links: the ones its 'link-targets' names
             // ('engine', 'engine.render'), or every one of them when it names none
-            let mut pathRefs: [[c8]]   = [];
-            let mut localRefs: [[c8]]  = [];
+            let mut pathRefs: [[c8]]  = [];
+            let mut localRefs: [[c8]] = [];
             if (dependency.targets.len == 0us) {
                 pathRefs = self.sortedNames(conf.pathTargets());
             } else {
@@ -2297,12 +2400,14 @@ pub class GyllirManager {
             }
 
             if (libTargets.len == 0us && pathRefs.len == 0us) {
-                utils::log::error("Resolving",
-                                  "dependency '",
-                                  name,
-                                  "' at '",
-                                  dependency.url.path.toStr(),
-                                  "' declares no library target, only a library can be linked into a package");
+                utils::log::error(
+                    "Resolving",
+                    "dependency '",
+                    name,
+                    "' at '",
+                    dependency.url.path.toStr(),
+                    "' declares no library target, only a library can be linked into a package",
+                );
                 etc::c::process::_yrt_exit(-1);
                 panic;
             }
@@ -2312,20 +2417,24 @@ pub class GyllirManager {
             } else if (libTargets.len == 0us) {
                 copy []
             } else {
-                self.selectDependencyTargets(name,
-                                             Dependency(dependency.version, dependency.url, targets-> localRefs),
-                                             conf.targets(),
-                                             libTargets)
+                self.selectDependencyTargets(
+                    name,
+                    Dependency(dependency.version, dependency.url, targets-> localRefs),
+                    conf.targets(),
+                    libTargets,
+                )
             };
 
             if (selectedTargets.len == 0us && pathRefs.len == 0us) {
-                utils::log::error("Resolving",
-                                  "dependency '",
-                                  name,
-                                  "' at '",
-                                  dependency.url.path.toStr(),
-                                  "' declares no library target, its shared ones are only linked when its "
-                                  ~ "'link-targets' names them");
+                utils::log::error(
+                    "Resolving",
+                    "dependency '",
+                    name,
+                    "' at '",
+                    dependency.url.path.toStr(),
+                    "' declares no library target, its shared ones are only linked when its "
+                    ~ "'link-targets' names them",
+                );
                 etc::c::process::_yrt_exit(-1);
                 panic;
             }
@@ -2371,34 +2480,42 @@ pub class GyllirManager {
                 };
 
                 if (versions.len != 0us) {
-                    utils::log::error("Resolving",
-                                      "dependency '",
-                                      name,
-                                      "' could not be checked out at ",
-                                      dependency.version,
-                                      ": ",
-                                      utils::errors::singleLine(g.msg));
+                    utils::log::error(
+                        "Resolving",
+                        "dependency '",
+                        name,
+                        "' could not be checked out at ",
+                        dependency.version,
+                        ": ",
+                        utils::errors::singleLine(g.msg),
+                    );
                     utils::log::info("", "available versions are: ", copy [c._0[] for c in versions]);
                 } else if (dependency.url.type == UrlType::LOCAL) {
-                    utils::log::error("Resolving",
-                                      "dependency '",
-                                      name,
-                                      "' at '",
-                                      dependency.url.path.toStr(),
-                                      "' is not a usable git repository: ",
-                                      utils::errors::singleLine(g.msg));
-                    utils::log::info("",
-                                     "a local dependency is checked out at the version matching ",
-                                     dependency.version,
-                                     ", so it has to be a git repository");
+                    utils::log::error(
+                        "Resolving",
+                        "dependency '",
+                        name,
+                        "' at '",
+                        dependency.url.path.toStr(),
+                        "' is not a usable git repository: ",
+                        utils::errors::singleLine(g.msg),
+                    );
+                    utils::log::info(
+                        "",
+                        "a local dependency is checked out at the version matching ",
+                        dependency.version,
+                        ", so it has to be a git repository",
+                    );
                 } else {
-                    utils::log::error("Resolving",
-                                      "dependency '",
-                                      name,
-                                      "' could not be fetched from '",
-                                      dependency.url.path.toStr(),
-                                      "': ",
-                                      utils::errors::singleLine(g.msg));
+                    utils::log::error(
+                        "Resolving",
+                        "dependency '",
+                        name,
+                        "' could not be fetched from '",
+                        dependency.url.path.toStr(),
+                        "': ",
+                        utils::errors::singleLine(g.msg),
+                    );
                 }
 
                 etc::c::process::_yrt_exit(-1);
@@ -2434,8 +2551,11 @@ pub class GyllirManager {
      *    - .1: the version it was checked out at
      *    - .2: the commit it was checked out at, "" for a 'local:' dependency
      * */
-    prv fn fetchDependency(mut self, cwd: Path, depPath: Path, name: [c8], dependency: Dependency)
-        -> (bool, Version, [c8])
+    prv fn fetchDependency(mut self, cwd: Path, depPath: Path, name: [c8], dependency: Dependency)-> (
+        bool,
+        Version,
+        [c8],
+    )
         throws GitError, FsError, AssertError
     {
         utils::log::info("Resolving", "dependency ", name, " to ", depPath.toStr());
@@ -2456,8 +2576,14 @@ pub class GyllirManager {
                 // the clone of the git url the dependency had until now(an override taking it
                 // from a local checkout instead): the link would be made inside it, and the
                 // clone built in place of the checkout
-                utils::log::info("Resolving", "dependency ", name, " now comes from ", dependency.url.toStr(),
-                                 ", its clone is replaced by a link");
+                utils::log::info(
+                    "Resolving",
+                    "dependency ",
+                    name,
+                    " now comes from ",
+                    dependency.url.toStr(),
+                    ", its clone is replaced by a link",
+                );
                 removeDir(depPath, recursive-> true);
             }
 
@@ -2468,8 +2594,14 @@ pub class GyllirManager {
             // the link to the local checkout the dependency had until now: following it would
             // re-point the remote of the user's own checkout, only the link goes
             if isLink(depPath) {
-                utils::log::info("Resolving", "dependency ", name, " now comes from ", dependency.url.toStr(),
-                                 ", its link is replaced by a clone");
+                utils::log::info(
+                    "Resolving",
+                    "dependency ",
+                    name,
+                    " now comes from ",
+                    dependency.url.toStr(),
+                    ", its link is replaced by a clone",
+                );
                 removeFsEntry(depPath);
             }
 
@@ -2535,11 +2667,13 @@ pub class GyllirManager {
      *    - AssertError: '--locked' forbids resolving a dependency the lock file does not pin, or a
      *      pinned commit is no longer offered by its remote
      * */
-    prv fn checkoutDependency(mut self,
-                              gM: GitManager,
-                              name: [c8],
-                              dependency: Dependency,
-                              locked: (LockedPackage)?)-> (Version, [c8])
+    prv fn checkoutDependency(
+        mut self,
+        gM: GitManager,
+        name: [c8],
+        dependency: Dependency,
+        locked: (LockedPackage)?,
+    )-> (Version, [c8])
         throws GitError, FsError, AssertError
     {
         if let Ok(l) = locked {
@@ -2551,13 +2685,15 @@ pub class GyllirManager {
             }
         } else if (self._lockedMode) {
             let dmut msg = copy StringStream();
-            msg:.write("dependency '",
-                       name,
-                       "' is not locked at a version matching ",
-                       dependency.version,
-                       " by '",
-                       defaults::__GYLLIR_LOCK_FILENAME__,
-                       "', run 'gyllir update' to lock it");
+            msg:.write(
+                "dependency '",
+                name,
+                "' is not locked at a version matching ",
+                dependency.version,
+                " by '",
+                defaults::__GYLLIR_LOCK_FILENAME__,
+                "', run 'gyllir update' to lock it",
+            );
 
             throw copy AssertError(msg[]);
         }
@@ -2613,11 +2749,13 @@ pub class GyllirManager {
      *      version filter, the way 'gyllir update' does
      * @returns: the version the dependency was left checked out at
      * */
-    fn selectDependencyVersion(mut self,
-                               gM: GitManager,
-                               dependency: Dependency,
-                               name: [c8] = "",
-                               force: bool = false)-> Version
+    fn selectDependencyVersion(
+        mut self,
+        gM: GitManager,
+        dependency: Dependency,
+        name: [c8] = "",
+        force: bool = false,
+    )-> Version
         throws GitError, FsError, AssertError
     {
         // No need to fetch or swith if current branch pass the dependency version filter
@@ -2905,8 +3043,8 @@ pub fn localCheckout(cwd: Path, name: [c8], url: Url)-> Path
         let from = if (url.path.isAbsolute()) { "" } else {
             " ('" ~ url.toStr() ~ "' is read from the directory of the package declaring it)"
         };
-        throw copy AssertError("dependency '" ~ name ~ "' is taken from '" ~ dir.toStr()
-                               ~ "', which is not a directory" ~ from);
+        throw copy AssertError("dependency '" ~ name ~ "' is taken from '" ~ dir.toStr() ~ "', which is not a directory"
+                               ~ from);
     }
 
     dir

@@ -1,9 +1,8 @@
 in loader;
 
 use gyllir::doc::types::_;
-use gyllir::doc::symbols::{_, template_::_};
-
 use gyllir::doc::comment::utf;
+use gyllir::doc::symbols::{_, template_::_};
 
 use std::config;
 
@@ -120,7 +119,7 @@ pub record SymbolLoader {
                 Str(value-> "inline") => { result.isInline = true; }
                 Str(value-> "yield")  => { result.isYield = true; }
                 Str(value-> "async")  => { result.isAsync = true; }
-                _ => {}
+                _                     => {}
             }
         }
 
@@ -148,7 +147,7 @@ pub record SymbolLoader {
         if let Ok(attrs: &Array) = func["attributes"]? {
             for a in attrs[] match a {
                 Str(value-> "unsafe") => { result.isUnsafe = true; }
-                _ => {}
+                _                     => {}
             }
         }
 
@@ -173,7 +172,7 @@ pub record SymbolLoader {
                 Str(value-> "abstract") => { result.isEmpty = true; }
                 Str(value-> "yield")    => { result.isYield = true; }
                 Str(value-> "async")    => { result.isAsync = true; }
-                _ => {}
+                _                       => {}
             }
         }
 
@@ -745,7 +744,7 @@ pub record SymbolLoader {
             Str(value-> "of" | "over" | "impl") => return self.loadTemplateOfVarParam(param);
             Str(value-> "class" | "record" | "entity" | "tuple" | "alias") => return self.loadTemplateVarParam(param);
             Str(value-> "variadic") => return self.loadTemplateVariadicParam(param);
-            _ => {}
+            _                                                              => {}
         }
 
         self.loadTemplateAnyParam(param)
@@ -850,19 +849,19 @@ pub record SymbolLoader {
             Str(value-> "record")   => { return self.loadClassType(ty, mutability, isRecord-> true); }
             Str(value-> "entity")   => { return self.loadClassType(ty, mutability, isEntity-> true); }
             Str(value-> "trait")    => { return self.loadClassType(ty, mutability, isTrait-> true); }
-            Str(value-> "union")    => {
+            Str(value-> "union") => {
                 return self.loadClassType(ty, mutability, isRecord-> self.isTrue(ty, "record"), isUnion-> true);
             }
-            Str(value-> "yield")    => { return self.loadGeneratorType(ty, "yield", mutability); }
-            Str(value-> "async")    => { return self.loadGeneratorType(ty, "async", mutability); }
-            Str(value-> "future")   => { return self.loadGeneratorType(ty, "future", mutability); }
-            Str(value-> "enum")     => { return self.loadEnumType(ty, mutability); }
-            Str(value-> "option")   => { return self.loadOptionType(ty, mutability); }
-            Str(value-> "pointer")  => { return self.loadPointerType(ty, mutability); }
-            Str(value-> "range")    => { return self.loadRangeType(ty, mutability); }
-            Str(value-> "slice")    => { return self.loadSliceType(ty, mutability); }
-            Str(value-> "tuple")    => { return self.loadTupleType(ty, mutability); }
-            Str(value-> "map")      => { return self.loadMapType(ty, mutability); }
+            Str(value-> "yield")   => { return self.loadGeneratorType(ty, "yield", mutability); }
+            Str(value-> "async")   => { return self.loadGeneratorType(ty, "async", mutability); }
+            Str(value-> "future")  => { return self.loadGeneratorType(ty, "future", mutability); }
+            Str(value-> "enum")    => { return self.loadEnumType(ty, mutability); }
+            Str(value-> "option")  => { return self.loadOptionType(ty, mutability); }
+            Str(value-> "pointer") => { return self.loadPointerType(ty, mutability); }
+            Str(value-> "range")   => { return self.loadRangeType(ty, mutability); }
+            Str(value-> "slice")   => { return self.loadSliceType(ty, mutability); }
+            Str(value-> "tuple")   => { return self.loadTupleType(ty, mutability); }
+            Str(value-> "map")     => { return self.loadMapType(ty, mutability); }
             Str(value-> "scalar") => {
                 let name = if let Ok(Str(value-> name)) = ty["name"]? {
                     name
@@ -994,8 +993,15 @@ pub record SymbolLoader {
     /**
      * Load the configuration of a class/struct/record type
      * */
-    fn loadClassType(self, d: &Dict, mutability: [c8], isEntity: bool = false, isRecord: bool = false,
-                     isTrait: bool = false, isUnion: bool = false)-> &Type {
+    fn loadClassType(
+        self,
+        d: &Dict,
+        mutability: [c8],
+        isEntity: bool = false,
+        isRecord: bool = false,
+        isTrait: bool = false,
+        isUnion: bool = false,
+    )-> &Type {
         let name = if let Ok(Str(value-> name)) = d["name"]? {
             name
         } else { "" };
@@ -1004,8 +1010,15 @@ pub record SymbolLoader {
             if (m == "dmut") { true } else { false }
         } else { false };
 
-        copy ClassType(name, mutability, innerMut, isEntity-> isEntity, isRecord-> isRecord,
-                       isTrait-> isTrait, isUnion-> isUnion)
+        copy ClassType(
+            name,
+            mutability,
+            innerMut,
+            isEntity-> isEntity,
+            isRecord-> isRecord,
+            isTrait-> isTrait,
+            isUnion-> isUnion,
+        )
     }
 
     /**
@@ -1089,10 +1102,12 @@ pub record SymbolLoader {
     /**
      * Load the standard information of a symbol
      * */
-    fn loadStandard(self, cfg: &Config, defaultProtection: Protection = Protection::PRV)-> ([c8],
-                                                                                            [c8],
-                                                                                            Location,
-                                                                                            Protection) {
+    fn loadStandard(self, cfg: &Config, defaultProtection: Protection = Protection::PRV)-> (
+        [c8],
+        [c8],
+        Location,
+        Protection,
+    ) {
         if let doc: &Dict = cfg {
             let name = if let Ok(Str(value-> name)) = doc["name"]? {
                 name
