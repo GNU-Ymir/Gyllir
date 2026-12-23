@@ -122,7 +122,7 @@ calls `run()`; every sub-command is dispatched and implemented from there.
     of a later gyllir is refused for that reason rather than for an entry this one does not know, and
     only listed in `warnings` on another one, unless its manifest does not read; an earlier major is a
     warning; written by `gyllir init`), `package-root`/`test-root`, `BuildType` (`type.yr`, executable/library/shared/static: a `static` target is the `.a` of what gyllir
-    does not build, never linked by a package), the optional `registry`
+    does not build, linked by the targets of its own package only), the optional `registry`
     `Url` (the repository the doc pages link their sources to, invalid when undeclared), `Version`, authors, C `libraries`, `DependencyList`, `CustomCommandList`.
     The top level `output-dir` is not exclusive with `[targets.*]`: `targets()` hands each target
     the command line's `--output-dir` (`setOutputDirOverride`, never serialized, set by `manager.yr`
@@ -289,7 +289,7 @@ calls `run()`; every sub-command is dispatched and implemented from there.
     (`librariesChanged`). A doc build or a dry run never asks the compiler. A `static` target compiles
     every `.ylib` it links into its object, which `finalizeStatic` archives with its C objects into a
     real `lib<output>.a` (`ar`), the std lib and the C libraries left to the program linking it; it hands
-    what it links through, like an executable.
+    its archive to the targets of its package linking it, then what it links but the `.ylib`s it holds.
   - `verifier.yr` — `RepoVerifier`: `gyllir verify`, run by `manager.yr`'s `verifyTargets` on the
     release build only, with a compiler writing SMT queries
     (`checkWritesQueries`: brokkr from `__FIRST_QUERIES_RELEASE__` on, told by its `--help`, since a brokkr

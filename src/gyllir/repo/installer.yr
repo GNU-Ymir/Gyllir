@@ -3,8 +3,9 @@ in installer;
 use gyllir::config::_;
 use gyllir::repo::manager;
 
-use std::{config, config::toml, stream};
-use std::fs;
+use std::{fs, stream};
+use std::config;
+use std::config::toml;
 
 /**
  * A command line 'gyllir install' runs
@@ -187,7 +188,7 @@ pub record RepoInstaller {
         let mut res: [InstallStep] = [];
         for entry in self._cfg.install.sorted() {
             let (name, c) = entry;
-            let origin = "[install." ~ name ~ "]";
+            let origin    = "[install." ~ name ~ "]";
             let (lines, cwd) = {
                 self._cfg.expandInstallCommand(c, self._prefix.toStr())
             } catch {
@@ -228,7 +229,10 @@ pub record RepoInstaller {
      * @returns: the file recording what a default install installed
      * */
     pub fn recordFile(self)-> Path {
-        self._prefix.push(defaults::__INSTALL_RECORD_DIR__).push(self._cfg.name).addExtension(defaults::__TOML_EXTENSION__)
+        self._prefix
+            .push(defaults::__INSTALL_RECORD_DIR__)
+            .push(self._cfg.name)
+            .addExtension(defaults::__TOML_EXTENSION__)
     }
 
     /*!
@@ -300,8 +304,8 @@ pub record RepoInstaller {
 
             if (!succ) {
                 if (s.raw != "") {
-                    throw copy AssertError("command line '" ~ s.raw ~ "' of '" ~ s.origin ~ "' failed, the lines after it "
-                                           ~ "were not run");
+                    throw copy AssertError("command line '" ~ s.raw ~ "' of '" ~ s.origin
+                                           ~ "' failed, the lines after it " ~ "were not run");
                 }
 
                 throw copy AssertError("failed to install " ~ s.origin ~ ": " ~ s.display());
@@ -350,13 +354,19 @@ pub record RepoInstaller {
         let mut res: [InstallStep] = [];
         for t in self._targets if isInstalled(t) {
             let file = installedFileName(t);
-            let mode = if (t.type.isStatic()) { defaults::__INSTALL_DATA_MODE__ } else { defaults::__INSTALL_EXEC_MODE__ };
-            let argv = copy [defaults::__INSTALL_COMMAND__,
-                             "-D",
-                             "-m",
-                             mode,
-                             t.artifactPath(self._cwd, file).toStr(),
-                             self.installDir(t).push(file).toStr()];
+            let mode = if (t.type.isStatic()) {
+                defaults::__INSTALL_DATA_MODE__
+            } else {
+                defaults::__INSTALL_EXEC_MODE__
+            };
+            let argv = copy [
+                defaults::__INSTALL_COMMAND__,
+                "-D",
+                "-m",
+                mode,
+                t.artifactPath(self._cwd, file).toStr(),
+                self.installDir(t).push(file).toStr(),
+            ];
 
             res ~= [InstallStep("target '" ~ t.name ~ "'", "", argv, self._cwd)];
         }
@@ -392,8 +402,13 @@ pub record RepoInstaller {
         utils::log::info("Recorded", "the installed files in ", file.toStr());
     } catch {
         e: &FsError => {
-            utils::log::warn("Installing", "could not record the installed files in ", self.recordFile().toStr(), ": ",
-                             e.msg);
+            utils::log::warn(
+                "Installing",
+                "could not record the installed files in ",
+                self.recordFile().toStr(),
+                ": ",
+                e.msg,
+            );
         }
     }
 }

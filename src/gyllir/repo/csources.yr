@@ -152,12 +152,12 @@ pub record CSourceBuilder {
         // the sources are dealt round robin to at most '_nbThreads' threads, each compiling its own
         // one after the other, and stopping at the first that fails
         let threads = if (self._nbThreads == 0u32) { 1us } else { cast!usize(self._nbThreads) };
-        let nb      = if (threads < srcs.len) { threads } else { srcs.len };
+        let nb                               = if (threads < srcs.len) { threads } else { srcs.len };
         let mut workers: [mut future-> bool] = [];
         for t in 0us .. nb {
             let mut mySrcs: [Path] = [];
             let mut myObjs: [Path] = [];
-            let mut i = t;
+            let mut i              = t;
             while i < srcs.len {
                 mySrcs ~= [srcs[i]];
                 myObjs ~= [objs[i]];

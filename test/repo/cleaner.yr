@@ -2,7 +2,9 @@ use ::repo::fixture;
 use gyllir::config::_;
 use gyllir::repo::cleaner;
 
-use std::{config, config::json, fs};
+use std::fs;
+use std::config;
+use std::config::json;
 
 __test clean_doc_removes_doc_directory {
     // cleanDoc() removes the "__doc" directory under the repo's cwd
@@ -28,12 +30,7 @@ __test clean_outputs_removes_target_and_executable {
     let targetDir = dir.push(".target");
     fs::createDir(targetDir);
 
-    let cfg = GyllirPackageConfiguration("myexe",
-                                         "MIT",
-                                         "d",
-                                         BuildType("executable"),
-                                         Version(1u32, 0u32, 0u32),
-                                         []);
+    let cfg = GyllirPackageConfiguration("myexe", "MIT", "d", BuildType("executable"), Version(1u32, 0u32, 0u32), []);
 
     let exePath = dir.push("myexe");
     let dmut ef = File::create(exePath, write-> true);
@@ -57,12 +54,7 @@ __test clean_outputs_removes_library_archive {
     // For a library config, cleanOutputs() removes "lib<name>.ylib" and "lib<name>.a" instead of a
     // bare executable
     let dir = fs::tempDirectory(prefix-> "gyllir_cleaner_test_");
-    let cfg = GyllirPackageConfiguration("mylib",
-                                         "MIT",
-                                         "d",
-                                         BuildType("library"),
-                                         Version(1u32, 0u32, 0u32),
-                                         []);
+    let cfg = GyllirPackageConfiguration("mylib", "MIT", "d", BuildType("library"), Version(1u32, 0u32, 0u32), []);
 
     let libPath  = dir.push("libmylib.a");
     let ylibPath = dir.push("libmylib.ylib");

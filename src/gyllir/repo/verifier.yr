@@ -93,7 +93,12 @@ pub record RepoVerifier {
 
         let queriesDir = cacheDir.push(defaults::__QUERIES_DIR__);
         self.resetDir(queriesDir);
-        if (!context.runProcess(self._cfg.compiler, self.queryOptions(inputs, queriesDir), cwd-> self._cwd, verbose-> self._verbose)) {
+        if (!context.runProcess(
+            self._cfg.compiler,
+            self.queryOptions(inputs, queriesDir),
+            cwd-> self._cwd,
+            verbose-> self._verbose,
+        )) {
             throw copy AssertError(self.context() ~ "the compiler failed to write the queries of its YILs");
         }
 
@@ -102,7 +107,8 @@ pub record RepoVerifier {
         {
             if (!fs::isDir(proofsDir)) { fs::createDir(proofsDir, recursive-> true); }
         } catch {
-            err: &FsError => throw copy AssertError(self.context() ~ "failed to create '" ~ proofsDir.toStr() ~ "': " ~ err.msg);
+            err: &FsError => throw copy AssertError(self.context() ~ "failed to create '" ~ proofsDir.toStr() ~ "': "
+                                                    ~ err.msg);
         }
 
         self.pruneProofs(proofsDir, hashes);
@@ -111,17 +117,27 @@ pub record RepoVerifier {
 
         let provenDir = cacheDir.push(defaults::__YIL_PROVEN_DIR__);
         self.resetDir(provenDir);
-        let success = context.runProcess(self._cfg.compiler, self.proofOptions(inputs, proofsDir, provenDir),
-                                         cwd-> self._cwd, verbose-> self._verbose);
+        let success = context.runProcess(
+            self._cfg.compiler,
+            self.proofOptions(inputs, proofsDir, provenDir),
+            cwd-> self._cwd,
+            verbose-> self._verbose,
+        );
         if (!success) {
-            { fs::removeDir(provenDir, recursive-> true); } catch { _ => {} }
+            { fs::removeDir(provenDir, recursive-> true); } catch {
+                _ => {}
+            }
             throw copy AssertError(self.context() ~ "the solver finds values failing obligations of the target");
         }
 
         let changed = self.replaceYILs(inputs, yilDir, unverifiedDir, provenDir);
-        { fs::removeDir(provenDir, recursive-> true); } catch { _ => {} }
+        { fs::removeDir(provenDir, recursive-> true); } catch {
+            _ => {}
+        }
         if (changed) {
-            { fs::removeFile(builder.objectFileOf(cacheDir, context:.writesLibraryOfYIL(self._cfg.compiler))); } catch { _ => {} }
+            { fs::removeFile(builder.objectFileOf(cacheDir, context:.writesLibraryOfYIL(self._cfg.compiler))); } catch {
+                _ => {}
+            }
         }
 
         changed
@@ -156,7 +172,9 @@ pub record RepoVerifier {
         for n in sort(copy names, |x, y| => x < y) {
             let kept = unverifiedDir.push(n);
             let file = if (fs::isFile(kept)) { kept } else { yilDir.push(n) };
-            if ({ fs::fileSize(file).bytes } catch { _ => 0us }) != 0us {
+            if ({ fs::fileSize(file).bytes } catch {
+                    _ => 0us
+                }) != 0us {
                 res ~= [file];
             }
         }
@@ -211,7 +229,12 @@ pub record RepoVerifier {
         let mut removed = 0us;
         for p in self.listFiles(proofsDir, defaults::__PROOF_EXTENSION__) {
             if (p.stripExtension().file() !in used) {
-                { fs::removeFile(p); removed += 1us; } catch { _ => {} }
+                {
+                    fs::removeFile(p);
+                    removed += 1us;
+                } catch {
+                    _ => {}
+                }
             }
         }
 
@@ -228,7 +251,7 @@ pub record RepoVerifier {
     prv fn solveMissing(self, queriesDir: Path, proofsDir: Path, hashes: [[c8]])
         throws AssertError
     {
-        let mut missing: [[c8]]  = [];
+        let mut missing: [[c8]]                  = [];
         let mut unknowns: [([c8], SolverAnswer)] = [];
         for h in hashes {
             if let Ok(p) = solver::readProof(proofsDir, h) {
@@ -240,14 +263,14 @@ pub record RepoVerifier {
 
         if (missing.len == 0us && unknowns.len == 0us) { return; }
 
-        let found = solver::findSolver(self._cfg.verify);
+        let found    = solver::findSolver(self._cfg.verify);
         let mut todo = missing;
         if let Ok(s) = found {
             for u in unknowns if s.retries(u._1) { todo ~= [u._0]; }
             if (todo.len == 0us) { return; }
 
             utils::log::info("Solving", todo.len, " queries of target ", self._target.name, " with ", s.version);
-            let blocks = cut(todo, self._nbThreads);
+            let blocks                            = cut(todo, self._nbThreads);
             let mut workers: [mut future-> usize] = [];
             for b in blocks if b.len != 0us {
                 workers ~= copy [spawn self.solveBlock(s, queriesDir, proofsDir, b)];
@@ -256,8 +279,14 @@ pub record RepoVerifier {
             let mut failed = 0us;
             for i in 0us .. workers.len { failed += workers[i].value; }
             if (failed != 0us) {
-                utils::log::warn("Warning", "the solver answered no verdict to ", failed, " queries of target ",
-                                 self._target.name, ", their goals keep their run-time checks");
+                utils::log::warn(
+                    "Warning",
+                    "the solver answered no verdict to ",
+                    failed,
+                    " queries of target ",
+                    self._target.name,
+                    ", their goals keep their run-time checks",
+                );
             }
         } else if (missing.len != 0us) {
             throw copy AssertError(self.context() ~ "no SMT solver is found to prove its goals: install z3 or cvc5, "
@@ -272,7 +301,9 @@ pub record RepoVerifier {
     prv fn solveBlock(self, s: SmtSolver, queriesDir: Path, proofsDir: Path, hashes: [[c8]])-> usize {
         let mut failed = 0us;
         for h in hashes {
-            let query = { fs::readFile(queriesDir.push(h).addExtension(defaults::__SMT_QUERY_EXTENSION__)) } catch { _ => "" };
+            let query = { fs::readFile(queriesDir.push(h).addExtension(defaults::__SMT_QUERY_EXTENSION__)) } catch {
+                _ => ""
+            };
             if let Ok(answer) = s.solve(query) {
                 if (self._verbose) { utils::log::info("Solved", h, " ", answer.answer); }
                 {
@@ -301,8 +332,8 @@ pub record RepoVerifier {
             if (p.answer == "unsat") { proven += 1us; }
         }
 
-        std::conv::to!{[c8]}(proven) ~ " of the " ~ std::conv::to!{[c8]}(hashes.len) ~ " goals of target "
-            ~ self._target.name ~ ", " ~ std::conv::to!{[c8]}(hashes.len - proven) ~ " not proven"
+        std::conv::to!{[c8]} (proven) ~ " of the " ~ std::conv::to!{[c8]} (hashes.len) ~ " goals of target "
+        ~ self._target.name ~ ", " ~ std::conv::to!{[c8]} (hashes.len - proven) ~ " not proven"
     }
 
     /**
@@ -362,7 +393,7 @@ pub record RepoVerifier {
             for entry in fs::readDir(dir) {
                 match entry {
                     FsEntry(path-> p, kind-> FsEntryKind::FILE) if (p.extension() == extension) => { res ~= [p]; }
-                    _ => {}
+                    _                                                                           => {}
                 }
             }
         } catch {
@@ -382,7 +413,8 @@ pub record RepoVerifier {
             if (fs::isDir(dir)) { fs::removeDir(dir, recursive-> true); }
             fs::createDir(dir, recursive-> true);
         } catch {
-            err: &FsError => throw copy AssertError(self.context() ~ "failed to reset '" ~ dir.toStr() ~ "': " ~ err.msg);
+            err: &FsError => throw copy AssertError(self.context() ~ "failed to reset '" ~ dir.toStr() ~ "': "
+                                                    ~ err.msg);
         }
     }
 
@@ -398,7 +430,7 @@ pub record RepoVerifier {
  * @returns: 'list' cut in 'n' blocks of about the same length
  * */
 fn cut(list: [[c8]], n: u32)-> [[[c8]]] {
-    let nb = if (n == 0u32) { 1us } else { cast!usize(n) };
+    let nb                = if (n == 0u32) { 1us } else { cast!usize(n) };
     let mut res: [[[c8]]] = [];
     for i in 0us .. nb {
         let mut block: [[c8]] = [];

@@ -42,12 +42,15 @@ __test env_file_unquotes_values {
 
 __test env_file_rejects_malformed_lines {
     // A line that is not an assignment, or assigns no variable name, is reported with its number
-    assert(parseError("A=1\nnot an assignment") == "in '.env', line 2, expected 'KEY=VALUE'",
-           "a line without '=' should be rejected");
-    assert(parseError("1A=x") == "in '.env', line 1, '1A' is not a variable name",
-           "a name starting with a digit should be rejected");
-    assert(parseError("\n=x") == "in '.env', line 2, '' is not a variable name",
-           "an empty name should be rejected");
+    assert(
+        parseError("A=1\nnot an assignment") == "in '.env', line 2, expected 'KEY=VALUE'",
+        "a line without '=' should be rejected",
+    );
+    assert(
+        parseError("1A=x") == "in '.env', line 1, '1A' is not a variable name",
+        "a name starting with a digit should be rejected",
+    );
+    assert(parseError("\n=x") == "in '.env', line 2, '' is not a variable name", "an empty name should be rejected");
 }
 
 __test env_file_missing_is_reported {

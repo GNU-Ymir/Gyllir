@@ -1,10 +1,8 @@
-use gyllir::doc::{types::_, types::array, types::class_, types::enum_, types::fptr, types::map, types::option, types::pointer, types::range, types::scalar, types::slice, types::tuple};
+use gyllir::doc::{loader, reexport, types::_, types::array, types::class_, types::enum_, types::fptr, types::map, types::option, types::pointer, types::range, types::scalar, types::slice, types::tuple};
 use gyllir::doc::html::body;
-use gyllir::doc::{loader, reexport};
 use gyllir::doc::symbols::{_, class_, ctor, def_, enum_, function, global, macro_, method, module, template_::_, template_::var, trait_, variable};
 
-use std::stream;
-use std::config::{_, json};
+use std::{config::_, config::json, stream};
 
 fn dump(mod_: &Module)-> [c8] {
     let body        = copy HtmlBody("MyProject", mod_);
@@ -27,7 +25,7 @@ __test bare_function_declaration {
            ~ "    <span class=\"y_symbol_name symbol-link\">foo</span>\n" ~ "    \n" ~ "  </summary>\n"
            ~ "  <div class=\"declaration-content\" id=\"foo-content\"><pre><code class=\"language-ymir\">pub fn foo()-> </code></pre>\n"
            ~ "</div>\n" ~ "</details>\n",
-        "unexpected html for a bare function"
+        "unexpected html for a bare function",
     );
 }
 
@@ -45,7 +43,7 @@ __test global_default_type {
            ~ "    <span class=\"y_symbol_name symbol-link\">MAX</span>\n" ~ "    \n" ~ "  </summary>\n"
            ~ "  <div class=\"declaration-content\" id=\"MAX-content\"><pre><code class=\"language-ymir\">pub lazy MAX</code></pre>\n"
            ~ "</div>\n" ~ "</details>\n",
-        "unexpected html for a global with no type"
+        "unexpected html for a global with no type",
     );
 }
 
@@ -65,7 +63,7 @@ __test type_alias_def {
            ~ "    <span class=\"y_symbol_name symbol-link\">MyInt</span>\n" ~ "    \n" ~ "  </summary>\n"
            ~ "  <div class=\"declaration-content\" id=\"MyInt-content\"><pre><code class=\"language-ymir\">pub def MyInt: i32</code></pre>\n"
            ~ "</div>\n" ~ "</details>\n",
-        "unexpected html for a type def"
+        "unexpected html for a type def",
     );
 }
 
@@ -90,9 +88,8 @@ __test enum_self_referential_type {
            ~ "    <span class=\"y_symbol_kind kind-let\" data-kind=\"let\">let</span>\n"
            ~ "    <span class=\"y_symbol_name symbol-link\">RED</span>\n" ~ "    \n" ~ "  </summary>\n"
            ~ "  <div class=\"declaration-content\" id=\"RED-content\"><pre><code class=\"language-ymir\">RED = 0</code></pre>\n"
-           ~ "</div>\n" ~ "</details>\n" ~ "</div>\n"
-           ~ "</div>\n" ~ "</details>\n",
-        "unexpected html for an enum with a field"
+           ~ "</div>\n" ~ "</details>\n" ~ "</div>\n" ~ "</div>\n" ~ "</details>\n",
+        "unexpected html for an enum with a field",
     );
 }
 
@@ -110,7 +107,7 @@ __test empty_macro {
            ~ "    <span class=\"y_symbol_name symbol-link\">mymacro</span>\n" ~ "    \n" ~ "  </summary>\n"
            ~ "  <div class=\"declaration-content\" id=\"mymacro-content\"><pre><code class=\"language-ymir\">pub macro mymacro</code></pre>\n"
            ~ "</div>\n" ~ "</details>\n",
-        "unexpected html for an empty macro"
+        "unexpected html for an empty macro",
     );
 }
 
@@ -165,7 +162,7 @@ __test submodule_table {
            ~ "      </thead>\n" ~ "      <tbody>\n"
            ~ "        <tr><td><a href=\"mymod_sub.html\">sub</a></td><td>docs for sub.</td></tr>\n\n"
            ~ "      </tbody>\n" ~ "    </table>\n" ~ "  </div>\n" ~ "</details>\n",
-        "unexpected html for a submodule table"
+        "unexpected html for a submodule table",
     );
 }
 
@@ -228,9 +225,8 @@ __test templated_function {
            ~ "    <span class=\"y_template_params\">{class T}</span><span class=\"y_template_test\" title=\"if T != U\">if T != U</span>\n"
            ~ "  </summary>\n"
            ~ "  <div class=\"declaration-content\" id=\"foo-content\"><pre><code class=\"language-ymir\">pub fn foo {class T} ()-> \n"
-           ~ "    if T != U</code></pre>\n"
-           ~ "</div>\n" ~ "</details>\n",
-        "unexpected html for a templated function"
+           ~ "    if T != U</code></pre>\n" ~ "</div>\n" ~ "</details>\n",
+        "unexpected html for a templated function",
     );
 }
 
@@ -274,14 +270,15 @@ fn mkParam(name: [c8], type: &Type)-> &Variable {
 __test every_type_rendered {
     // Every kind of type is rendered in the signature of the function taking it as a parameter
     let dmut f = copy Function("everyType", "", INTERNAL_LOCATION, Protection::PUB);
-    f.parameters = copy [mkParam("arr", copy ArrayType("", copy ScalarType("i32", ""), 3us)),
-                         mkParam("sli", copy SliceType("", copy ScalarType("u8", ""))),
-                         mkParam("map", copy MapType("", copy ScalarType("i32", ""), copy ScalarType("f64", ""))),
-                         mkParam("tup",
-                                 copy TupleType("", copy [copy ScalarType("i32", ""), copy ScalarType("bool", "")])),
-                         mkParam("opt", copy OptionType("", copy ScalarType("i32", ""))),
-                         mkParam("ptr", copy PointerType("", copy ScalarType("void", ""))),
-                         mkParam("rng", copy RangeType("", copy ScalarType("i32", "")))];
+    f.parameters = copy [
+        mkParam("arr", copy ArrayType("", copy ScalarType("i32", ""), 3us)),
+        mkParam("sli", copy SliceType("", copy ScalarType("u8", ""))),
+        mkParam("map", copy MapType("", copy ScalarType("i32", ""), copy ScalarType("f64", ""))),
+        mkParam("tup", copy TupleType("", copy [copy ScalarType("i32", ""), copy ScalarType("bool", "")])),
+        mkParam("opt", copy OptionType("", copy ScalarType("i32", ""))),
+        mkParam("ptr", copy PointerType("", copy ScalarType("void", ""))),
+        mkParam("rng", copy RangeType("", copy ScalarType("i32", ""))),
+    ];
 
     let out = dumpOne(f);
 
@@ -297,22 +294,32 @@ __test every_type_rendered {
 __test function_pointer_and_delegate_types {
     // Function pointer and delegate types, and the mutability prefix of a type
     let dmut f = copy Function("pointers", "", INTERNAL_LOCATION, Protection::PUB);
-    f.parameters = copy [mkParam("fptr",
-                                 copy FuncPtrType("",
-                                                  false,
-                                                  copy [copy ScalarType("i32", "")],
-                                                  copy [false],
-                                                  copy [false],
-                                                  copy ScalarType("bool", ""))),
-                         mkParam("dg",
-                                 copy FuncPtrType("",
-                                                  true,
-                                                  copy [copy ScalarType("i32", ""), copy ScalarType("u8", "")],
-                                                  copy [true, false],
-                                                  copy [false, true],
-                                                  copy ScalarType("void", ""))),
-                         mkParam("mutSlice", copy SliceType("mut", copy ScalarType("i32", ""))),
-                         mkParam("dmutSlice", copy SliceType("dmut", copy ScalarType("i32", "")))];
+    f.parameters = copy [
+        mkParam(
+            "fptr",
+            copy FuncPtrType(
+                "",
+                false,
+                copy [copy ScalarType("i32", "")],
+                copy [false],
+                copy [false],
+                copy ScalarType("bool", ""),
+            ),
+        ),
+        mkParam(
+            "dg",
+            copy FuncPtrType(
+                "",
+                true,
+                copy [copy ScalarType("i32", ""), copy ScalarType("u8", "")],
+                copy [true, false],
+                copy [false, true],
+                copy ScalarType("void", ""),
+            ),
+        ),
+        mkParam("mutSlice", copy SliceType("mut", copy ScalarType("i32", ""))),
+        mkParam("dmutSlice", copy SliceType("dmut", copy ScalarType("i32", ""))),
+    ];
 
     let out = dumpOne(f);
 
@@ -343,8 +350,10 @@ __test function_attributes_and_params {
 
     let out = dumpOne(f);
 
-    assert(contains(out, "@{unsafe, inline}"),
-           "a function that is both inline and unsafe should carry both attributes");
+    assert(
+        contains(out, "@{unsafe, inline}"),
+        "a function that is both inline and unsafe should carry both attributes",
+    );
     assert(contains(out, "prv fn"), "the protection of the function should be rendered");
     assert(contains(out, "ref byRef: i32"), "a reference parameter should be annotated");
     assert(contains(out, "mut byMut: i32 = 0"), "a mutable parameter and its default value should be rendered");
@@ -392,11 +401,15 @@ __test record_with_ancestor {
     assert(contains(out, "over "), "the ancestor of the class should be rendered");
     assert(contains(out, "impl "), "the implemented traits should be rendered");
     assert(contains(out, "Assertions"), "the assertions should get a section of their own");
-    assert(contains(out, "cte assert (sizeof(T) &gt; 0, &quot;a type of its own&quot;)"),
-           "unexpected rendering of a cte assertion");
+    assert(
+        contains(out, "cte assert (sizeof(T) &gt; 0, &quot;a type of its own&quot;)"),
+        "unexpected rendering of a cte assertion",
+    );
     assert(contains(out, "Fields"), "the fields should get a section of their own");
-    assert(contains(out, "prv let mut value: i32 = 0;"),
-           "unexpected rendering of a mutable field with a default value");
+    assert(
+        contains(out, "prv let mut value: i32 = 0;"),
+        "unexpected rendering of a mutable field with a default value",
+    );
 }
 
 __test conditional_and_templated_members {
@@ -551,16 +564,24 @@ __test long_signature_one_parameter_per_line {
     // A signature longer than the layout width gets one parameter per line, its closing
     // parenthesis back at the start of the line, then its throws and test lines
     let dmut f = copy Function("aFunctionWithAQuiteLongName", "", INTERNAL_LOCATION, Protection::PUB);
-    f.parameters = copy [mkParam("firstParameter", copy ScalarType("i32", "")),
-                         mkParam("secondParameter", copy ScalarType("i32", "")),
-                         mkParam("thirdParameter", copy ScalarType("i32", ""))];
+    f.parameters = copy [
+        mkParam("firstParameter", copy ScalarType("i32", "")),
+        mkParam("secondParameter", copy ScalarType("i32", "")),
+        mkParam("thirdParameter", copy ScalarType("i32", "")),
+    ];
     f.retType = copy ScalarType("bool", "");
     f.throwers = copy [copy ClassType("othermod::Err", "", false)];
 
     let out = dumpOne(f);
 
-    assert(contains(out, "pub fn aFunctionWithAQuiteLongName(\n    firstParameter: i32,\n    secondParameter: i32,\n    thirdParameter: i32\n)-> bool\n    throws "),
-           "a long signature should be laid out one parameter per line");
+    assert(
+        contains(
+            out,
+            "pub fn aFunctionWithAQuiteLongName(\n    firstParameter: i32,\n    secondParameter: i32,\n    "
+            ~ "thirdParameter: i32\n)-> bool\n    throws ",
+        ),
+        "a long signature should be laid out one parameter per line",
+    );
 }
 
 __test short_signature_on_one_line {
@@ -578,7 +599,7 @@ __test template_test_escaped {
     tmpl.test = "N < 4 && __pragma!operator(\"==\", U, U)";
     tmpl.params = copy [copy TemplateVarParam("T", "class")];
 
-    let dmut f = copy Function("split", "", INTERNAL_LOCATION, Protection::PUB);
+    let dmut f   = copy Function("split", "", INTERNAL_LOCATION, Protection::PUB);
     let dmut sep = copy Variable("sep", "", INTERNAL_LOCATION, Protection::PUB);
     sep.type = copy ScalarType("c8", "");
     sep.defaultValue = "'<'";
@@ -586,13 +607,17 @@ __test template_test_escaped {
     let fs: &Symbol = f;
     tmpl.inners = copy [fs];
 
-    let out = dumpOne(tmpl);
+    let out  = dumpOne(tmpl);
     let test = "if N &lt; 4 &amp;&amp; __pragma!operator(&quot;==&quot;, U, U)";
 
-    assert(contains(out, "pub fn split {class T} (sep: c8 = '&lt;')-> \n    " ~ test ~ "</code>"),
-           "the test should follow the signature, escaped");
-    assert(contains(out, "<span class=\"y_template_test\" title=\"" ~ test ~ "\">" ~ test ~ "</span>"),
-           "the header should show the escaped test");
+    assert(
+        contains(out, "pub fn split {class T} (sep: c8 = '&lt;')-> \n    " ~ test ~ "</code>"),
+        "the test should follow the signature, escaped",
+    );
+    assert(
+        contains(out, "<span class=\"y_template_test\" title=\"" ~ test ~ "\">" ~ test ~ "</span>"),
+        "the header should show the escaped test",
+    );
 }
 
 __test undocumented_symbol_has_no_doc_block {
@@ -601,8 +626,10 @@ __test undocumented_symbol_has_no_doc_block {
     assert(!contains(dumpOne(f), "class=\"doc\""), "an undocumented symbol should get no doc block");
 
     let g: &Symbol = copy Function("bar", "does things", INTERNAL_LOCATION, Protection::PUB);
-    assert(contains(dumpOne(g), "<div class=\"doc\"><div class=\"doc-desc\"><p>does things</p></div></div>"),
-           "a documented symbol should get its doc block");
+    assert(
+        contains(dumpOne(g), "<div class=\"doc\"><div class=\"doc-desc\"><p>does things</p></div></div>"),
+        "a documented symbol should get its doc block",
+    );
 }
 
 __test private_submodule_marked {
@@ -611,8 +638,13 @@ __test private_submodule_marked {
     let sub: &Symbol = copy Module("mymod::inner", "", INTERNAL_LOCATION, Protection::PRV);
     mod_.childs = copy [sub];
 
-    assert(contains(dump(mod_), "<a href=\"mymod_inner.html\">inner</a> <span class=\"y_protection\">prv</span></td><td></td>"),
-           "a private submodule should be marked as such");
+    assert(
+        contains(
+            dump(mod_),
+            "<a href=\"mymod_inner.html\">inner</a> <span class=\"y_protection\">prv</span></td><td></td>",
+        ),
+        "a private submodule should be marked as such",
+    );
 }
 
 /*!
@@ -673,16 +705,24 @@ __test reexported_declarations_are_documented_as_themselves {
     // The defs re-exporting a class and a function are documented as that class and that function,
     // under the name of the def, the documentation preceded by where they are declared
     let page = dumpApp(showPrivate-> false);
-    assert(contains(page, "data-kind=\"class\">class</span>\n    <span class=\"y_symbol_name symbol-link\">File</span>"),
-           "the def re-exporting a class should be documented as a class");
-    assert(contains(page, "data-kind=\"fn\">fn</span>\n    <span class=\"y_symbol_name symbol-link\">absolute</span>"),
-           "the def re-exporting a function should be documented as a function");
+    assert(
+        contains(page, "data-kind=\"class\">class</span>\n    <span class=\"y_symbol_name symbol-link\">File</span>"),
+        "the def re-exporting a class should be documented as a class",
+    );
+    assert(
+        contains(page, "data-kind=\"fn\">fn</span>\n    <span class=\"y_symbol_name symbol-link\">absolute</span>"),
+        "the def re-exporting a function should be documented as a function",
+    );
     assert(contains(page, "pub fn absolute()-> </code>"), "the function should be displayed under the name of the def");
     assert(contains(page, "<p>make it absolute</p>"), "the documentation of the function should be shown");
-    assert(contains(page, "<p class=\"doc-reexport\">Re-exported from <code>app::sys::absolute</code></p>"),
-           "a module without a page of its own is named, not linked");
-    assert(!contains(page, "data-kind=\"def\">def</span>\n    <span class=\"y_symbol_name symbol-link\">absolute</span>"),
-           "the def itself should not be documented");
+    assert(
+        contains(page, "<p class=\"doc-reexport\">Re-exported from <code>app::sys::absolute</code></p>"),
+        "a module without a page of its own is named, not linked",
+    );
+    assert(
+        !contains(page, "data-kind=\"def\">def</span>\n    <span class=\"y_symbol_name symbol-link\">absolute</span>"),
+        "the def itself should not be documented",
+    );
 }
 
 __test value_def_stays_a_def {
@@ -694,16 +734,23 @@ __test value_def_stays_a_def {
 __test reexport_links_to_the_private_page_with_private {
     // With '--private' the private module has its page, the declaration links to it
     let page = dumpApp(showPrivate-> true);
-    assert(contains(page, "Re-exported from <a class=\"symbol-link\" href=\"app_sys.html#absolute\">app::sys::absolute</a>"),
-           "the declaration should link to the page of its module");
+    assert(
+        contains(
+            page,
+            "Re-exported from <a class=\"symbol-link\" href=\"app_sys.html#absolute\">app::sys::absolute</a>",
+        ),
+        "the declaration should link to the page of its module",
+    );
 }
 
 __test type_of_a_private_module_links_to_its_reexport {
     // A type declared in a private module and re-exported is named and linked as the public module
     // re-exports it
     let page = dumpApp(showPrivate-> false);
-    assert(contains(page, "f: &amp;(<a class=\"symbol-link\" href=\"#File\" title=\"app::File\">File</a>)"),
-           "the type should link to the re-export on the page");
+    assert(
+        contains(page, "f: &amp;(<a class=\"symbol-link\" href=\"#File\" title=\"app::File\">File</a>)"),
+        "the type should link to the re-export on the page",
+    );
 }
 
 __test private_symbols_are_hidden_by_default {
@@ -728,7 +775,9 @@ __test private_members_are_hidden_by_default {
 
     let root: &Symbol = mod_;
     let dmut stream   = copy StringStream();
-    (copy HtmlBody("MyProject", mod_, reexports-> copy reexport::ReexportTable(root, showPrivate-> false))).dumpHtml(alias stream);
+    (copy HtmlBody("MyProject", mod_, reexports-> copy reexport::ReexportTable(root, showPrivate-> false))).dumpHtml(
+        alias stream,
+    );
 
     assert(!contains(stream[], "id=\"hidden\""), "a private method should not be documented by default");
     assert(contains(stream[], "id=\"kept\""), "a protected method should be documented");
@@ -760,7 +809,9 @@ __test reexported_overload_set_of_template_defs {
     }
 
     let dmut stream = copy StringStream();
-    (copy HtmlBody("MyProject", app, reexports-> copy reexport::ReexportTable(root, showPrivate-> false))).dumpHtml(alias stream);
+    (copy HtmlBody("MyProject", app, reexports-> copy reexport::ReexportTable(root, showPrivate-> false))).dumpHtml(
+        alias stream,
+    );
 
     assert(contains(stream[], "pub def isPtr {T} = true</code>"), "the first overload should be documented");
     assert(contains(stream[], "pub def isPtr {U} = false</code>"), "the second overload should be documented");
@@ -786,8 +837,10 @@ __test short_type_names_drop_the_modules {
 __test declarations_carry_their_protection {
     // The explorer filters the private declarations out from the protection written on each of them
     let f: &Symbol = copy Function("hidden", "", INTERNAL_LOCATION, Protection::PRV);
-    assert(contains(dumpOne(f), "<details class=\"declaration y_decl\" data-protection=\"prv\" open>"),
-           "a private declaration should say so");
+    assert(
+        contains(dumpOne(f), "<details class=\"declaration y_decl\" data-protection=\"prv\" open>"),
+        "a private declaration should say so",
+    );
 
     let g: &Symbol = copy Function("shown", "", INTERNAL_LOCATION, Protection::PROT);
     assert(contains(dumpOne(g), "data-protection=\"prot\""), "a protected declaration should say so");
@@ -809,8 +862,10 @@ __test type_of_an_undocumented_module_is_shortened_but_titled {
     let dmut stream = copy StringStream();
     (copy HtmlBody("MyProject", mod_, reexports-> reexports)).dumpHtml(alias stream);
 
-    assert(contains(stream[], "c: &amp;(<span class=\"y_type\" title=\"ext::cfg::Config\">Config</span>)"),
-           "the type should be shortened, its qualified name kept in the tooltip");
+    assert(
+        contains(stream[], "c: &amp;(<span class=\"y_type\" title=\"ext::cfg::Config\">Config</span>)"),
+        "the type should be shortened, its qualified name kept in the tooltip",
+    );
 }
 
 /**
@@ -847,7 +902,10 @@ __test generators_and_asyncs_written_as_declared {
 
     assert(contains(page, "pub yield numbers()-> i32</code>"), "a generator should be written with yield");
     assert(contains(page, "pub async later()-> i32</code>"), "an async function should be written with async");
-    assert(contains(page, "pub fn make()-> yield-> i32</code>"), "a function returning a generator should keep its type");
+    assert(
+        contains(page, "pub fn make()-> yield-> i32</code>"),
+        "a function returning a generator should keep its type",
+    );
 }
 
 __test extern_declarations_carry_their_linkage {
@@ -866,7 +924,10 @@ __test extern_declarations_carry_their_linkage {
     ]};
     let page = dumpJson(cfg);
 
-    assert(contains(page, "pub extern (C) fn printf(c: *(c8), ...)-> void</code>"), "unexpected extern C variadic function");
+    assert(
+        contains(page, "pub extern (C) fn printf(c: *(c8), ...)-> void</code>"),
+        "unexpected extern C variadic function",
+    );
     assert(contains(page, "pub extern fn size()-> usize</code>"), "a Ymir linkage should be written as a bare extern");
     assert(contains(page, "pub extern (C) static mut ERRNO: i32</code>"), "unexpected extern global");
 }
@@ -887,8 +948,13 @@ __test union_lists_its_members {
     let page = dumpJson(cfg);
 
     assert(contains(page, "data-kind=\"union\">union</span>"), "a union should be written with its own kind");
-    assert(contains(page, "pub union Shape\n| <a class=\"symbol-link\" href=\"#Circle\" title=\"m::Circle\">Circle</a>\n| "),
-           "the members of a union should be written one per line");
+    assert(
+        contains(
+            page,
+            "pub union Shape\n| <a class=\"symbol-link\" href=\"#Circle\" title=\"m::Circle\">Circle</a>\n| ",
+        ),
+        "the members of a union should be written one per line",
+    );
     assert(!contains(page, "mut <a"), "the members of a union should be written without their mutability");
     assert(contains(page, "<summary>Members</summary>"), "the members should get a group of their own");
     assert(contains(page, "a round one"), "the comment of a member should be written");
@@ -915,8 +981,13 @@ __test tags_are_written_and_linked {
     assert(contains(page, "pub tag route (path: [c8])</code>"), "unexpected signature of a tag");
     assert(contains(page, "<summary>Constructors</summary>"), "the constructors of a tag should be listed");
     assert(contains(page, "<summary>Declarations</summary>"), "the declarations of a tag should be listed");
-    assert(contains(page, "#[<a class=\"symbol-link\" href=\"#route\">route</a> (&quot;/foo&quot;), other::thing!{i32}]\npub fn foo"),
-           "the tags of a declaration should be written above it, the ones the site declares linked");
+    assert(
+        contains(
+            page,
+            "#[<a class=\"symbol-link\" href=\"#route\">route</a> (&quot;/foo&quot;), other::thing!{i32}]\npub fn foo",
+        ),
+        "the tags of a declaration should be written above it, the ones the site declares linked",
+    );
 }
 
 __test impl_methods_and_trait_defaults {
@@ -940,9 +1011,11 @@ __test impl_methods_and_trait_defaults {
     assert(contains(page, "<summary>Required Methods</summary>"), "the abstract methods of a trait should be grouped");
     assert(contains(page, "<summary>Provided Methods</summary>"), "the default methods of a trait should be grouped");
     assert(contains(page, "<summary>impl Shape</summary>"), "the methods of an impl should be grouped under the trait");
-    assert(contains(page, "impl <a class=\"symbol-link\" href=\"#Shape\" title=\"m::Shape\">Shape</a>;"),
-           "a trait type should be linked without a class reference");
-    let (_, at) = findFirst(page, "Default implementation of");
+    assert(
+        contains(page, "impl <a class=\"symbol-link\" href=\"#Shape\" title=\"m::Shape\">Shape</a>;"),
+        "a trait type should be linked without a class reference",
+    );
+    let (_, at)   = findFirst(page, "Default implementation of");
     let (_, name) = findFirst(page, "symbol-link\">name</span>");
     assert(at != 0us && name < at, "the default taken from the trait should say so");
 }
@@ -957,10 +1030,19 @@ __test type_def_takes_the_kind_of_its_type {
     ]};
     let page = dumpJson(cfg);
 
-    assert(contains(page, "data-kind=\"record\">record</span>\n    <span class=\"y_symbol_name symbol-link\">Alias</span>"),
-           "a def naming a record should be written as a record");
-    assert(contains(page, "data-kind=\"enum\">enum</span>\n    <span class=\"y_symbol_name symbol-link\">Color</span>"),
-           "a def naming an enum should be written as an enum");
-    assert(contains(page, "data-kind=\"def\">def</span>\n    <span class=\"y_symbol_name symbol-link\">MAX</span>"),
-           "a def naming a value should stay a def");
+    assert(
+        contains(
+            page,
+            "data-kind=\"record\">record</span>\n    <span class=\"y_symbol_name symbol-link\">Alias</span>",
+        ),
+        "a def naming a record should be written as a record",
+    );
+    assert(
+        contains(page, "data-kind=\"enum\">enum</span>\n    <span class=\"y_symbol_name symbol-link\">Color</span>"),
+        "a def naming an enum should be written as an enum",
+    );
+    assert(
+        contains(page, "data-kind=\"def\">def</span>\n    <span class=\"y_symbol_name symbol-link\">MAX</span>"),
+        "a def naming a value should stay a def",
+    );
 }

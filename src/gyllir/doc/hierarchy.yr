@@ -1,12 +1,9 @@
 in hierarchy;
 
-use gyllir::doc::reexport;
-use gyllir::doc::symbols::{_, class_, module, none_, template_, trait_};
-use gyllir::doc::types::{_, any, class_};
+use gyllir::doc::{reexport, symbols::_, symbols::class_, symbols::module, symbols::none_, symbols::template_, symbols::trait_, types::_, types::any, types::class_};
 
-use std::{char, stream};
+use std::{char, fs, stream};
 use std::algorithm::{searching, sorting};
-use std::fs;
 
 /**
  * A class (or record, entity) or a trait, as the inheritance graph of a documentation site knows it
@@ -49,11 +46,16 @@ pub record HierarchyNode {
      *    - page: the module whose page documents the symbol, "" for 'module'
      *    - anchor: the anchor of the symbol in that page, "" for the last component of 'name'
      * */
-    pub self (name: [c8], module: [c8], display: [c8], kind: [c8],
-              ancestor: [c8] = "",
-              traits: [([c8], [c8])] = [],
-              page: [c8] = "",
-              anchor: [c8] = "")
+    pub self (
+        name: [c8],
+        module: [c8],
+        display: [c8],
+        kind: [c8],
+        ancestor: [c8] = "",
+        traits: [([c8], [c8])] = [],
+        page: [c8] = "",
+        anchor: [c8] = "",
+    )
         with name = name
         , module = module
         , display = display
@@ -227,7 +229,7 @@ pub class InheritanceGraph {
      * */
     fn loadDeclaration(mut self, sym: &Symbol, module: [c8], params: [&TemplateParam]) {
         match sym {
-            m: &Module   => { self:.loadModule(m); }
+            m: &Module => { self:.loadModule(m); }
             t: &Template => {
                 for i in t.inners {
                     self:.loadDeclaration(i, module, t.params);
@@ -246,20 +248,25 @@ pub class InheritanceGraph {
                 let (page, anchor) = self.documentedAt(name, module);
                 if (!self.isDrawn(c, page)) return;
 
-                self:.push(HierarchyNode(name, module, displayName(anchor, params), kind,
-                                         ancestor-> typeName(c.ancestor),
-                                         traits-> traits,
-                                         page-> page,
-                                         anchor-> anchor));
+                self:.push(HierarchyNode(
+                    name,
+                    module,
+                    displayName(anchor, params),
+                    kind,
+                    ancestor-> typeName(c.ancestor),
+                    traits-> traits,
+                    page-> page,
+                    anchor-> anchor,
+                ));
             }
             t: &TraitSymbol => {
                 let name           = qualify(t.name, module);
                 let (page, anchor) = self.documentedAt(name, module);
                 if (!self.isDrawn(t, page)) return;
 
-                self:.push(HierarchyNode(name, module, displayName(anchor, params), "trait",
-                                         page-> page,
-                                         anchor-> anchor));
+                self:.push(
+                    HierarchyNode(name, module, displayName(anchor, params), "trait", page-> page, anchor-> anchor),
+                );
             }
             _ => {}
         }
@@ -319,11 +326,16 @@ pub class InheritanceGraph {
                 }
 
                 let ancestor = if (anc == n) { "" } else { anc };
-                self._nodes[n] = HierarchyNode(node.name, node.module, node.display, node.kind,
-                                               ancestor-> ancestor,
-                                               traits-> traits,
-                                               page-> node.page,
-                                               anchor-> node.anchor);
+                self._nodes[n] = HierarchyNode(
+                    node.name,
+                    node.module,
+                    node.display,
+                    node.kind,
+                    ancestor-> ancestor,
+                    traits-> traits,
+                    page-> node.page,
+                    anchor-> node.anchor,
+                );
             }
         }
     }

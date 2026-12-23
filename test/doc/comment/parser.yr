@@ -14,22 +14,27 @@ fn desc(inner: [c8])-> [c8] {
 }
 
 fn section(cls: [c8], title: [c8], inner: [c8])-> [c8] {
-    "<details class=\"doc-section doc-" ~ cls ~ "\" open><summary>" ~ title ~ "</summary><div class=\"doc-section-body\">"
-        ~ inner ~ "</div></details>"
+    "<details class=\"doc-section doc-" ~ cls ~ "\" open><summary>" ~ title
+    ~ "</summary><div class=\"doc-section-body\">" ~ inner ~ "</div></details>"
 }
 
 __test plain_text_no_markup {
     // Plain text with no markup is one paragraph of the description, and its own short text
     assert(html("hello world") == desc("<p>hello world</p>"), "unexpected html for plain text");
-    assert((copy CommentParser("hello world")).dumpTextShort() == "hello world", "unexpected short text for plain text");
+    assert(
+        (copy CommentParser("hello world")).dumpTextShort() == "hello world",
+        "unexpected short text for plain text",
+    );
 }
 
 __test nested_comment_in_code_kept {
     // gyc already stripped the continuation '*' of each line: the '*' + '/' closing a comment nested
     // in an example is code, kept whole
-    assert(html("```\n/*\n  text\n*/\nlet x = 1;\n```")
-           == desc("<pre><code class=\"language-ymir\">/*\n  text\n*/\nlet x = 1;\n</code></pre>"),
-           "the closing star of a nested comment should be kept");
+    assert(
+        html("```\n/*\n  text\n*/\nlet x = 1;\n```")
+        == desc("<pre><code class=\"language-ymir\">/*\n  text\n*/\nlet x = 1;\n</code></pre>"),
+        "the closing star of a nested comment should be kept",
+    );
 }
 
 __test empty_input_parses_empty_root {
@@ -51,33 +56,46 @@ __test blank_line_separates_paragraphs {
 
 __test head_section_parsed_into_subnode {
     // An "@head:" section is a collapsible section of its own, excluded from the short text
-    assert(html("@params: some text") == section("params", "Parameters", "<p>some text</p>"),
-           "unexpected html for a \"@params:\" section");
-    assert((copy CommentParser("@params: some text")).dumpTextShort() == "",
-           "an \"@head\" section should not contribute to the short text");
+    assert(
+        html("@params: some text") == section("params", "Parameters", "<p>some text</p>"),
+        "unexpected html for a \"@params:\" section",
+    );
+    assert(
+        (copy CommentParser("@params: some text")).dumpTextShort() == "",
+        "an \"@head\" section should not contribute to the short text",
+    );
 }
 
 __test head_section_without_colon {
     // The trailing ":" of a "@head" is optional
-    assert(html("@custom no colon text") == section("custom", "Custom", "<p>no colon text</p>"),
-           "unexpected html for a \"@head\" section without a colon");
+    assert(
+        html("@custom no colon text") == section("custom", "Custom", "<p>no colon text</p>"),
+        "unexpected html for a \"@head\" section without a colon",
+    );
 }
 
 __test sections_follow_the_description {
     // The free text comes first, in its own block, then each section in order
-    assert(html("text\n@returns: r\n@complexity: c")
-           == desc("<p>text</p>") ~ section("returns", "Returns", "<p>r</p>") ~ section("complexity", "Complexity", "<p>c</p>"),
-           "unexpected html for a description followed by sections");
+    assert(
+        html("text\n@returns: r\n@complexity: c")
+        == desc("<p>text</p>") ~ section("returns", "Returns", "<p>r</p>")
+           ~ section("complexity", "Complexity", "<p>c</p>"),
+        "unexpected html for a description followed by sections",
+    );
 }
 
 __test warning_rendered_as_callout {
     // "@warning" and "@note" are callouts rather than collapsible sections
-    assert(html("@warning: careful")
-           == "<aside class=\"doc-callout doc-warning\"><div class=\"doc-callout-head\">Warning</div><div class=\"doc-section-body\"><p>careful</p></div></aside>",
-           "unexpected html for a warning");
-    assert(html("@note: see")
-           == "<aside class=\"doc-callout doc-note\"><div class=\"doc-callout-head\">Note</div><div class=\"doc-section-body\"><p>see</p></div></aside>",
-           "unexpected html for a note");
+    assert(
+        html("@warning: careful")
+        == "<aside class=\"doc-callout doc-warning\"><div class=\"doc-callout-head\">Warning</div><div class=\"doc-section-body\"><p>careful</p></div></aside>",
+        "unexpected html for a warning",
+    );
+    assert(
+        html("@note: see")
+        == "<aside class=\"doc-callout doc-note\"><div class=\"doc-callout-head\">Note</div><div class=\"doc-section-body\"><p>see</p></div></aside>",
+        "unexpected html for a note",
+    );
 }
 
 __test params_listed_by_name {
@@ -85,77 +103,105 @@ __test params_listed_by_name {
     // description, any other item stays a plain one
     let out = html("@params:\n - a: the first\n - b : the second\n - something else");
     let expected = "<ul class=\"doc-params\">"
-        ~ "<li><code class=\"doc-param-name\">a</code><div class=\"doc-param-desc\">the first</div></li>"
-        ~ "<li><code class=\"doc-param-name\">b</code><div class=\"doc-param-desc\">the second</div></li>"
-        ~ "<li>something else</li></ul>";
+                   ~ "<li><code class=\"doc-param-name\">a</code><div class=\"doc-param-desc\">the first</div></li>"
+                   ~ "<li><code class=\"doc-param-name\">b</code><div class=\"doc-param-desc\">the second</div></li>"
+                   ~ "<li>something else</li></ul>";
 
     assert(out == section("params", "Parameters", expected), "unexpected html for a \"@params\" list");
 }
 
 __test fenced_code_block_becomes_code_node {
     // A fenced code block is a block between two paragraphs, excluded from the short text
-    assert(html("before\n```\nlet x = 1;\n```\nafter")
-           == desc("<p>before</p><pre><code class=\"language-ymir\">let x = 1;\n</code></pre><p>after</p>"),
-           "unexpected html for a fenced code block");
-    assert((copy CommentParser("before\n```\nlet x = 1;\n```\nafter")).dumpTextShort() == "before",
-           "the short text should stop at the code block");
+    assert(
+        html("before\n```\nlet x = 1;\n```\nafter")
+        == desc("<p>before</p><pre><code class=\"language-ymir\">let x = 1;\n</code></pre><p>after</p>"),
+        "unexpected html for a fenced code block",
+    );
+    assert(
+        (copy CommentParser("before\n```\nlet x = 1;\n```\nafter")).dumpTextShort() == "before",
+        "the short text should stop at the code block",
+    );
 }
 
 __test code_block_escaped {
     // The content of a code block is text, never markup: a '<' cannot open an element
-    assert(html("```\nif a < b && c > d {}\n```")
-           == desc("<pre><code class=\"language-ymir\">if a &lt; b &amp;&amp; c &gt; d {}\n</code></pre>"),
-           "the content of a code block should be escaped");
+    assert(
+        html("```\nif a < b && c > d {}\n```")
+        == desc("<pre><code class=\"language-ymir\">if a &lt; b &amp;&amp; c &gt; d {}\n</code></pre>"),
+        "the content of a code block should be escaped",
+    );
 }
 
 __test code_block_language_kept {
     // The language after the opening fence decides the highlighting: none for plain text, the
     // named one otherwise, Ymir by default
-    assert(html("```text\n(?<name>x)\n```")
-           == desc("<pre data-lang=\"text\"><code class=\"nohighlight\">(?&lt;name&gt;x)\n</code></pre>"),
-           "a text block should not be highlighted");
-    assert(html("```bash\nls\n```") == desc("<pre data-lang=\"bash\"><code class=\"language-bash\">ls\n</code></pre>"),
-           "a block in another language should name it");
-    assert(html("```ymir\nlet x = 1;\n```") == desc("<pre><code class=\"language-ymir\">let x = 1;\n</code></pre>"),
-           "a block naming Ymir should be highlighted as Ymir");
-    assert(html("```ymir !WASI\nlet x = 1;\n```") == desc("<pre><code class=\"language-ymir\">let x = 1;\n</code></pre>"),
-           "the language should be the first word of the info string, the rest left to other tools");
+    assert(
+        html("```text\n(?<name>x)\n```")
+        == desc("<pre data-lang=\"text\"><code class=\"nohighlight\">(?&lt;name&gt;x)\n</code></pre>"),
+        "a text block should not be highlighted",
+    );
+    assert(
+        html("```bash\nls\n```") == desc("<pre data-lang=\"bash\"><code class=\"language-bash\">ls\n</code></pre>"),
+        "a block in another language should name it",
+    );
+    assert(
+        html("```ymir\nlet x = 1;\n```") == desc("<pre><code class=\"language-ymir\">let x = 1;\n</code></pre>"),
+        "a block naming Ymir should be highlighted as Ymir",
+    );
+    assert(
+        html("```ymir !WASI\nlet x = 1;\n```") == desc("<pre><code class=\"language-ymir\">let x = 1;\n</code></pre>"),
+        "the language should be the first word of the info string, the rest left to other tools",
+    );
 }
 
 __test escaped_block_does_not_swallow_the_sections {
     // The regex module of midgard: an unescaped "<name>" in a block used to swallow everything
     // after it; the warning following it is still a section of its own
     let out = html("syntax:\n```text\n(?<name>x)  a named group\n```\n@warning: exponential");
-    assert(out
-           == desc("<p>syntax:</p><pre data-lang=\"text\"><code class=\"nohighlight\">(?&lt;name&gt;x)  a named group\n</code></pre>")
-              ~ "<aside class=\"doc-callout doc-warning\"><div class=\"doc-callout-head\">Warning</div><div class=\"doc-section-body\"><p>exponential</p></div></aside>",
-           "unexpected html for a text block followed by a warning");
+    assert(
+        out
+        == desc("<p>syntax:</p><pre data-lang=\"text\"><code class=\"nohighlight\">(?&lt;name&gt;x)  a named "
+                ~ "group\n</code></pre>")
+           ~ "<aside class=\"doc-callout doc-warning\"><div class=\"doc-callout-head\">Warning</div><div class=\"doc-section-body\"><p>exponential</p></div></aside>",
+        "unexpected html for a text block followed by a warning",
+    );
 }
 
 __test dash_prefixed_lines_become_list {
     // "-" prefixed lines become <li> items wrapped in a <ul>
-    assert(html("- item one\n- item two") == desc("<ul><li>item one</li><li>item two</li></ul>"),
-           "unexpected html for a \"-\" list");
+    assert(
+        html("- item one\n- item two") == desc("<ul><li>item one</li><li>item two</li></ul>"),
+        "unexpected html for a \"-\" list",
+    );
 }
 
 __test plus_marker_equivalent_list {
     // "+" is an equivalent list item marker
-    assert(html("+ plus one\n+ plus two") == desc("<ul><li>plus one</li><li>plus two</li></ul>"),
-           "unexpected html for a \"+\" list");
+    assert(
+        html("+ plus one\n+ plus two") == desc("<ul><li>plus one</li><li>plus two</li></ul>"),
+        "unexpected html for a \"+\" list",
+    );
 }
 
 __test inline_style_markers_parsed {
     // "**"/"__" (bold), "_"/"*" (italic) and "`" (inline code) markers are parsed into styled spans
     let expected = "a <strong>bold</strong> and <em>italic</em> and <code class=\"language-ymir\">code</code>";
-    assert(html("a **bold** and _italic_ and `code`") == desc("<p>" ~ expected ~ "</p>"), "unexpected html for inline styles");
-    assert((copy CommentParser("a **bold** and _italic_ and `code`")).dumpTextShort() == expected,
-           "unexpected short text for inline styles");
+    assert(
+        html("a **bold** and _italic_ and `code`") == desc("<p>" ~ expected ~ "</p>"),
+        "unexpected html for inline styles",
+    );
+    assert(
+        (copy CommentParser("a **bold** and _italic_ and `code`")).dumpTextShort() == expected,
+        "unexpected short text for inline styles",
+    );
 }
 
 __test inline_code_escaped {
     // The content of an inline code is escaped too
-    assert(html("see `a<b>`") == desc("<p>see <code class=\"language-ymir\">a&lt;b&gt;</code></p>"),
-           "the content of an inline code should be escaped");
+    assert(
+        html("see `a<b>`") == desc("<p>see <code class=\"language-ymir\">a&lt;b&gt;</code></p>"),
+        "the content of an inline code should be escaped",
+    );
 }
 
 __test style_marker_requires_whitespace {
@@ -165,79 +211,118 @@ __test style_marker_requires_whitespace {
 
 __test styles_parsed_inside_head_section {
     // Inline styles are also parsed inside the body of an "@head" section
-    assert(html("@example:\n a **bold** word") == section("example", "Example", "<p>a <strong>bold</strong> word</p>"),
-           "unexpected html for a styled \"@head\" section");
+    assert(
+        html("@example:\n a **bold** word") == section("example", "Example", "<p>a <strong>bold</strong> word</p>"),
+        "unexpected html for a styled \"@head\" section",
+    );
 }
 
 __test short_text_is_the_first_sentence {
     // The short text of a comment (the summary of a module in the table of its parent) is the
     // first sentence of its first paragraph
-    assert((copy CommentParser("First one. Second\n one.\n\nOther")).dumpTextShort() == "First one.",
-           "the short text should stop at the end of the first sentence");
-    assert((copy CommentParser("No dot\n here\n\nOther")).dumpTextShort() == "No dot here",
-           "the short text should stop at the end of the first paragraph");
-    assert((copy CommentParser("version 1.2 is out")).dumpTextShort() == "version 1.2 is out",
-           "a dot inside a word does not end a sentence");
+    assert(
+        (copy CommentParser("First one. Second\n one.\n\nOther")).dumpTextShort() == "First one.",
+        "the short text should stop at the end of the first sentence",
+    );
+    assert(
+        (copy CommentParser("No dot\n here\n\nOther")).dumpTextShort() == "No dot here",
+        "the short text should stop at the end of the first paragraph",
+    );
+    assert(
+        (copy CommentParser("version 1.2 is out")).dumpTextShort() == "version 1.2 is out",
+        "a dot inside a word does not end a sentence",
+    );
 }
 
 __test nested_list_reusing_marker {
     // An item indented deeper than the enclosing one opens a sub list, even when it reuses
     // the marker of its parent, and a dedented item closes that sub list
-    assert(html("- outer\n  - nested\n- outer2") == desc("<ul><li>outer<ul><li>nested</li></ul></li><li>outer2</li></ul>"),
-           "unexpected html for a nested list reusing the \"-\" marker");
+    assert(
+        html("- outer\n  - nested\n- outer2") == desc("<ul><li>outer<ul><li>nested</li></ul></li><li>outer2</li></ul>"),
+        "unexpected html for a nested list reusing the \"-\" marker",
+    );
 }
 
 __test nested_list_switching_marker {
     // Nesting does not depend on the marker character: switching it gives the same tree
-    assert(html("- outer\n  + nested\n- outer2") == desc("<ul><li>outer<ul><li>nested</li></ul></li><li>outer2</li></ul>"),
-           "unexpected html for a nested list switching to the \"+\" marker");
+    assert(
+        html("- outer\n  + nested\n- outer2") == desc("<ul><li>outer<ul><li>nested</li></ul></li><li>outer2</li></ul>"),
+        "unexpected html for a nested list switching to the \"+\" marker",
+    );
 }
 
 __test dedent_picks_up_enclosing_list {
     // Dedenting picks the enclosing list back up at the matching indentation level
-    assert(html("- a\n  - b\n    - c\n  - d\n- e")
-           == desc("<ul><li>a<ul><li>b<ul><li>c</li></ul></li><li>d</li></ul></li><li>e</li></ul>"),
-           "unexpected html for a three level list");
+    assert(
+        html("- a\n  - b\n    - c\n  - d\n- e")
+        == desc("<ul><li>a<ul><li>b<ul><li>c</li></ul></li><li>d</li></ul></li><li>e</li></ul>"),
+        "unexpected html for a three level list",
+    );
 }
 
 __test marker_inside_an_item_is_text {
     // A '-' or a '+' is a marker only as the first token of a line, anywhere else it is text
-    assert(html("- a UTF-8 text, -1 or a - b\n- c") == desc("<ul><li>a UTF-8 text, -1 or a - b</li><li>c</li></ul>"),
-           "a \"-\" inside an item should be text");
-    assert(html("+ a+b + c\n+ d") == desc("<ul><li>a+b + c</li><li>d</li></ul>"),
-           "a \"+\" inside an item should be text");
-    assert(html("- a + b\n- c") == desc("<ul><li>a + b</li><li>c</li></ul>"),
-           "the other marker inside an item should not close the list");
-    assert(html("- a\n  on-select\n- b") == desc("<ul><li>a\n  on-select</li><li>b</li></ul>"),
-           "a \"-\" inside the continuation line of an item should be text");
-    assert(html("- a\n  - min-content\n- b") == desc("<ul><li>a<ul><li>min-content</li></ul></li><li>b</li></ul>"),
-           "a \"-\" inside an item of a sub list should be text");
+    assert(
+        html("- a UTF-8 text, -1 or a - b\n- c") == desc("<ul><li>a UTF-8 text, -1 or a - b</li><li>c</li></ul>"),
+        "a \"-\" inside an item should be text",
+    );
+    assert(
+        html("+ a+b + c\n+ d") == desc("<ul><li>a+b + c</li><li>d</li></ul>"),
+        "a \"+\" inside an item should be text",
+    );
+    assert(
+        html("- a + b\n- c") == desc("<ul><li>a + b</li><li>c</li></ul>"),
+        "the other marker inside an item should not close the list",
+    );
+    assert(
+        html("- a\n  on-select\n- b") == desc("<ul><li>a\n  on-select</li><li>b</li></ul>"),
+        "a \"-\" inside the continuation line of an item should be text",
+    );
+    assert(
+        html("- a\n  - min-content\n- b") == desc("<ul><li>a<ul><li>min-content</li></ul></li><li>b</li></ul>"),
+        "a \"-\" inside an item of a sub list should be text",
+    );
 }
 
 __test marker_inside_a_param_is_text {
     let out = html("@params:\n   - name: letters, digits and '-', `door`\n   - label: the label");
     let expected = "<ul class=\"doc-params\">"
-        ~ "<li><code class=\"doc-param-name\">name</code><div class=\"doc-param-desc\">letters, digits and '-', <code class=\"language-ymir\">door</code></div></li>"
-        ~ "<li><code class=\"doc-param-name\">label</code><div class=\"doc-param-desc\">the label</div></li></ul>";
+                   ~ "<li><code class=\"doc-param-name\">name</code><div class=\"doc-param-desc\">letters, digits and "
+                   ~ "'-', <code class=\"language-ymir\">door</code></div></li>"
+                   ~ "<li><code class=\"doc-param-name\">label</code><div class=\"doc-param-desc\">the "
+                   ~ "label</div></li></ul>";
 
-    assert(out == section("params", "Parameters", expected), "a \"-\" inside the description of a parameter should be text");
+    assert(
+        out == section("params", "Parameters", expected),
+        "a \"-\" inside the description of a parameter should be text",
+    );
 }
 
 __test marker_on_the_line_of_a_head_is_text {
     // The head is the first token of its line, not the marker following it
-    assert(html("@returns: -1 on failure") == section("returns", "Returns", "<p>-1 on failure</p>"),
-           "a \"-\" on the line of a head should be text");
-    assert(html("@returns:\n - a\n - b") == section("returns", "Returns", "<ul><li>a</li><li>b</li></ul>"),
-           "a \"-\" on the line after a head should be a marker");
+    assert(
+        html("@returns: -1 on failure") == section("returns", "Returns", "<p>-1 on failure</p>"),
+        "a \"-\" on the line of a head should be text",
+    );
+    assert(
+        html("@returns:\n - a\n - b") == section("returns", "Returns", "<ul><li>a</li><li>b</li></ul>"),
+        "a \"-\" on the line after a head should be a marker",
+    );
 }
 
 __test marker_after_a_code_block_starts_its_line {
     // The line after a code block is a new line, in a list as in the free text
     let code = "<pre><code class=\"language-ymir\">x\n</code></pre>";
-    assert(html("- a\n```\nx\n```\n- b") == desc("<ul><li>a" ~ code ~ "</li><li>b</li></ul>"),
-           "an item following a code block should be a sibling");
-    assert(html("```\nx\n```\n- b") == desc(code ~ "<ul><li>b</li></ul>"),
-           "a list following a code block should be a list");
-    assert(html("@example:\n```\nx\n```\n- b") == section("example", "Example", code ~ "<ul><li>b</li></ul>"),
-           "a list following the code block of a section should be a list");
+    assert(
+        html("- a\n```\nx\n```\n- b") == desc("<ul><li>a" ~ code ~ "</li><li>b</li></ul>"),
+        "an item following a code block should be a sibling",
+    );
+    assert(
+        html("```\nx\n```\n- b") == desc(code ~ "<ul><li>b</li></ul>"),
+        "a list following a code block should be a list",
+    );
+    assert(
+        html("@example:\n```\nx\n```\n- b") == section("example", "Example", code ~ "<ul><li>b</li></ul>"),
+        "a list following the code block of a section should be a list",
+    );
 }

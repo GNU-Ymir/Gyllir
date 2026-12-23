@@ -2,7 +2,9 @@ use ::repo::{fixture, solver};
 use gyllir::config::_;
 use gyllir::repo::{builder, defaults, manager, solver, verifier};
 
-use std::{config, config::toml, fs, io};
+use std::{fs, io};
+use std::config;
+use std::config::toml;
 
 /**
  * @returns: true iif the compiler on PATH writes the SMT queries of YIL files, which the tests
@@ -24,12 +26,14 @@ pub fn mkContractProject()-> Path
     throws FsError
 {
     let dir = fs::tempDirectory(prefix-> "gyllir_it_");
-    writeSource(dir.push(defaults::__SRC_DIR__).push(defaults::__MAIN_FILE__),
-                "use std::io;\n\n"
-                ~ "fn half (x: i32)-> i32\n    requires x % 2 == 0\n{\n    x / 2\n}\n\n"
-                ~ "fn twice (n: i32)-> i32 {\n    half (n * 2)\n}\n\n"
-                ~ "fn even (a: [i32], i: usize)-> i32 {\n    if i < a.len / 2us {\n        return a[i * 2us];\n    }\n\n    0\n}\n\n"
-                ~ "fn main () {\n    let a = copy [1, 2, 3, 4];\n    println (twice (21), \" \", even (a, 1us));\n}\n");
+    writeSource(
+        dir.push(defaults::__SRC_DIR__).push(defaults::__MAIN_FILE__),
+        "use std::io;\n\n" ~ "fn half (x: i32)-> i32\n    requires x % 2 == 0\n{\n    x / 2\n}\n\n"
+        ~ "fn twice (n: i32)-> i32 {\n    half (n * 2)\n}\n\n"
+        ~ "fn even (a: [i32], i: usize)-> i32 {\n    if i < a.len / 2us {\n        return a[i * 2us];\n    }\n\n    "
+        ~ "0\n}\n\n"
+        ~ "fn main () {\n    let a = copy [1, 2, 3, 4];\n    println (twice (21), \" \", even (a, 1us));\n}\n",
+    );
     dir
 }
 
@@ -86,9 +90,14 @@ __test verify_refuses_an_outdated_release_build {
     let v = RepoVerifier(dir, mkVerifyArgs(), cfg, soleTarget(cfg));
     assert(v.check(alias mgr) == none, "a release build as the sources are should be verified");
 
-    writeSource(dir.push(defaults::__SRC_DIR__).push(defaults::__MAIN_FILE__),
-                "use std::io;\n\nfn main() {\n    println(\"changed\");\n}\n");
-    assert(v.check(alias mgr) == ("module main.yr changed since")?, "a release build older than its sources should be refused");
+    writeSource(
+        dir.push(defaults::__SRC_DIR__).push(defaults::__MAIN_FILE__),
+        "use std::io;\n\nfn main() {\n    println(\"changed\");\n}\n",
+    );
+    assert(
+        v.check(alias mgr) == ("module main.yr changed since")?,
+        "a release build older than its sources should be refused",
+    );
 }
 
 __test verify_removes_the_proven_goals_from_the_yils {
@@ -110,13 +119,19 @@ __test verify_removes_the_proven_goals_from_the_yils {
     let kept = cacheDir.push(defaults::__YIL_UNVERIFIED_DIR__).push("main.yil");
     assert(fs::isFile(kept), "the YIL the compiler wrote should be kept apart");
     assert(fs::readFile(kept) != fs::readFile(yil), "the YIL of the build should lose its proven goals");
-    assert(!fs::isFile(cacheDir.push("myapp.a")), "the object should be removed, for the next build to generate it again");
+    assert(
+        !fs::isFile(cacheDir.push("myapp.a")),
+        "the object should be removed, for the next build to generate it again",
+    );
 
     let proofs = v.proofsDirectory();
-    assert(proofs == dir.push(defaults::__PROOFS_DIR__).push("myapp"), "unexpected proofs directory: " ~ proofs.toStr());
+    assert(
+        proofs == dir.push(defaults::__PROOFS_DIR__).push("myapp"),
+        "unexpected proofs directory: " ~ proofs.toStr(),
+    );
     let mut nb = 0us;
     for e in fs::readDir(proofs) if e.path.extension() == defaults::__PROOF_EXTENSION__ { nb += 1us; }
-    assert(nb == 2us, "a proof should be written for each query: " ~ std::conv::to!{[c8]}(nb));
+    assert(nb == 2us, "a proof should be written for each query: " ~ std::conv::to!{[c8]} (nb));
     assert(runsOf(fake) == 2us, "the solver should be run once per query");
 
     buildRelease(dir, cfg, alias mgr);
@@ -145,7 +160,10 @@ __test verify_fails_on_values_failing_an_obligation {
     }
 
     assert(failed, "verify should fail");
-    assert(fs::readFile(cacheDir.push(defaults::__YIL_DIR__).push("main.yil")) == before, "the YILs should be left as they are");
+    assert(
+        fs::readFile(cacheDir.push(defaults::__YIL_DIR__).push("main.yil")) == before,
+        "the YILs should be left as they are",
+    );
     assert(fs::isFile(cacheDir.push("myapp.a")), "the object should be left as it is");
 }
 

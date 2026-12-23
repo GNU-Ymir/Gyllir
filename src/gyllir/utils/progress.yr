@@ -1,11 +1,10 @@
 in progress;
 
-use gyllir::utils::log;
-
 use etc::c::files;
 
-use std::{fs, io};
-use std::time;
+use gyllir::utils::log;
+
+use std::{fs, io, time};
 
 // The largest number of cells of the bar
 def WIDTH = 40us;
@@ -22,7 +21,7 @@ def COLUMNS = 80us;
 // The request of ioctl reading the size of a terminal
 def TIOCGWINSZ = 0x5413u64;
 
-extern (C) fn ioctl(fd: i32, request: u64, ...)-> i32;
+extern (C) fn ioctl(fd: i32, request: u64,...)-> i32;
 
 /**
  * The progress of a download into a file, drawn like the progress of a unittest run: on a terminal,
@@ -135,8 +134,8 @@ pub class DownloadProgress {
 
         if self._total != 0us {
             let columns = terminalColumns();
-            let cells = if columns < 50us { 10us } else if columns - 30us < WIDTH { columns - 30us } else { WIDTH };
-            let filled = self.percent() * cells / 100us;
+            let cells   = if columns < 50us { 10us } else if columns - 30us < WIDTH { columns - 30us } else { WIDTH };
+            let filled  = self.percent() * cells / 100us;
             for i in 0us .. cells {
                 let color = if i >= filled { Colors::DIM } else { Colors::GREEN };
                 print(color, "━"s8, Colors::RESET);

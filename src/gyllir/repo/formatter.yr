@@ -3,8 +3,7 @@ in formatter;
 use gyllir::config::_;
 use gyllir::repo::{manager, toolchain};
 
-use std::{config, fs, io};
-use std::concurrency;
+use std::{concurrency, config, fs, io};
 
 /**
  * The number of files a single run of ymirfmt is given, far below what a command line can hold
@@ -38,7 +37,12 @@ pub record RepoFormatter {
      *    - cfg: the configuration of the package
      *    - installer: installs the release of brokkr ymirfmt is taken from
      * */
-    pub self (path: Path, args: &Config, cfg: GyllirPackageConfiguration, installer: CompilerInstaller = CompilerInstaller())
+    pub self (
+        path: Path,
+        args: &Config,
+        cfg: GyllirPackageConfiguration,
+        installer: CompilerInstaller = CompilerInstaller(),
+    )
         with _cwd = path.normalize()
         , _args = args
         , _cfg = cfg
@@ -75,11 +79,14 @@ pub record RepoFormatter {
         }
 
         if (res != 0) {
-            utils::log::error("Error", if (check) {
-                "some files are not in their canonical form, 'gyllir fmt' rewrites them"
-            } else {
-                "some files could not be formatted, they are left as they were"
-            });
+            utils::log::error(
+                "Error",
+                if (check) {
+                    "some files are not in their canonical form, 'gyllir fmt' rewrites them"
+                } else {
+                    "some files could not be formatted, they are left as they were"
+                },
+            );
         }
 
         res
@@ -103,10 +110,13 @@ pub record RepoFormatter {
 
         let version = self._cfg.compilerVersion[];
         let offline = if let Ok(Bool(value-> _ = true)) = self._args["offline"]? { true } else { false };
-        let res     = self._installer.install(defaults::__BROKKR_NAME__, version, offline-> offline).push(defaults::__YMIRFMT_BINARY__);
+        let res = self._installer
+            .install(defaults::__BROKKR_NAME__, version, offline-> offline)
+            .push(defaults::__YMIRFMT_BINARY__);
         if (!fs::isFile(res)) {
-            throw copy AssertError("there is no ymirfmt in the release " ~ version ~ " of brokkr, pin a later one in the "
-                                   ~ "[compiler] table of " ~ defaults::__GYLLIR_CONFIG_FILENAME__);
+            throw copy AssertError("there is no ymirfmt in the release " ~ version
+                                   ~ " of brokkr, pin a later one in the " ~ "[compiler] table of "
+                                   ~ defaults::__GYLLIR_CONFIG_FILENAME__);
         }
 
         res
@@ -132,7 +142,11 @@ pub record RepoFormatter {
                 let (dir, conf) = context:.loadPathTarget(cwd, p);
                 cwd = dir;
                 cfg = conf;
-                args = if (rest == "") { withoutEntry(args, "target") } else { withEntry(args, "target", copy Str(rest)) };
+                args = if (rest == "") {
+                    withoutEntry(args, "target")
+                } else {
+                    withEntry(args, "target", copy Str(rest))
+                };
             } else {
                 break;
             }
@@ -161,8 +175,15 @@ pub record RepoFormatter {
      *    - found: the files found so far
      *    - visited: the packages already added, by directory
      * */
-    prv fn addPackage(self, dmut context: &GyllirManager, cwd: Path, cfg: GyllirPackageConfiguration,
-                      selected: [[c8] => ()], dmut found: [[c8] => ()], dmut visited: [[c8] => ()])
+    prv fn addPackage(
+        self,
+        dmut context: &GyllirManager,
+        cwd: Path,
+        cfg: GyllirPackageConfiguration,
+        selected: [[c8] => ()],
+        dmut found: [[c8] => ()],
+        dmut visited: [[c8] => ()],
+    )
         throws AssertError
     {
         let key = cwd.normalize().toStr();
@@ -203,7 +224,7 @@ pub record RepoFormatter {
             _ => {}
         }
     } catch {
-        err: &FsError => throw copy AssertError("could not read the directory '" ~ dir.toStr() ~ "': " ~ err.msg);
+        err: &FsError     => throw copy AssertError("could not read the directory '" ~ dir.toStr() ~ "': " ~ err.msg);
         err: &AssertError => throw err;
     }
 

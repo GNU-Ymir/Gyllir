@@ -4,8 +4,7 @@ use gyllir::{config::_, repo::_};
 use gyllir::doc::{_, hierarchy, html::_, reexport, symbols::_, types};
 use gyllir::utils::git;
 
-use std::{config, env, fs, io, stream, syntax};
-use std::concurrency;
+use std::{concurrency, config, env, fs, io, stream, syntax};
 
 pub record RepoDocBuilder {
 
@@ -47,14 +46,16 @@ pub record RepoDocBuilder {
      *      leading to its sub-package('core.lib'), see 'gyllir::repo::manager::siteOf'
      *    - toolchain: what the build cache has to have been built with to be reused
      * */
-    pub self (path: Path,
-              args: &Config,
-              cfg: GyllirPackageConfiguration,
-              target: Target = Target("", BuildType()),
-              input: [c8] = "",
-              fromFile: bool = false,
-              site: [c8] = "",
-              toolchain: [c8] = "")
+    pub self (
+        path: Path,
+        args: &Config,
+        cfg: GyllirPackageConfiguration,
+        target: Target = Target("", BuildType()),
+        input: [c8] = "",
+        fromFile: bool = false,
+        site: [c8] = "",
+        toolchain: [c8] = "",
+    )
         with _cwd = path
         , _args = args
         , _cfg = cfg
@@ -92,12 +93,15 @@ pub record RepoDocBuilder {
         let previousContent = if (!self._fromFile) { self.tryReadFile(jsonFile) } else { "" };
 
         let inputFile = if (!self._fromFile) {
-            RepoBuilder(self._cwd, self._args, self._cfg, self._target,
-                        forUnitTest-> false,
-                        forDoc-> true,
-                        toolchain-> self._toolchain).run(alias context,
-                                                           targetIncludes-> targetIncludes,
-                                                           targetLinks-> targetLinks);
+            RepoBuilder(
+                self._cwd,
+                self._args,
+                self._cfg,
+                self._target,
+                forUnitTest-> false,
+                forDoc-> true,
+                toolchain-> self._toolchain,
+            ).run(alias context, targetIncludes-> targetIncludes, targetLinks-> targetLinks);
             jsonFile
         } else {
             Path(self._input)
@@ -150,13 +154,22 @@ pub record RepoDocBuilder {
 
         // The doc json is unchanged and the pages already there match the current modules exactly
         // (no stray page left by a deleted source, none missing) : nothing to regenerate
-        if (!self._fromFile && content == previousContent && self.pagesUpToDate(outputDir, modules, covUrl, showPrivate)) {
+        if (!self._fromFile && content == previousContent
+            && self.pagesUpToDate(outputDir, modules, covUrl, showPrivate)) {
             utils::log::info("Up to date", "documentation pages in '", outputDir.toStr(), "'");
             return;
         }
 
-        self.generate(alias context, version, outputDir, htmlTable, modules,
-                      copy InheritanceGraph(symbol, reexports-> reexports), reexports, covUrl);
+        self.generate(
+            alias context,
+            version,
+            outputDir,
+            htmlTable,
+            modules,
+            copy InheritanceGraph(symbol, reexports-> reexports),
+            reexports,
+            covUrl,
+        );
         self.writeSearchIndex(outputDir, symbol, reexports);
     }
 
@@ -240,8 +253,17 @@ pub record RepoDocBuilder {
     /**
      * Generate the documentation directory
      * */
-    fn generate(self, dmut _: &GyllirManager, version: [c8], outDir: Path, htmlTable: [c8], modules: [&Module],
-                graph: &InheritanceGraph, reexports: &ReexportTable, covUrl: [c8]) {
+    fn generate(
+        self,
+        dmut _: &GyllirManager,
+        version: [c8],
+        outDir: Path,
+        htmlTable: [c8],
+        modules: [&Module],
+        graph: &InheritanceGraph,
+        reexports: &ReexportTable,
+        covUrl: [c8],
+    ) {
         utils::log::info("Generate", "documentation pages in '", outDir.toStr(), "'");
         self.removeOldPages(outDir);
 
@@ -267,7 +289,12 @@ pub record RepoDocBuilder {
         f:.close();
     } catch {
         _ => {
-            utils::log::warn("Error", "failed to write the symbol index of the documentation in '", outDir.toStr(), "'");
+            utils::log::warn(
+                "Error",
+                "failed to write the symbol index of the documentation in '",
+                outDir.toStr(),
+                "'",
+            );
         }
     }
 
@@ -320,14 +347,31 @@ pub record RepoDocBuilder {
     /**
      * Generate the page for a module
      * */
-    fn generatePage(self, project: [c8], git: [c8], version: [c8], table: [c8], module: &Module, outDir: Path,
-                    graph: &InheritanceGraph, reexports: &ReexportTable, covUrl: [c8]) {
+    fn generatePage(
+        self,
+        project: [c8],
+        git: [c8],
+        version: [c8],
+        table: [c8],
+        module: &Module,
+        outDir: Path,
+        graph: &InheritanceGraph,
+        reexports: &ReexportTable,
+        covUrl: [c8],
+    ) {
         let name = if module.name == "" { "index" } else { module.name };
 
         let body = copy HtmlBody(project, module, graph-> graph, reexports-> reexports);
-        let head = copy HtmlHeader(project, git, version, name, table, body,
-                                   coverageUrl-> covUrl,
-                                   showPrivate-> privateRequested(self._args));
+        let head = copy HtmlHeader(
+            project,
+            git,
+            version,
+            name,
+            table,
+            body,
+            coverageUrl-> covUrl,
+            showPrivate-> privateRequested(self._args),
+        );
         let foot = copy HtmlFooter(name, git, version);
 
         let dmut stream = copy StringStream();
@@ -375,7 +419,13 @@ pub record RepoDocBuilder {
     /**
      * Dump the module table in the stream
      * */
-    fn dumpModuleTable(self, module: &Module, reexports: &ReexportTable, dmut stream: &StringStream, ref mut modules: [mut &Module]) {
+    fn dumpModuleTable(
+        self,
+        module: &Module,
+        reexports: &ReexportTable,
+        dmut stream: &StringStream,
+        ref mut modules: [mut &Module],
+    ) {
         // a private module is left out with all its sub modules, unless the private ones are
         // documented too : what a public module re-exports from it is documented by that module
         if (!reexports.isDocumented(module.name)) return;
@@ -383,9 +433,11 @@ pub record RepoDocBuilder {
         modules ~= [module];
 
         let path = Path(module.name, sep-> "::");
-        let mp = copy ["Url" => path.toStr(sep-> "_"),
-                       "Name" => path.toStr(sep-> "::"),
-                       "Title" => path.toStr(sep-> "::")];
+        let mp = copy [
+            "Url" => path.toStr(sep-> "_"),
+            "Name" => path.toStr(sep-> "::"),
+            "Title" => path.toStr(sep-> "::"),
+        ];
         if module.name.len > 0 {
             formatter::format(alias stream, html::ressources::LEAF_NODE, mp);
         }

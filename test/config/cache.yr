@@ -5,8 +5,14 @@ use std::config::toml;
 __test cache_index_round_trip {
     // An index survives being written and read back, its items sorted by path
     let dmut index = copy CacheIndex();
-    index:.insert(CachedItem("compiler/1.10.3", "compiler", "gyc", "1.10.3", source-> "https://x/gyc.deb",
-                             installed-> "2026-10-13 19:00"));
+    index:.insert(CachedItem(
+        "compiler/1.10.3",
+        "compiler",
+        "gyc",
+        "1.10.3",
+        source-> "https://x/gyc.deb",
+        installed-> "2026-10-13 19:00",
+    ));
     index:.insert(CachedItem("compiler/1.10.2", "compiler", "gyc", "1.10.2"));
 
     let back  = copy CacheIndex(toml::parse(index.toToml()));
@@ -15,10 +21,14 @@ __test cache_index_round_trip {
     assert(items.len == 2us, "expected two items");
     assert(items[0].path == "compiler/1.10.2" && items[1].path == "compiler/1.10.3", "items should be sorted by path");
     assert(items[0].source == "" && items[0].installed == "", "unknown fields should stay empty");
-    assert(items[1].kind == "compiler" && items[1].name == "gyc" && items[1].version == "1.10.3",
-           "unexpected item: " ~ std::conv::to!{[c8]} (items[1]));
-    assert(items[1].source == "https://x/gyc.deb" && items[1].installed == "2026-10-13 19:00",
-           "unexpected optional fields");
+    assert(
+        items[1].kind == "compiler" && items[1].name == "gyc" && items[1].version == "1.10.3",
+        "unexpected item: " ~ std::conv::to!{[c8]} (items[1]),
+    );
+    assert(
+        items[1].source == "https://x/gyc.deb" && items[1].installed == "2026-10-13 19:00",
+        "unexpected optional fields",
+    );
 }
 
 __test cache_index_dump_is_stable {
@@ -73,10 +83,13 @@ __test cache_index_rejects_another_version {
         copy CacheIndex(toml::parse("cache-version = 2\n"));
     } catch {
         a: &AssertError => { msg = a.msg; }
-        _ => { msg = "not TOML"; }
+        _               => { msg = "not TOML"; }
     }
 
-    assert(msg == "'cache-version' is 2, this build of gyllir only understands cache-version 1", "unexpected error: " ~ msg);
+    assert(
+        msg == "'cache-version' is 2, this build of gyllir only understands cache-version 1",
+        "unexpected error: " ~ msg,
+    );
 }
 
 __test cache_index_rejects_missing_version {
@@ -85,7 +98,7 @@ __test cache_index_rejects_missing_version {
         copy CacheIndex(toml::parse("[[item]]\npath = \"compiler/1\"\n"));
     } catch {
         a: &AssertError => { msg = a.msg; }
-        _ => { msg = "not TOML"; }
+        _               => { msg = "not TOML"; }
     }
 
     assert(msg == "missing required entry 'cache-version', an integer", "unexpected error: " ~ msg);
@@ -98,7 +111,7 @@ __test cache_index_rejects_incomplete_item {
         copy CacheIndex(toml::parse("cache-version = 1\n[[item]]\npath = \"compiler/1\"\nkind = \"compiler\"\n"));
     } catch {
         a: &AssertError => { msg = a.msg; }
-        _ => { msg = "not TOML"; }
+        _               => { msg = "not TOML"; }
     }
 
     assert(msg == "'[[item]]' 'compiler/1', missing required entry 'name'", "unexpected error: " ~ msg);
@@ -111,7 +124,7 @@ __test cache_index_rejects_unknown_entry {
                                     ~ "name = \"gyc\"\nversion = \"1\"\nsize = \"12\"\n"));
     } catch {
         a: &AssertError => { msg = a.msg; }
-        _ => { msg = "not TOML"; }
+        _               => { msg = "not TOML"; }
     }
 
     assert(msg == "'[[item]]' 'compiler/1', 'size' is not a known entry", "unexpected error: " ~ msg);

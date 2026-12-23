@@ -17,8 +17,8 @@ pub fn parseEnvFile(content: [c8], file: [c8])-> [([c8], [c8])]
     throws AssertError
 {
     let mut res: [([c8], [c8])] = [];
-    let mut start = 0us;
-    let mut nb    = 1u64;
+    let mut start               = 0us;
+    let mut nb                  = 1u64;
     while start <= content.len {
         let mut end = start;
         while end < content.len && content[end] != '\n' {
@@ -48,7 +48,7 @@ pub fn readEnvFile(path: Path)-> [([c8], [c8])]
 {
     let content = {
         let dmut f = File::open(path);
-        let c = f:.readAll();
+        let c      = f:.readAll();
         f:.close();
         c
     } catch {
@@ -71,15 +71,15 @@ fn parseLine(line: [c8], file: [c8], nb: u64)-> ([c8], [c8])
     throws AssertError
 {
     let mut assign = line;
-    if (assign.len > 7us && assign[0us .. 7us] == "export " ) {
+    if (assign.len > 7us && assign[0us .. 7us] == "export ") {
         assign = trim(assign[7us .. $]);
     }
 
     for i, c in assign if (c == '=') {
         let name = trim(assign[0us .. i]);
         if (!isVarName(name)) {
-            throw copy AssertError("in '" ~ file ~ "', line " ~ std::conv::to!{[c8]} (nb)
-                                   ~ ", '" ~ name ~ "' is not a variable name");
+            throw copy AssertError("in '" ~ file ~ "', line " ~ std::conv::to!{[c8]} (nb) ~ ", '" ~ name
+                                   ~ "' is not a variable name");
         }
 
         return (name, unquote(trim(assign[i + 1us .. $])));

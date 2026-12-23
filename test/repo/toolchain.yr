@@ -2,17 +2,19 @@ use ::repo::fixture;
 
 use gyllir::repo::{cache, defaults, toolchain};
 
-use std::{fs, concurrency};
+use std::{concurrency, fs};
 
 /**
  * @returns: an installer of the fake releases of 'mkFakeGycRelease' and 'mkFakeBrokkrRelease', into
  *    a cache of its own
  * */
 fn fakeInstaller(releases: Path, system: Path)-> CompilerInstaller {
-    CompilerInstaller(cache-> GyllirCache(root-> releases.parent().push("cache")),
-                      system-> system,
-                      releases-> "file://" ~ releases.toStr(),
-                      brokkrReleases-> copy ["file://" ~ releases.toStr()])
+    CompilerInstaller(
+        cache-> GyllirCache(root-> releases.parent().push("cache")),
+        system-> system,
+        releases-> "file://" ~ releases.toStr(),
+        brokkrReleases-> copy ["file://" ~ releases.toStr()],
+    )
 }
 
 __test package_names_of_depends_field {
@@ -53,7 +55,10 @@ __test system_gcc_majors_newest_first {
     let majors = CompilerInstaller(cache-> GyllirCache(root-> system.push("cache")), system-> system).systemGccMajors();
     assert(majors == ["15", "13", "9"], "unexpected majors");
 
-    let noGcc = CompilerInstaller(cache-> GyllirCache(root-> system.push("cache")), system-> system.push("nowhere")).systemGccMajors();
+    let noGcc = CompilerInstaller(
+        cache-> GyllirCache(root-> system.push("cache")),
+        system-> system.push("nowhere"),
+    ).systemGccMajors();
     assert(noGcc.len == 0us, "a system without gcc has no major");
 }
 
@@ -61,8 +66,8 @@ __test relocate_links_the_system_gcc {
     // The pieces of the system gcc are linked next to the ones of the release, without replacing
     // them, and the std lib of the release is reachable from 'lib/gcc/.../include'
     let (releases, system) = mkFakeGycRelease("1.0.0");
-    let usr = releases.parent().push("usr");
-    let libexec = usr.push("libexec/gcc").push(defaults::__GYC_TRIPLE__).push("15");
+    let usr                = releases.parent().push("usr");
+    let libexec            = usr.push("libexec/gcc").push(defaults::__GYC_TRIPLE__).push("15");
     writeSource(libexec.push("ymir1"), "release");
     fs::createDir(libexec.push("include/ymir/1.16"), recursive-> true);
 
@@ -71,29 +76,37 @@ __test relocate_links_the_system_gcc {
     let lib = usr.push("lib/gcc").push(defaults::__GYC_TRIPLE__).push("15");
     assert(fs::isLink(lib.push("crtbegin.o")), "crtbegin.o should be linked from the system gcc");
     assert(fs::isLink(libexec.push("collect2")), "collect2 should be linked from the system gcc");
-    assert(!fs::isLink(libexec.push("ymir1")) && fs::readFile(libexec.push("ymir1")) == "release",
-           "ymir1 of the release should not be replaced by the one of the system");
-    assert(!fs::isLink(lib.push("include")) && fs::isLink(lib.push("include/stddef.h")),
-           "the include directory should be the release's own, holding links to the system headers");
+    assert(
+        !fs::isLink(libexec.push("ymir1")) && fs::readFile(libexec.push("ymir1")) == "release",
+        "ymir1 of the release should not be replaced by the one of the system",
+    );
+    assert(
+        !fs::isLink(lib.push("include")) && fs::isLink(lib.push("include/stddef.h")),
+        "the include directory should be the release's own, holding links to the system headers",
+    );
     assert(fs::isDir(lib.push("include/ymir/1.16")), "the std lib of the release should be reachable from lib/gcc");
 }
 
 __test install_extracts_a_release_into_the_cache {
     // A release is downloaded, extracted, relocated and recorded in the index
     let (releases, system) = mkFakeGycRelease("1.0.1");
-    let installer = fakeInstaller(releases, system);
+    let installer          = fakeInstaller(releases, system);
 
     let dir = installer.install("gyc", "1.0.1");
     assert(dir == installer.cache.compilerDir("gyc", "1.0.1"), "unexpected installation directory: " ~ dir.toStr());
     assert(fs::isFile(dir.push(defaults::__GYC_BINARY__)), "the driver should be installed");
-    assert(fs::isDir(dir.push("usr/lib/gcc").push(defaults::__GYC_TRIPLE__).push("15/include/ymir/1.16")),
-           "the installation should be relocated, its internal links surviving the move into the cache");
+    assert(
+        fs::isDir(dir.push("usr/lib/gcc").push(defaults::__GYC_TRIPLE__).push("15/include/ymir/1.16")),
+        "the installation should be relocated, its internal links surviving the move into the cache",
+    );
     assert(installer.cache.partialInstalls().len == 0us, "nothing should be left of the installation");
 
     if let Ok(item) = installer.cache.load().find("compiler/gyc/1.0.1") {
         assert(item.kind == "compiler" && item.name == "gyc" && item.version == "1.0.1", "unexpected item");
-        assert(item.source == "file://" ~ releases.toStr() ~ "/1.0.1/gyc-15_1.0.1_amd64.deb",
-               "unexpected source: " ~ item.source);
+        assert(
+            item.source == "file://" ~ releases.toStr() ~ "/1.0.1/gyc-15_1.0.1_amd64.deb",
+            "unexpected source: " ~ item.source,
+        );
         assert(item.installed != "", "the installation date should be recorded");
     } else assert(false, "the release should be recorded in the index");
 }
@@ -101,8 +114,8 @@ __test install_extracts_a_release_into_the_cache {
 __test install_reuses_an_installed_release {
     // A release already in the cache is not downloaded again
     let (releases, system) = mkFakeGycRelease("1.0.2");
-    let installer = fakeInstaller(releases, system);
-    let dir       = installer.install("gyc", "1.0.2");
+    let installer          = fakeInstaller(releases, system);
+    let dir                = installer.install("gyc", "1.0.2");
 
     fs::removeDir(releases, recursive-> true);
     assert(installer.install("gyc", "1.0.2", offline-> true) == dir, "the installed release should be reused");
@@ -111,7 +124,7 @@ __test install_reuses_an_installed_release {
 __test install_records_an_unlisted_installation {
     // A release whose entry was lost from the index is listed again
     let (releases, system) = mkFakeGycRelease("1.0.3");
-    let installer = fakeInstaller(releases, system);
+    let installer          = fakeInstaller(releases, system);
     installer.install("gyc", "1.0.3");
 
     fs::removeFile(installer.cache.indexFile());
@@ -122,44 +135,52 @@ __test install_records_an_unlisted_installation {
 
 __test install_offline_refuses_to_download {
     let (releases, system) = mkFakeGycRelease("1.0.4");
-    let mut msg = "";
+    let mut msg            = "";
     {
         fakeInstaller(releases, system).install("gyc", "1.0.4", offline-> true);
     } catch {
         a: &AssertError => { msg = a.msg; }
     }
 
-    assert(msg == "gyc 1.0.4 is not installed in the gyllir cache, it cannot be downloaded offline",
-           "unexpected error: " ~ msg);
+    assert(
+        msg == "gyc 1.0.4 is not installed in the gyllir cache, it cannot be downloaded offline",
+        "unexpected error: " ~ msg,
+    );
 }
 
 __test install_unknown_release_names_what_was_tried {
     let (releases, system) = mkFakeGycRelease("1.0.5");
-    let mut msg = "";
+    let mut msg            = "";
     {
         fakeInstaller(releases, system).install("gyc", "9.9.9");
     } catch {
         a: &AssertError => { msg = a.msg; }
     }
 
-    assert(msg == "gyc 9.9.9 could not be found, there is no .deb of it at any of [file://" ~ releases.toStr()
-                  ~ "/9.9.9/gyc-15_9.9.9_amd64.deb]",
-           "unexpected error: " ~ msg);
+    assert(
+        msg
+        == "gyc 9.9.9 could not be found, there is no .deb of it at any of [file://" ~ releases.toStr()
+           ~ "/9.9.9/gyc-15_9.9.9_amd64.deb]",
+        "unexpected error: " ~ msg,
+    );
 }
 
 __test install_without_system_gcc_is_refused {
     let (releases, system) = mkFakeGycRelease("1.0.6");
-    let mut msg = "";
+    let mut msg            = "";
     {
         fakeInstaller(releases, system.push("nowhere")).install("gyc", "1.0.6");
     } catch {
         a: &AssertError => { msg = a.msg; }
     }
 
-    assert(msg == "gyc 1.0.6 needs the gcc and g++ it was built with, and there is none in '"
-                  ~ system.push("nowhere/lib/gcc").push(defaults::__GYC_TRIPLE__).toStr()
-                  ~ "' (e.g. apt install gcc-15 g++-15)",
-           "unexpected error: " ~ msg);
+    assert(
+        msg
+        == "gyc 1.0.6 needs the gcc and g++ it was built with, and there is none in '"
+           ~ system.push("nowhere/lib/gcc").push(defaults::__GYC_TRIPLE__).toStr()
+           ~ "' (e.g. apt install gcc-15 g++-15)",
+        "unexpected error: " ~ msg,
+    );
 }
 
 __test install_wraps_a_release_of_brokkr {
@@ -172,7 +193,7 @@ __test install_wraps_a_release_of_brokkr {
     assert(dir == installer.cache.compilerDir("brokkr", "1.18.0"), "unexpected installation directory: " ~ dir.toStr());
     assert(fs::isFile(dir.push(defaults::__BROKKR_EXECUTABLE__)), "the executable should be moved aside");
 
-    let usr = fs::canonicalize(dir.push("usr")).toStr();
+    let usr      = fs::canonicalize(dir.push("usr")).toStr();
     let (_, out) = runOutput(dir.push(defaults::__BROKKR_BINARY__).toStr(), copy ["-c", "main.yr"]);
     assert(out == "-iprefix " ~ usr ~ " -L" ~ usr ~ "/lib -c main.yr\n", "unexpected command line: " ~ out);
 
@@ -181,8 +202,10 @@ __test install_wraps_a_release_of_brokkr {
 
     if let Ok(item) = installer.cache.load().find("compiler/brokkr/1.18.0") {
         assert(item.kind == "compiler" && item.name == "brokkr" && item.version == "1.18.0", "unexpected item");
-        assert(item.source == "file://" ~ releases.toStr() ~ "/1.18.0/brokkr_1.18.0_amd64.deb",
-               "unexpected source: " ~ item.source);
+        assert(
+            item.source == "file://" ~ releases.toStr() ~ "/1.18.0/brokkr_1.18.0_amd64.deb",
+            "unexpected source: " ~ item.source,
+        );
     } else assert(false, "the release should be recorded in the index");
 
     assert(installer.install("brokkr", "1.18.0", offline-> true) == dir, "the installed release should be reused");
@@ -197,9 +220,12 @@ __test install_unknown_brokkr_release_names_what_was_tried {
         a: &AssertError => { msg = a.msg; }
     }
 
-    assert(msg == "brokkr 9.9.9 could not be found, there is no .deb of it at any of [file://" ~ releases.toStr()
-                  ~ "/9.9.9/brokkr_9.9.9_amd64.deb]",
-           "unexpected error: " ~ msg);
+    assert(
+        msg
+        == "brokkr 9.9.9 could not be found, there is no .deb of it at any of [file://" ~ releases.toStr()
+           ~ "/9.9.9/brokkr_9.9.9_amd64.deb]",
+        "unexpected error: " ~ msg,
+    );
 }
 
 __test install_brokkr_from_the_first_release_url_holding_it {
@@ -208,14 +234,18 @@ __test install_brokkr_from_the_first_release_url_holding_it {
     let empty    = releases.parent().push("empty");
     fs::createDir(empty, recursive-> true);
 
-    let installer = CompilerInstaller(cache-> GyllirCache(root-> releases.parent().push("cache")),
-                                      system-> releases.parent().push("system"),
-                                      brokkrReleases-> copy ["file://" ~ empty.toStr(), "file://" ~ releases.toStr()]);
+    let installer = CompilerInstaller(
+        cache-> GyllirCache(root-> releases.parent().push("cache")),
+        system-> releases.parent().push("system"),
+        brokkrReleases-> copy ["file://" ~ empty.toStr(), "file://" ~ releases.toStr()],
+    );
     installer.install("brokkr", "1.18.0");
 
     if let Ok(item) = installer.cache.load().find("compiler/brokkr/1.18.0") {
-        assert(item.source == "file://" ~ releases.toStr() ~ "/1.18.0/brokkr_1.18.0_amd64.deb",
-               "unexpected source: " ~ item.source);
+        assert(
+            item.source == "file://" ~ releases.toStr() ~ "/1.18.0/brokkr_1.18.0_amd64.deb",
+            "unexpected source: " ~ item.source,
+        );
     } else assert(false, "the release should be recorded in the index");
 }
 
@@ -228,8 +258,10 @@ __test install_brokkr_offline_refuses_to_download {
         a: &AssertError => { msg = a.msg; }
     }
 
-    assert(msg == "brokkr 1.18.2 is not installed in the gyllir cache, it cannot be downloaded offline",
-           "unexpected error: " ~ msg);
+    assert(
+        msg == "brokkr 1.18.2 is not installed in the gyllir cache, it cannot be downloaded offline",
+        "unexpected error: " ~ msg,
+    );
 }
 
 /**
@@ -240,8 +272,8 @@ fn runOutput(cmd: [c8], args: [[c8]])-> (i32, [c8]) {
     let dmut proc = copy SubProcess(cmd, args);
     proc:.start();
 
-    let code = proc:.waitBlocking();
-    let dmut pipe = alias proc.stdout;
+    let code          = proc:.waitBlocking();
+    let dmut pipe     = alias proc.stdout;
     let mut out: [c8] = [];
     while let Ok(c) = pipe:.readBlocking!c8()? { out ~= [c]; }
 

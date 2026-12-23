@@ -7,20 +7,19 @@ use ::repo::fixture;
 use gyllir::config;
 use gyllir::repo::{cache, defaults, formatter, manager, toolchain};
 
-use std::{config, config::json, fs};
+use std::fs;
+use std::config;
+use std::config::json;
 
 /**
  * A ymirfmt whose canonical form has no 'UGLY', refusing the files with a 'BROKEN' one, and appending
  * the files it writes to 'written' in its working directory
  * */
-def __FAKE_YMIRFMT__ = "#!/bin/sh\ncheck=0; res=0\n"
-    ~ "if [ \"$1\" = \"--check\" ]; then check=1; shift; fi\n"
-    ~ "for f in \"$@\"; do\n"
-    ~ "    if grep -q BROKEN \"$f\"; then res=1\n"
-    ~ "    elif grep -q UGLY \"$f\"; then\n"
-    ~ "        if [ $check = 1 ]; then res=1; else sed -i s/UGLY/pretty/ \"$f\"; echo \"$f\" >> written; fi\n"
-    ~ "    fi\n"
-    ~ "done\nexit $res\n";
+def __FAKE_YMIRFMT__ = "#!/bin/sh\ncheck=0; res=0\n" ~ "if [ \"$1\" = \"--check\" ]; then check=1; shift; fi\n"
+                       ~ "for f in \"$@\"; do\n" ~ "    if grep -q BROKEN \"$f\"; then res=1\n"
+                       ~ "    elif grep -q UGLY \"$f\"; then\n"
+                       ~ "        if [ $check = 1 ]; then res=1; else sed -i s/UGLY/pretty/ \"$f\"; echo \"$f\" >> "
+                       ~ "written; fi\n" ~ "    fi\n" ~ "done\nexit $res\n";
 
 /**
  * A package with two targets, a sub-package 'eng' and a dependency, every source being ugly
@@ -30,13 +29,24 @@ fn mkUglyTree(version: [c8])-> (Path, GyllirPackageConfiguration)
     throws FsError, AssertError
 {
     let root = fs::tempDirectory(prefix-> "gyllir_it_fmt_");
-    for f in ["src/app.yr", "src/app/sub.yr", "src/app/notes.txt", "tool/tool.yr", "test/__test__.yr",
-              "test_resources/input.yr", ".deps/dep/src/dep.yr", "engine/src/engine.yr", "engine/test/__test__.yr"] {
+    for f in [
+        "src/app.yr",
+        "src/app/sub.yr",
+        "src/app/notes.txt",
+        "tool/tool.yr",
+        "test/__test__.yr",
+        "test_resources/input.yr",
+        ".deps/dep/src/dep.yr",
+        "engine/src/engine.yr",
+        "engine/test/__test__.yr",
+    ] {
         writeSource(root.push(f), "UGLY\n");
     }
 
-    writeSource(root.push("engine").push(defaults::__GYLLIR_CONFIG_FILENAME__),
-                "name = \"engine\"\nlicense = \"MIT\"\ndescription = \"d\"\nversion = \"1.0.0\"\ntype = \"library\"\n");
+    writeSource(
+        root.push("engine").push(defaults::__GYLLIR_CONFIG_FILENAME__),
+        "name = \"engine\"\nlicense = \"MIT\"\ndescription = \"d\"\nversion = \"1.0.0\"\ntype = \"library\"\n",
+    );
 
     let cfg = mkTargetsConfig("tree", json #{
         "eng" : {"path" : "engine"},
@@ -51,8 +61,10 @@ fn mkUglyTree(version: [c8])-> (Path, GyllirPackageConfiguration)
  * @returns: an installer of the fake releases of 'mkFakeBrokkrRelease', into a cache of its own
  * */
 fn fakeInstaller(releases: Path)-> CompilerInstaller {
-    CompilerInstaller(cache-> GyllirCache(root-> releases.parent().push("cache")),
-                      brokkrReleases-> copy ["file://" ~ releases.toStr()])
+    CompilerInstaller(
+        cache-> GyllirCache(root-> releases.parent().push("cache")),
+        brokkrReleases-> copy ["file://" ~ releases.toStr()],
+    )
 }
 
 /**
@@ -80,7 +92,9 @@ fn filesOf(root: Path, cfg: GyllirPackageConfiguration, target: [c8] = "")-> [[c
 /**
  * @returns: the message of the error 'gyllir fmt' stops at, "" when there is none
  * */
-fn errorOf(root: Path, cfg: GyllirPackageConfiguration, installer: CompilerInstaller, args: &Config = mkArgs([]))-> [c8] {
+fn errorOf(root: Path, cfg: GyllirPackageConfiguration, installer: CompilerInstaller, args: &Config = mkArgs([]))-> [
+    c8,
+] {
     fmt(root, cfg, installer, args-> args);
     ""
 } catch {
@@ -90,13 +104,27 @@ fn errorOf(root: Path, cfg: GyllirPackageConfiguration, installer: CompilerInsta
 __test fmt_selects_the_sources_of_the_targets {
     // The sources and the tests of every target and sub-package, without the dependencies, nor the resources
     let (root, cfg) = mkUglyTree("1.0.0");
-    assert(filesOf(root, cfg) == ["engine/src/engine.yr", "engine/test/__test__.yr", "src/app.yr", "src/app/sub.yr",
-                                  "test/__test__.yr", "tool/tool.yr"], "unexpected files");
+    assert(
+        filesOf(root, cfg)
+        == [
+            "engine/src/engine.yr",
+            "engine/test/__test__.yr",
+            "src/app.yr",
+            "src/app/sub.yr",
+            "test/__test__.yr",
+            "tool/tool.yr",
+        ],
+        "unexpected files",
+    );
     assert(filesOf(root, cfg, target-> "tool") == ["tool/tool.yr"], "the tests are not the ones of 'tool'");
-    assert(filesOf(root, cfg, target-> "eng") == ["engine/src/engine.yr", "engine/test/__test__.yr"],
-           "a path target is its whole sub-package");
-    assert(filesOf(root, cfg, target-> "eng.engine") == ["engine/src/engine.yr", "engine/test/__test__.yr"],
-           "a target of a sub-package can be named");
+    assert(
+        filesOf(root, cfg, target-> "eng") == ["engine/src/engine.yr", "engine/test/__test__.yr"],
+        "a path target is its whole sub-package",
+    );
+    assert(
+        filesOf(root, cfg, target-> "eng.engine") == ["engine/src/engine.yr", "engine/test/__test__.yr"],
+        "a target of a sub-package can be named",
+    );
 }
 
 __test fmt_leaves_nested_packages_and_links {
@@ -104,13 +132,16 @@ __test fmt_leaves_nested_packages_and_links {
     let (root, _) = mkUglyTree("1.0.0");
     fs::symlink(root.push("tool"), root.push("src/linked"));
     let cfg = mkTargetsConfig("tree", json #{"app" : {"source-dir" : ".", "tests" : false}});
-    assert(filesOf(root, cfg) == ["src/app.yr", "src/app/sub.yr", "test/__test__.yr", "test_resources/input.yr", "tool/tool.yr"],
-           "unexpected files");
+    assert(
+        filesOf(root, cfg)
+        == ["src/app.yr", "src/app/sub.yr", "test/__test__.yr", "test_resources/input.yr", "tool/tool.yr"],
+        "unexpected files",
+    );
 }
 
 __test fmt_unknown_target_is_refused {
     let (root, cfg) = mkUglyTree("1.0.0");
-    let mut msg = "";
+    let mut msg     = "";
     {
         filesOf(root, cfg, target-> "nope");
     } catch {
@@ -139,7 +170,10 @@ __test fmt_rewrites_the_sources_once {
     fs::removeFile(root.push("written"));
     assert(fmt(root, cfg, installer) == 0 && !fs::isFile(root.push("written")), "a second run should write nothing");
     assert(fmt(root, cfg, installer, args-> check) == 0, "the check should pass");
-    assert(!fs::exists(root.push(".deps").push(defaults::__COMPILER_DEP_NAME__)), "nothing is built, no compiler is linked");
+    assert(
+        !fs::exists(root.push(".deps").push(defaults::__COMPILER_DEP_NAME__)),
+        "nothing is built, no compiler is linked",
+    );
 }
 
 __test fmt_reports_a_refused_file_and_formats_the_others {
@@ -157,12 +191,17 @@ __test fmt_needs_a_release_of_brokkr_with_ymirfmt {
     let installer   = fakeInstaller(mkFakeBrokkrRelease("1.0.0"));
 
     let offline = errorOf(root, cfg, installer, args-> mkArgs(copy ["offline"]));
-    assert(offline == "brokkr 1.0.0 is not installed in the gyllir cache, it cannot be downloaded offline",
-           "unexpected error: " ~ offline);
+    assert(
+        offline == "brokkr 1.0.0 is not installed in the gyllir cache, it cannot be downloaded offline",
+        "unexpected error: " ~ offline,
+    );
 
     let without = errorOf(root, cfg, installer);
-    assert(without == "there is no ymirfmt in the release 1.0.0 of brokkr, pin a later one in the [compiler] table of gyllir.toml",
-           "unexpected error: " ~ without);
+    assert(
+        without
+        == "there is no ymirfmt in the release 1.0.0 of brokkr, pin a later one in the [compiler] table of gyllir.toml",
+        "unexpected error: " ~ without,
+    );
 
     let unpinned = mkTargetsConfig("tree", json #{"app" : {}});
     let expected = "'gyllir fmt' runs the ymirfmt of the release of brokkr the package pins, and 'tree' pins none, "

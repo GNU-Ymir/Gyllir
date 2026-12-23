@@ -57,8 +57,9 @@ __test summary_lists_every_file_with_its_totals {
 __test source_lines_are_annotated {
     // Each line of the source is marked covered, not covered, or partially covered, and escaped
     let report = sampleReport();
-    let html = dump(copy CoverageSource(report.files[0],
-                                        "let a = 1;\nlet b = a < 2;\nif (a) {}\n// not instrumented\n"));
+    let html = dump(
+        copy CoverageSource(report.files[0], "let a = 1;\nlet b = a < 2;\nif (a) {}\n// not instrumented\n"),
+    );
 
     assert(contains(html, "<tr class=\"cov-hit\" id=\"L1\">"), "line 1 should be covered");
     assert(contains(html, "<tr class=\"cov-miss\" id=\"L2\">"), "line 2 should not be covered");
@@ -93,8 +94,15 @@ __test page_links_the_documentation {
     let alone  = dump(copy CoveragePage("myapp", "coverage", report, copy CoverageSummary("myapp", report)));
     assert(!contains(alone, "topbar-link"), "a page without documentation should link none");
 
-    let html = dump(copy CoveragePage("myapp", "coverage", report, copy CoverageSummary("myapp", report),
-                                      links-> copy [("Documentation", "../index.html")]));
-    assert(contains(html, "<a class=\"topbar-link\" href=\"../index.html\">Documentation</a>"),
-           "the page should link the documentation");
+    let html = dump(copy CoveragePage(
+        "myapp",
+        "coverage",
+        report,
+        copy CoverageSummary("myapp", report),
+        links-> copy [("Documentation", "../index.html")],
+    ));
+    assert(
+        contains(html, "<a class=\"topbar-link\" href=\"../index.html\">Documentation</a>"),
+        "the page should link the documentation",
+    );
 }

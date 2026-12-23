@@ -1,7 +1,6 @@
 use gyllir::utils::{errors, git};
 
-use std::fs;
-use std::concurrency;
+use std::{concurrency, fs};
 
 fn containsSub(haystack: [c8], needle: [c8])-> bool {
     if needle.len == 0us return true;
@@ -198,8 +197,10 @@ __test pushed_tag_visible_after_fetch {
     let dstMgr = GitManager(cwd-> dst);
     dstMgr.clone(bare.toStr());
 
-    assert(containsSub(dstMgr.getTagList(), "v2.0.0"),
-           "a tag pushed to the remote should be present right after cloning it");
+    assert(
+        containsSub(dstMgr.getTagList(), "v2.0.0"),
+        "a tag pushed to the remote should be present right after cloning it",
+    );
 }
 
 __test pull_brings_in_pushed_commits {
@@ -249,8 +250,10 @@ __test has_commit_tells_a_known_commit_from_an_unknown_one {
     let mgr = GitManager(cwd-> dir);
 
     assert(mgr.hasCommit(mgr.getCommitSha()), "the repository should hold the commit HEAD points at");
-    assert(!mgr.hasCommit("0123456789012345678901234567890123456789"),
-           "a commit that was never created should not be found");
+    assert(
+        !mgr.hasCommit("0123456789012345678901234567890123456789"),
+        "a commit that was never created should not be found",
+    );
     assert(!mgr.hasCommit(""), "an empty sha names no commit");
 }
 

@@ -11,8 +11,10 @@ __test serve_flag_is_added_to_the_page_configuration {
     // A served page tells its javascript to query '/symbol' instead of searching itself only
     let served = doc_server::withServeFlag(page("window.GYLLIR_DOC = { title: \"app\", sourceRepo: \"\" };"));
 
-    assert(served == page("window.GYLLIR_DOC = { serve: true, title: \"app\", sourceRepo: \"\" };"),
-           "the flag should be added to the configuration object, leaving the rest of the page alone");
+    assert(
+        served == page("window.GYLLIR_DOC = { serve: true, title: \"app\", sourceRepo: \"\" };"),
+        "the flag should be added to the configuration object, leaving the rest of the page alone",
+    );
 }
 
 __test a_page_without_configuration_is_served_untouched {
@@ -28,6 +30,8 @@ __test site_route_is_named_in_the_page_configuration {
     // own, which its javascript cannot guess
     let served = doc_server::withServeFlag(page("window.GYLLIR_DOC = { title: \"app\" };"), route-> "/editor/symbol");
 
-    assert(served == page("window.GYLLIR_DOC = { serve: true, symbols: \"/editor/symbol\", title: \"app\" };"),
-           "the route should be added to the configuration object next to the flag");
+    assert(
+        served == page("window.GYLLIR_DOC = { serve: true, symbols: \"/editor/symbol\", title: \"app\" };"),
+        "the route should be added to the configuration object next to the flag",
+    );
 }

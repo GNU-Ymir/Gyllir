@@ -1,13 +1,10 @@
 in index;
 
-use gyllir::doc::reexport;
-use gyllir::doc::symbols::{_, template_};
-use gyllir::doc::types::{_, class_, enum_};
+use gyllir::doc::{reexport, symbols::_, symbols::template_, types::_, types::class_, types::enum_};
 use gyllir::repo::defaults;
 
-use std::{char, stream};
+use std::{char, fs, stream};
 use std::algorithm::searching;
-use std::fs;
 
 /**
  * One symbol of a documentation site, as the '/symbol' endpoint of 'gyllir doc serve' returns it
@@ -89,10 +86,17 @@ pub class SymbolIndex {
         stream:.write("window.GYLLIR_INDEX = [");
         for i, e in self._entries {
             if (i != 0us) stream:.write(",");
-            stream:.write("\n{\"name\":", jsString(e.name),
-                          ",\"kind\":", jsString(e.kind),
-                          ",\"module\":", jsString(e.module),
-                          ",\"url\":", jsString(e.url), "}");
+            stream:.write(
+                "\n{\"name\":",
+                jsString(e.name),
+                ",\"kind\":",
+                jsString(e.kind),
+                ",\"module\":",
+                jsString(e.module),
+                ",\"url\":",
+                jsString(e.url),
+                "}",
+            );
         }
         stream:.write("\n];\n");
         stream[]
@@ -189,7 +193,15 @@ pub class SymbolIndex {
      *      re-export there: the 'def' a template wraps, or one reached through a re-export (a
      *      template 'def' of an overload set it re-exports, named like it), is indexed as it is
      * */
-    fn loadDeclaration(mut self, sym: &Symbol, prefix: [c8], module: [c8], url: [c8], rename: [c8] = "", direct: bool = true) {
+    fn loadDeclaration(
+        mut self,
+        sym: &Symbol,
+        prefix: [c8],
+        module: [c8],
+        url: [c8],
+        rename: [c8] = "",
+        direct: bool = true,
+    ) {
         if (!self._reexports.isShown(sym)) return;
 
         match sym {
@@ -260,7 +272,7 @@ pub class SymbolIndex {
             v: &Variable => { self:.push(prefix, v.name, "let", module, url); }
             g: &Global   => { self:.push(prefix, nameOf(g.name, rename), "let", module, url); }
             d: &Def      => { self:.push(prefix, nameOf(d.name, rename), defKind(d), module, url); }
-            _ => {}
+            _            => {}
         }
     }
 
@@ -319,11 +331,20 @@ pub fn defKind(d: &Def)-> [c8] {
 
     match d.type {
         c: &ClassType => {
-            return if (c.isTrait) { "trait" } else if (c.isUnion) { "union" } else if (c.isEntity) { "entity" }
-            else if (c.isRecord) { "record" } else { "class" };
+            return if (c.isTrait) {
+                "trait"
+            } else if (c.isUnion) {
+                "union"
+            } else if (c.isEntity) {
+                "entity"
+            } else if (c.isRecord) {
+                "record"
+            } else {
+                "class"
+            };
         }
         EnumType() => { return "enum"; }
-        _ => {}
+        _          => {}
     }
 
     "type"
@@ -383,11 +404,15 @@ pub fn jsString(text: [c8])-> [c8] {
             '\r'c8 => { stream:.write("\\r"); }
             '\t'c8 => { stream:.write("\\t"); }
             // '</script>' in a name would close an inline script, and the file may well be inlined
-            '<'c8  => { stream:.write("\\u003c"); }
+            '<'c8 => { stream:.write("\\u003c"); }
             _ => {
                 if (cast!u8(c) < 0x20u8) {
                     let digits = "0123456789abcdef";
-                    stream:.write("\\u00", digits[cast!usize(cast!u8(c) >> 4u8)], digits[cast!usize(cast!u8(c) & 0xFu8)]);
+                    stream:.write(
+                        "\\u00",
+                        digits[cast!usize(cast!u8(c) >> 4u8)],
+                        digits[cast!usize(cast!u8(c) & 0xFu8)],
+                    );
                 } else {
                     stream:.write(c);
                 }

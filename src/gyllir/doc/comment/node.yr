@@ -5,8 +5,7 @@ pub mod ::list;
 pub mod ::style;
 pub mod ::text;
 
-use std::{char, stream};
-use std::syntax;
+use std::{char, stream, syntax};
 
 /**
  * A comment node used to format the comments of a symbol
@@ -120,7 +119,7 @@ pub class CommentNode {
     pub fn isCallout(self)-> bool {
         match self._head {
             "warning" | "info" | "infos" | "note" | "notes" => { true }
-            _ => { false }
+            _                                               => { false }
         }
     }
 
@@ -177,11 +176,25 @@ pub class CommentNode {
 
         let cls = sectionClass(self._head);
         if (self.isCallout()) {
-            stream:.write("<aside class=\"doc-callout doc-", cls, "\"><div class=\"doc-callout-head\">",
-                          self.title(), "</div><div class=\"doc-section-body\">", body, "</div></aside>");
+            stream:.write(
+                "<aside class=\"doc-callout doc-",
+                cls,
+                "\"><div class=\"doc-callout-head\">",
+                self.title(),
+                "</div><div class=\"doc-section-body\">",
+                body,
+                "</div></aside>",
+            );
         } else {
-            stream:.write("<details class=\"doc-section doc-", cls, "\" open><summary>",
-                          self.title(), "</summary><div class=\"doc-section-body\">", body, "</div></details>");
+            stream:.write(
+                "<details class=\"doc-section doc-",
+                cls,
+                "\" open><summary>",
+                self.title(),
+                "</summary><div class=\"doc-section-body\">",
+                body,
+                "</div></details>",
+            );
         }
     }
 
@@ -250,8 +263,8 @@ pub class CommentNode {
 pub fn dumpFlow(nodes: [&CommentNode], tight: bool = false, params: bool = false)-> [c8] {
     // each part is (true, the text of a paragraph) or (false, the html of a block)
     let mut parts: [([c8], bool)] = [];
-    let dmut inline = copy StringStream();
-    let mut nbParagraphs = 0us;
+    let dmut inline               = copy StringStream();
+    let mut nbParagraphs          = 0us;
 
     for n in nodes {
         if (n.isBlock()) {
@@ -346,7 +359,7 @@ pub fn firstWord(content: [c8])-> [c8] {
  * @returns: the content, every run of white spaces replaced by a single space
  * */
 pub fn collapseWhite(content: [c8])-> [c8] {
-    let dmut stream = copy StringStream();
+    let dmut stream  = copy StringStream();
     let mut wasWhite = false;
     for c in content {
         if (isWhite(c)) {
@@ -380,15 +393,15 @@ pub fn firstSentence(content: [c8])-> [c8] {
  * */
 fn sectionClass(head: [c8])-> [c8] {
     match head {
-        "param"   => { return "params"; }
-        "return"  => { return "returns"; }
-        "throw"   => { return "throws"; }
-        "infos"   => { return "info"; }
-        "notes"   => { return "note"; }
-        "author"  => { return "authors"; }
-        "assume"  => { return "assumes"; }
-        "assert"  => { return "asserts"; }
-        _ => {}
+        "param"  => { return "params"; }
+        "return" => { return "returns"; }
+        "throw"  => { return "throws"; }
+        "infos"  => { return "info"; }
+        "notes"  => { return "note"; }
+        "author" => { return "authors"; }
+        "assume" => { return "assumes"; }
+        "assert" => { return "asserts"; }
+        _        => {}
     }
 
     let dmut stream = copy StringStream();

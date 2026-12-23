@@ -3,8 +3,9 @@ use ::repo::fixture;
 use gyllir::{config::_, utils::_};
 use gyllir::repo::{bump, defaults};
 
-use std::{config, config::toml, fs};
-use std::concurrency;
+use std::{concurrency, fs};
+use std::config;
+use std::config::toml;
 
 /**
  * A project whose version can be bumped: its sources, its 'gyllir.toml' and a git repository
@@ -19,12 +20,14 @@ fn mkBumpableProject(version: Version = Version(1u32, 0u32, 0u32))-> (Path, Gyll
     throws FsError, GitError, AssertError
 {
     let dir = mkExecutableProject("myapp");
-    let cfg = GyllirPackageConfiguration("myapp",
-                                         "MIT",
-                                         "an integration test project",
-                                         BuildType("executable"),
-                                         version,
-                                         []);
+    let cfg = GyllirPackageConfiguration(
+        "myapp",
+        "MIT",
+        "an integration test project",
+        BuildType("executable"),
+        version,
+        [],
+    );
     writeToml(dir, cfg);
     gitInit(dir);
 
@@ -128,10 +131,12 @@ __test bump_named_version_is_an_error {
     let (dir, cfg) = mkBumpableProject(version-> Version("master"));
 
     let msg = bumpError(dir, mkBumpArgs(flags-> copy ["minor"]), cfg);
-    assert(msg
-           == "the version 'master' of the package is not numbered, there is nothing to increment: "
-              ~ "set one with --set, for example: --set 0.1.0",
-           "unexpected error: " ~ msg);
+    assert(
+        msg
+        == "the version 'master' of the package is not numbered, there is nothing to increment: "
+           ~ "set one with --set, for example: --set 0.1.0",
+        "unexpected error: " ~ msg,
+    );
     assert(readVersion(dir) == Version("master"), "a rejected bump should leave the configuration untouched");
 
     RepoBumper(dir, mkBumpArgs(set-> "0.1.0"), cfg).run();
@@ -158,10 +163,14 @@ __test bump_commit_only_commits_the_configuration {
 
     RepoBumper(dir, mkBumpArgs(flags-> copy ["commit"]), cfg).run();
 
-    assert(sh(dir, "git diff --quiet HEAD -- " ~ defaults::__GYLLIR_CONFIG_FILENAME__),
-           "the bumped configuration should be committed");
-    assert(sh(dir, "test \"$(git log -1 --format=%s)\" = 'chore: bump version 1.0.0 -> 1.0.1'"),
-           "unexpected commit message");
+    assert(
+        sh(dir, "git diff --quiet HEAD -- " ~ defaults::__GYLLIR_CONFIG_FILENAME__),
+        "the bumped configuration should be committed",
+    );
+    assert(
+        sh(dir, "test \"$(git log -1 --format=%s)\" = 'chore: bump version 1.0.0 -> 1.0.1'"),
+        "unexpected commit message",
+    );
     assert(!sh(dir, "git ls-files --error-unmatch notes.txt"), "the rest of the working tree should not be committed");
     assert(!GitManager(cwd-> dir).hasTag("v1.0.1"), "--commit alone should not tag");
 }
@@ -173,12 +182,18 @@ __test bump_tag_commits_and_tags_the_new_version {
     RepoBumper(dir, mkBumpArgs(flags-> copy ["tag", "major"], message-> "release 2"), cfg).run();
 
     assert(GitManager(cwd-> dir).hasTag("v2.0.0"), "the new version should be tagged");
-    assert(sh(dir, "test \"$(git rev-parse 'v2.0.0^{commit}')\" = \"$(git rev-parse HEAD)\""),
-           "the tag should point at the bump commit");
-    assert(sh(dir, "test \"$(git log -1 --format=%s)\" = 'release 2'"),
-           "the message given to --message should be used");
-    assert(sh(dir, "git diff --quiet HEAD -- " ~ defaults::__GYLLIR_CONFIG_FILENAME__),
-           "the bumped configuration should be committed");
+    assert(
+        sh(dir, "test \"$(git rev-parse 'v2.0.0^{commit}')\" = \"$(git rev-parse HEAD)\""),
+        "the tag should point at the bump commit",
+    );
+    assert(
+        sh(dir, "test \"$(git log -1 --format=%s)\" = 'release 2'"),
+        "the message given to --message should be used",
+    );
+    assert(
+        sh(dir, "git diff --quiet HEAD -- " ~ defaults::__GYLLIR_CONFIG_FILENAME__),
+        "the bumped configuration should be committed",
+    );
 }
 
 __test bump_existing_tag_is_an_error_before_anything_is_written {
@@ -209,8 +224,10 @@ __test bump_round_trips_the_rest_of_the_configuration {
         expected:.setVersion(cfg.version.increment(major-> false, minor-> true));
 
         assert(written.version == expected.version, "the configuration written should hold the new version");
-        assert(toml::dump(readToml(dir).serialize()) == toml::dump(expected.serialize()),
-               "the configuration should read back unchanged, but for its version");
+        assert(
+            toml::dump(readToml(dir).serialize()) == toml::dump(expected.serialize()),
+            "the configuration should read back unchanged, but for its version",
+        );
     }
 }
 

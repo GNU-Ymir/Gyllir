@@ -2,8 +2,8 @@ use ::repo::fixture;
 use gyllir::config::verify;
 use gyllir::repo::solver;
 
-use std::{config::toml, fs};
-use std::concurrency;
+use std::{concurrency, fs};
+use std::config::toml;
 
 /**
  * Write a script standing for a solver: it answers '--version' like z3, 'verdict' to '(check-sat)',
@@ -16,18 +16,15 @@ pub fn mkFakeSolver(verdict: [c8])-> Path
 {
     let dir    = fs::tempDirectory(prefix-> "gyllir_solver_");
     let script = dir.push("fake-z3");
-    writeSource(script,
-                "#!/bin/sh\n"
-                ~ "if [ \"$1\" = \"--version\" ]; then echo \"Z3 version 9.9.9 - 64 bit\"; exit 0; fi\n"
-                ~ "echo run >> \"$0.log\"\n"
-                ~ "while read -r line; do\n"
-                ~ "  case \"$line\" in\n"
-                ~ "    *\"(check-sat)\"*) echo " ~ verdict ~ " ;;\n"
-                ~ "    *\"(get-model)\"*) printf '(\\n  (define-fun i0 () Int\\n    2)\\n)\\n' ;;\n"
-                ~ "    *\"(get-info :reason-unknown)\"*) echo '(:reason-unknown \"canceled\")' ;;\n"
-                ~ "    *\"(exit)\"*) exit 0 ;;\n"
-                ~ "  esac\n"
-                ~ "done\n");
+    writeSource(
+        script,
+        "#!/bin/sh\n" ~ "if [ \"$1\" = \"--version\" ]; then echo \"Z3 version 9.9.9 - 64 bit\"; exit 0; fi\n"
+        ~ "echo run >> \"$0.log\"\n" ~ "while read -r line; do\n" ~ "  case \"$line\" in\n"
+        ~ "    *\"(check-sat)\"*) echo " ~ verdict ~ " ;;\n"
+        ~ "    *\"(get-model)\"*) printf '(\\n  (define-fun i0 () Int\\n    2)\\n)\\n' ;;\n"
+        ~ "    *\"(get-info :reason-unknown)\"*) echo '(:reason-unknown \"canceled\")' ;;\n"
+        ~ "    *\"(exit)\"*) exit 0 ;;\n" ~ "  esac\n" ~ "done\n",
+    );
 
     let dmut proc = copy SubProcess("chmod", copy ["+x", script.toStr()]);
     proc:.start();
@@ -64,15 +61,19 @@ pub fn settingsOf(path: Path)-> VerifySettings
 
 __test proof_round_trip {
     // A proof is read back as it is written, the model after the line 'model'
-    let a     = SolverAnswer("sat", "z3 4.13.0", 20u64, model-> "(\n  (define-fun i0 () Int\n    2)\n)");
-    let text  = a.toProof();
-    let back  = solver::parseProof(text);
+    let a    = SolverAnswer("sat", "z3 4.13.0", 20u64, model-> "(\n  (define-fun i0 () Int\n    2)\n)");
+    let text = a.toProof();
+    let back = solver::parseProof(text);
 
-    assert(text == "answer sat\nsolver z3 4.13.0\nrlimit 20\nmodel\n(\n  (define-fun i0 () Int\n    2)\n)\n",
-           "unexpected proof: " ~ text);
+    assert(
+        text == "answer sat\nsolver z3 4.13.0\nrlimit 20\nmodel\n(\n  (define-fun i0 () Int\n    2)\n)\n",
+        "unexpected proof: " ~ text,
+    );
     if let Ok(b) = back {
-        assert(b.answer == "sat" && b.solver == "z3 4.13.0" && b.rlimit == 20u64 && b.model == a.model,
-               "the proof should be read back as it is written");
+        assert(
+            b.answer == "sat" && b.solver == "z3 4.13.0" && b.rlimit == 20u64 && b.model == a.model,
+            "the proof should be read back as it is written",
+        );
     } else {
         assert(false, "the proof should be read back");
     }
@@ -93,12 +94,18 @@ __test solver_answers_are_read {
     // The version of a solver, the reason of an unknown and the solver a binary names are read off
     // what they write
     assert(solver::versionOf("z3", "Z3 version 4.13.0 - 64 bit\n") == "z3 4.13.0", "unexpected version of z3");
-    assert(solver::versionOf("cvc5", "This is cvc5 version 1.1.2 [git tag 1.1.2]\n") == "cvc5 1.1.2",
-           "unexpected version of cvc5");
-    assert(solver::reasonOf("(:reason-unknown \"(incomplete\n quantifiers)\")") == "(incomplete  quantifiers)",
-           "unexpected reason: " ~ solver::reasonOf("(:reason-unknown \"(incomplete\n quantifiers)\")"));
-    assert(solver::solverName("/opt/bin/Z3") == "z3" && solver::solverName("cvc5-Linux") == "cvc5",
-           "the solver a binary names should be told");
+    assert(
+        solver::versionOf("cvc5", "This is cvc5 version 1.1.2 [git tag 1.1.2]\n") == "cvc5 1.1.2",
+        "unexpected version of cvc5",
+    );
+    assert(
+        solver::reasonOf("(:reason-unknown \"(incomplete\n quantifiers)\")") == "(incomplete  quantifiers)",
+        "unexpected reason: " ~ solver::reasonOf("(:reason-unknown \"(incomplete\n quantifiers)\")"),
+    );
+    assert(
+        solver::solverName("/opt/bin/Z3") == "z3" && solver::solverName("cvc5-Linux") == "cvc5",
+        "the solver a binary names should be told",
+    );
     assert(solver::solverName("yices") == "", "an unknown solver should name none");
 }
 
@@ -119,7 +126,10 @@ __test solver_is_run_on_a_query {
         if let Ok(a) = s.solve("(set-logic QF_NIA)\n(check-sat)\n") {
             assert(a.answer == "sat", "unexpected answer: " ~ a.answer);
             assert(a.model == "(\n  (define-fun i0 () Int\n    2)\n)", "unexpected model: " ~ a.model);
-            assert(a.solver == "z3 9.9.9" && a.rlimit == 20_000_000u64, "the proof should name the solver and its limit");
+            assert(
+                a.solver == "z3 9.9.9" && a.rlimit == 20_000_000u64,
+                "the proof should name the solver and its limit",
+            );
         } else {
             assert(false, "the solver should answer");
         }

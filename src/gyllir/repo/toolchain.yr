@@ -4,9 +4,9 @@ use gyllir::config::cache;
 use gyllir::repo::cache;
 use gyllir::utils::progress;
 
-use std::{fs, io, stream};
-use std::concurrency;
-use std::{time, time::date};
+use std::{concurrency, fs, io, stream};
+use std::time;
+use std::time::date;
 
 /**
  * The name the .deb of a release is downloaded as, in the temporary directory of its installation
@@ -47,10 +47,12 @@ pub record CompilerInstaller {
      *    - releases: where the releases of gyc are downloaded from
      *    - brokkrReleases: where the releases of brokkr are downloaded from, tried in order
      * */
-    pub self (cache: GyllirCache = GyllirCache(),
-              system: Path = Path(defaults::__SYSTEM_GCC_PREFIX__),
-              releases: [c8] = releaseUrl(),
-              brokkrReleases: [[c8]] = brokkrReleaseUrls())
+    pub self (
+        cache: GyllirCache = GyllirCache(),
+        system: Path = Path(defaults::__SYSTEM_GCC_PREFIX__),
+        releases: [c8] = releaseUrl(),
+        brokkrReleases: [[c8]] = brokkrReleaseUrls(),
+    )
         with _cache = cache
         , _system = system
         , _releases = releases
@@ -141,12 +143,14 @@ pub record CompilerInstaller {
         }
 
         self.check(what, dir, driver);
-        self._cache.add(CachedItem(self.itemPath(name, version),
-                                      __COMPILER_ITEM_KIND__,
-                                      name,
-                                      version,
-                                      source-> url,
-                                      installed-> DateTime(Instant::now()).format(fmt-> "%Y-%m-%d %H:%M")));
+        self._cache.add(CachedItem(
+            self.itemPath(name, version),
+            __COMPILER_ITEM_KIND__,
+            name,
+            version,
+            source-> url,
+            installed-> DateTime(Instant::now()).format(fmt-> "%Y-%m-%d %H:%M"),
+        ));
 
         utils::log::info("Installed", what, " in ", dir.toStr());
         dir
@@ -168,7 +172,7 @@ pub record CompilerInstaller {
 
         let mut found: [u32] = [];
         for entry in fs::readDir(lib) {
-            let name = entry.path.file();
+            let name        = entry.path.file();
             let mut numeric = name.len != 0us;
             for c in name if !std::char::isDigit(c) {
                 numeric = false;
@@ -198,7 +202,7 @@ pub record CompilerInstaller {
     {
         let mut tried: [[c8]] = [];
         for m in majors {
-            let url = self._releases ~ "/" ~ version ~ "/" ~ defaults::gycAsset(m, version);
+            let url             = self._releases ~ "/" ~ version ~ "/" ~ defaults::gycAsset(m, version);
             let (code, headers) = runCaptured("curl", copy ["-fsSIL", url]);
             if (code == 0) { return (m, url, contentLength(headers)); }
 
@@ -221,7 +225,7 @@ pub record CompilerInstaller {
     {
         let mut tried: [[c8]] = [];
         for r in self._brokkrReleases {
-            let url = r ~ "/" ~ version ~ "/" ~ defaults::brokkrAsset(version);
+            let url             = r ~ "/" ~ version ~ "/" ~ defaults::brokkrAsset(version);
             let (code, headers) = runCaptured("curl", copy ["-fsSIL", url]);
             if (code == 0) { return (url, contentLength(headers)); }
 
@@ -253,7 +257,10 @@ pub record CompilerInstaller {
     prv fn extract(self, what: [c8], driver: [c8], tmp: Path)
         throws AssertError
     {
-        let (code, err) = runCaptured("dpkg-deb", copy ["-x", tmp.push(__DEB_FILENAME__).toStr(), tmp.push("root").toStr()]);
+        let (code, err) = runCaptured(
+            "dpkg-deb",
+            copy ["-x", tmp.push(__DEB_FILENAME__).toStr(), tmp.push("root").toStr()],
+        );
         if (code != 0) {
             throw copy AssertError("could not extract the .deb of " ~ what ~ " (dpkg-deb -x): "
                                    ~ utils::errors::singleLine(err));
@@ -358,13 +365,15 @@ pub record CompilerInstaller {
                 stream:.write(m);
             }
 
-            utils::log::warn("Installing",
-                             what,
-                             " depends on packages that are not installed: ",
-                             stream[],
-                             " (apt install ",
-                             stream[],
-                             ")");
+            utils::log::warn(
+                "Installing",
+                what,
+                " depends on packages that are not installed: ",
+                stream[],
+                " (apt install ",
+                stream[],
+                ")",
+            );
         }
     }
 
@@ -414,15 +423,10 @@ pub fn brokkrReleaseUrls()-> [[c8]] {
  *    executable with the std lib and the midgard of the release, found from where the script is
  * */
 pub fn brokkrDriver()-> [c8] {
-    "#!/bin/sh\n"
-    ~ "# brokkr installed by gyllir: it reads the std lib, and links the midgard, of its release\n"
-    ~ "usr=\"$(cd \"$(dirname \"$0\")/..\" && pwd)\"\n"
-    ~ "for a in \"$@\"; do\n"
-    ~ "    if [ \"$a\" = \"-iprefix\" ]; then\n"
-    ~ "        exec \"$usr/libexec/brokkr/brokkr\" \"-L$usr/lib\" \"$@\"\n"
-    ~ "    fi\n"
-    ~ "done\n"
-    ~ "exec \"$usr/libexec/brokkr/brokkr\" -iprefix \"$usr\" \"-L$usr/lib\" \"$@\"\n"
+    "#!/bin/sh\n" ~ "# brokkr installed by gyllir: it reads the std lib, and links the midgard, of its release\n"
+    ~ "usr=\"$(cd \"$(dirname \"$0\")/..\" && pwd)\"\n" ~ "for a in \"$@\"; do\n"
+    ~ "    if [ \"$a\" = \"-iprefix\" ]; then\n" ~ "        exec \"$usr/libexec/brokkr/brokkr\" \"-L$usr/lib\" \"$@\"\n"
+    ~ "    fi\n" ~ "done\n" ~ "exec \"$usr/libexec/brokkr/brokkr\" -iprefix \"$usr\" \"-L$usr/lib\" \"$@\"\n"
 }
 
 /**
@@ -455,7 +459,7 @@ pub fn packageNames(depends: [c8])-> [[c8]] {
  * @returns: the 'Content-Length' of the last response, 0 when it has none
  * */
 pub fn contentLength(headers: [c8])-> usize {
-    let mut res  = 0us;
+    let mut res        = 0us;
     let mut line: [c8] = [];
     for c in headers ~ "\n" {
         if (c != '\n') {
@@ -531,7 +535,7 @@ pub fn runCaptured(cmd: [c8], args: [[c8]])-> (i32, [c8]) {
     let dmut proc = copy SubProcess(cmd, args);
     proc:.start();
 
-    let code = proc:.waitBlocking();
+    let code          = proc:.waitBlocking();
     let mut out: [c8] = [];
     if (code == 0) {
         let dmut pipe = alias proc.stdout;

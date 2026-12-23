@@ -1,5 +1,4 @@
-use gyllir::doc::{hierarchy, loader, reexport, symbols};
-use gyllir::doc::types::{_, any, class_};
+use gyllir::doc::{hierarchy, loader, reexport, symbols, types::_, types::any, types::class_};
 
 use std::config::{_, json};
 
@@ -82,21 +81,29 @@ __test graph_follows_ancestors_up_to_one_it_does_not_document {
     // The chain goes from the direct ancestor to the root, and keeps an ancestor of another package
     // as its last element
     let g = sample();
-    assert(g.ancestors("app::more::Ellipse") == ["app::shapes::Circle", "app::shapes::Shape", "app::Base"],
-           "unexpected ancestors of a class two modules away from the root");
-    assert(g.ancestors("app::shapes::Err") == ["core::exception::Exception"],
-           "an ancestor the site does not document still ends the chain");
+    assert(
+        g.ancestors("app::more::Ellipse") == ["app::shapes::Circle", "app::shapes::Shape", "app::Base"],
+        "unexpected ancestors of a class two modules away from the root",
+    );
+    assert(
+        g.ancestors("app::shapes::Err") == ["core::exception::Exception"],
+        "an ancestor the site does not document still ends the chain",
+    );
     assert(g.ancestors("app::Base").len == 0us, "a class over nothing has no ancestor");
 }
 
 __test graph_lists_the_classes_declared_over_a_class {
     // The reverse relation, sorted by name, whatever module declares the subclasses
     let g = sample();
-    assert(g.children("app::shapes::Shape") == ["app::shapes::Box", "app::shapes::Circle", "app::shapes::Square"],
-           "unexpected subclasses of a class");
+    assert(
+        g.children("app::shapes::Shape") == ["app::shapes::Box", "app::shapes::Circle", "app::shapes::Square"],
+        "unexpected subclasses of a class",
+    );
     assert(g.children("app::shapes::Circle") == ["app::more::Ellipse"], "a subclass of another module is a child too");
-    assert(g.children("core::exception::Exception") == ["app::shapes::Err"],
-           "a class the site does not document still knows its documented subclasses");
+    assert(
+        g.children("core::exception::Exception") == ["app::shapes::Err"],
+        "a class the site does not document still knows its documented subclasses",
+    );
     assert(g.children("app::more::Ellipse").len == 0us, "a leaf has no child");
 }
 
@@ -161,9 +168,14 @@ __test empty_graph_has_no_node {
 }
 
 __test type_name_of_a_class_or_a_trait {
-    assert(hierarchy::typeName(copy ClassType("app::Base", "", false)) == "app::Base", "unexpected name of a class type");
-    assert(hierarchy::typeName(copy ClassType("app::Box!{i32}", "", false)) == "app::Box",
-           "the template arguments of an instance should be dropped");
+    assert(
+        hierarchy::typeName(copy ClassType("app::Base", "", false)) == "app::Base",
+        "unexpected name of a class type",
+    );
+    assert(
+        hierarchy::typeName(copy ClassType("app::Box!{i32}", "", false)) == "app::Box",
+        "the template arguments of an instance should be dropped",
+    );
     assert(hierarchy::typeName(copy AnyType("app::Printable", "")) == "app::Printable", "unexpected name of a trait");
     assert(hierarchy::typeName(EMPTY_ANY) == "", "an empty type names nothing");
 }

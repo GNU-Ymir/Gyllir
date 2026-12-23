@@ -53,7 +53,7 @@ pub enum VersionKind
 | FLAG    = 0u8 // set without a value: an entry of the array form, or 'NAME = true'
 | STRING  = 1u8 // set to a string, 'NAME = "1.89.0"'
 | INTEGER = 2u8 // set to an integer, 'NAME = 2', passed to the compiler as its decimal text
-| OFF     = 3u8;// 'NAME = false', declared but not set, so an override can turn a version off
+| OFF     = 3u8; // 'NAME = false', declared but not set, so an override can turn a version off
 
 /**
  * A version a target is compiled with, an entry of its 'version' array or table.
@@ -256,27 +256,29 @@ pub record Target {
      *    - exports: true for an executable exporting its symbols to the libraries it loads
      *    - synthesized: true iif the target is not declared by a '[targets.<name>]' table
      * */
-    pub self (name: [c8],
-              type: BuildType,
-              description: [c8] = "",
-              sourceDir: [c8] = __DEFAULT_SOURCE_DIR__,
-              packageRoot: [c8] = "",
-              testDir: [c8] = __DEFAULT_TEST_DIR__,
-              testRoot: [c8] = "",
-              tests: bool = true,
-              output: [c8] = "",
-              outputDir: [c8] = "",
-              flags: [[c8]] = [],
-              libraries: [[c8]] = [],
-              version: [VersionDecl] = [],
-              versionTable: bool = false,
-              dependencies: [[c8]] = [],
-              targets: [[c8]] = [],
-              cSources: [[c8]] = [],
-              cFlags: [[c8]] = [],
-              hostProvided: [[c8]] = [],
-              exports: bool = false,
-              synthesized: bool = false)
+    pub self (
+        name: [c8],
+        type: BuildType,
+        description: [c8] = "",
+        sourceDir: [c8] = __DEFAULT_SOURCE_DIR__,
+        packageRoot: [c8] = "",
+        testDir: [c8] = __DEFAULT_TEST_DIR__,
+        testRoot: [c8] = "",
+        tests: bool = true,
+        output: [c8] = "",
+        outputDir: [c8] = "",
+        flags: [[c8]] = [],
+        libraries: [[c8]] = [],
+        version: [VersionDecl] = [],
+        versionTable: bool = false,
+        dependencies: [[c8]] = [],
+        targets: [[c8]] = [],
+        cSources: [[c8]] = [],
+        cFlags: [[c8]] = [],
+        hostProvided: [[c8]] = [],
+        exports: bool = false,
+        synthesized: bool = false,
+    )
         with _name = name
         , _type = type
         , _description = description
@@ -423,7 +425,7 @@ pub record Target {
      * */
     pub fn compiledVersions(self, packageVersion: [c8])-> [VersionDecl] {
         let mut res: [VersionDecl] = [];
-        let mut declared = false;
+        let mut declared           = false;
         for v in self._version {
             if (copy [std::char::toUpper(c) for c in v.name] == __PACKAGE_VERSION_IDENT__) {
                 declared = true;
@@ -561,26 +563,29 @@ pub record Target {
      * @returns: the target, writing its artifacts to 'dir'
      * */
     pub fn withOutputDir(self, dir: [c8])-> Target {
-        Target(self._name, self._type,
-               description-> self._description,
-               sourceDir-> self._sourceDir,
-               packageRoot-> self._packageRoot,
-               testDir-> self._testDir,
-               testRoot-> self._testRoot,
-               tests-> self._tests,
-               output-> self._output,
-               outputDir-> dir,
-               flags-> self._flags,
-               libraries-> self._libraries,
-               version-> self._version,
-               versionTable-> self._versionTable,
-               dependencies-> self._dependencies,
-               targets-> self._targets,
-               cSources-> self._cSources,
-               cFlags-> self._cFlags,
-               hostProvided-> self._hostProvided,
-               exports-> self._exports,
-               synthesized-> self._synthesized)
+        Target(
+            self._name,
+            self._type,
+            description-> self._description,
+            sourceDir-> self._sourceDir,
+            packageRoot-> self._packageRoot,
+            testDir-> self._testDir,
+            testRoot-> self._testRoot,
+            tests-> self._tests,
+            output-> self._output,
+            outputDir-> dir,
+            flags-> self._flags,
+            libraries-> self._libraries,
+            version-> self._version,
+            versionTable-> self._versionTable,
+            dependencies-> self._dependencies,
+            targets-> self._targets,
+            cSources-> self._cSources,
+            cFlags-> self._cFlags,
+            hostProvided-> self._hostProvided,
+            exports-> self._exports,
+            synthesized-> self._synthesized,
+        )
     }
 
     /**
@@ -983,52 +988,57 @@ pub class TargetList {
             // where 'Target::name' actually comes from), but some published packages(including the
             // official std lib) still carry it, from an older schema, so it is accepted and ignored
             // rather than rejected
-            gyllir::config::errors::rejectUnknown(d,
-                                                  ctx,
-                                                  "type",
-                                                  "name",
-                                                  "description",
-                                                  "tests",
-                                                  "source-dir",
-                                                  "package-root",
-                                                  "test-dir",
-                                                  "test-root",
-                                                  "output",
-                                                  "output-dir",
-                                                  "flags",
-                                                  "libraries",
-                                                  "version",
-                                                  "dependencies",
-                                                  "targets",
-                                                  "c-sources",
-                                                  "c-flags",
-                                                  "host-provided",
-                                                  "exports");
+            gyllir::config::errors::rejectUnknown(
+                d,
+                ctx,
+                "type",
+                "name",
+                "description",
+                "tests",
+                "source-dir",
+                "package-root",
+                "test-dir",
+                "test-root",
+                "output",
+                "output-dir",
+                "flags",
+                "libraries",
+                "version",
+                "dependencies",
+                "targets",
+                "c-sources",
+                "c-flags",
+                "host-provided",
+                "exports",
+            );
         }
 
         let hostProvided = readHostProvided(cfg, ctx, type);
         let exports      = readExports(cfg, ctx, type);
         let versionTable = if let Ok(_: &Dict) = cfg["version"]? { true } else { false };
 
-        Target(name, type,
-               description-> self.readString(cfg, "description", ctx),
-               sourceDir-> self.readString(cfg, "source-dir", ctx, default-> __DEFAULT_SOURCE_DIR__),
-               packageRoot-> self.readString(cfg, "package-root", ctx),
-               testDir-> self.readString(cfg, "test-dir", ctx, default-> __DEFAULT_TEST_DIR__),
-               testRoot-> self.readString(cfg, "test-root", ctx),
-               tests-> tests,
-               output-> self.readString(cfg, "output", ctx),
-               outputDir-> readOutputDir(cfg, ctx),
-               flags-> self.readStringArray(cfg, "flags", ctx),
-               libraries-> self.readStringArray(cfg, "libraries", ctx),
-               version-> self.readVersions(cfg, ctx),
-               versionTable-> versionTable,
-               dependencies-> self.readStringArray(cfg, "dependencies", ctx),
-               targets-> self.readStringArray(cfg, "targets", ctx),
-               cSources-> self.readStringArray(cfg, "c-sources", ctx),
-               cFlags-> self.readStringArray(cfg, "c-flags", ctx),
-               hostProvided-> hostProvided,
-               exports-> exports)
+        Target(
+            name,
+            type,
+            description-> self.readString(cfg, "description", ctx),
+            sourceDir-> self.readString(cfg, "source-dir", ctx, default-> __DEFAULT_SOURCE_DIR__),
+            packageRoot-> self.readString(cfg, "package-root", ctx),
+            testDir-> self.readString(cfg, "test-dir", ctx, default-> __DEFAULT_TEST_DIR__),
+            testRoot-> self.readString(cfg, "test-root", ctx),
+            tests-> tests,
+            output-> self.readString(cfg, "output", ctx),
+            outputDir-> readOutputDir(cfg, ctx),
+            flags-> self.readStringArray(cfg, "flags", ctx),
+            libraries-> self.readStringArray(cfg, "libraries", ctx),
+            version-> self.readVersions(cfg, ctx),
+            versionTable-> versionTable,
+            dependencies-> self.readStringArray(cfg, "dependencies", ctx),
+            targets-> self.readStringArray(cfg, "targets", ctx),
+            cSources-> self.readStringArray(cfg, "c-sources", ctx),
+            cFlags-> self.readStringArray(cfg, "c-flags", ctx),
+            hostProvided-> hostProvided,
+            exports-> exports,
+        )
     }
 
     /**
@@ -1090,7 +1100,7 @@ pub class TargetList {
         throws AssertError
     {
         if let Ok(d: &Dict) = cfg["version"]? {
-            let mut res: [VersionDecl] = [];
+            let mut res: [VersionDecl]    = [];
             let dmut seen: [[c8] => [c8]] = copy [];
             for name in sortedStrings(copy [k for k, _ in d[]]) {
                 checkVersionName(name, ctx);
@@ -1161,7 +1171,8 @@ pub class TargetList {
  * prefix naming the target
  * */
 prv def __VERSION_SHAPE__ = "'version' must be an array of version identifiers, or a table giving them values, "
-    ~ "for example: version = [\"WITH_CLI\"] or version = { WITH_CLI = true, LEVEL = 2, API = \"1.89.0\" }";
+                            ~ "for example: version = [\"WITH_CLI\"] or version = { WITH_CLI = true, LEVEL = 2, API = "
+                            ~ "\"1.89.0\" }";
 
 /**
  * @params:
@@ -1202,8 +1213,8 @@ prv fn readVersionValue(name: [c8], value: &Config, ctx: [c8])-> VersionDecl
     throws AssertError
 {
     match value {
-        Str(value-> v)  => { return VersionDecl(name, kind-> VersionKind::STRING, value-> v); }
-        Int(value-> i)  => { return VersionDecl(name, kind-> VersionKind::INTEGER, integer-> i); }
+        Str(value-> v) => { return VersionDecl(name, kind-> VersionKind::STRING, value-> v); }
+        Int(value-> i) => { return VersionDecl(name, kind-> VersionKind::INTEGER, integer-> i); }
         Bool(value-> b) => {
             return VersionDecl(name, kind-> if (b) { VersionKind::FLAG } else { VersionKind::OFF });
         }
@@ -1220,20 +1231,23 @@ prv fn readVersionValue(name: [c8], value: &Config, ctx: [c8])-> VersionDecl
  * */
 prv fn sortedStrings(strs: [[c8]])-> [[c8]] {
     let mut res: [mut [c8]] = copy strs;
-    sorting::sort(alias res, |x, y| {
-        let mut i     = 0us;
-        let mut lower = x.len < y.len;
-        while i < x.len && i < y.len {
-            if (x[i] != y[i]) {
-                lower = x[i] < y[i];
-                break;
+    sorting::sort(
+        alias res,
+        |x, y| {
+            let mut i     = 0us;
+            let mut lower = x.len < y.len;
+            while i < x.len && i < y.len {
+                if (x[i] != y[i]) {
+                    lower = x[i] < y[i];
+                    break;
+                }
+
+                i += 1us;
             }
 
-            i += 1us;
-        }
-
-        lower
-    });
+            lower
+        },
+    );
 
     res
 }
@@ -1315,7 +1329,8 @@ pub fn readHostProvided(cfg: &Config, ctx: [c8], type: BuildType)-> [[c8]]
                 res ~= [v];
             } else {
                 throw copy AssertError(ctx ~ "'host-provided' must be an array of strings, the names of the "
-                                       ~ "dependencies and targets left to the host, for example: host-provided = [\"balder\"]");
+                                       ~ "dependencies and targets left to the host, for example: host-provided = "
+                                       ~ "[\"balder\"]");
             }
         }
     } else if let Ok(_) = cfg["host-provided"]? {

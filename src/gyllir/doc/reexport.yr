@@ -1,11 +1,9 @@
 in reexport;
 
-use gyllir::doc::symbols::{_, def_, module, none_, tag, template_};
-use gyllir::doc::types::{_, any, class_, enum_};
+use gyllir::doc::{symbols::_, symbols::def_, symbols::module, symbols::none_, symbols::tag, symbols::template_, types::_, types::any, types::class_, types::enum_};
 
-use std::{char, stream};
+use std::{char, fs, stream};
 use std::algorithm::searching;
-use std::fs;
 
 /**
  * A declaration of a module, as the table of the re-exports of a site indexes it
@@ -374,7 +372,7 @@ pub class ReexportTable {
 
         // the doc json leaves the target of a 'def' naming an overload set unqualified: it is
         // looked for in the module of the 'def', then in its sub modules, the shallowest first
-        let prefix = module ~ "::";
+        let prefix            = module ~ "::";
         let mut best: [usize] = [];
         let mut bestDepth     = 0us;
         for m in self._modules {
