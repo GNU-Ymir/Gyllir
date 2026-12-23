@@ -71,7 +71,7 @@ version = "1.21.0"</code></pre>
     <tr id="registry"><td><code>registry</code></td><td>string or table</td><td>no</td><td>The repository of the package, which the pages of <a href="cli.html#doc"><code>gyllir doc</code></a> link their sources to — an ssh remote such as <code>git@github.com:jane/myapp.git</code> becomes its web url. Without it, the pages have no source link. See <a href="#urls">URLs</a>.</td></tr>
     <tr id="authors"><td><code>authors</code></td><td>array of strings</td><td>no</td><td>The authors of the package.</td></tr>
     <tr id="output-dir"><td><code>output-dir</code></td><td>string</td><td>no</td><td>The directory the artifacts of every target are written to — executables, <code>lib&lt;output&gt;.a</code> archives and <code>&lt;output&gt;.test</code> binaries — relative to the package directory unless absolute, and created when missing. Defaults to <code>"."</code>, the package directory itself. Unlike the keys <a href="#exclusivity">below</a>, it sits next to <a href="targets.html"><code>[targets.*]</code></a> tables: a target declaring its own <a href="targets.html#output-dir"><code>output-dir</code></a> takes precedence, and <a href="cli.html#output-dir"><code>--output-dir</code></a> overrides both for one invocation.</td></tr>
-    <tr id="compiler"><td><code>compiler</code></td><td>string or table</td><td>no</td><td>The compiler binary Gyllir drives, looked up on <code>PATH</code>. Defaults to <code>"gyc"</code>. A <a href="#compiler-release"><code>[compiler]</code></a> table pins a release of gyc instead, which Gyllir installs itself.</td></tr>
+    <tr id="compiler"><td><code>compiler</code></td><td>table</td><td>yes</td><td>The compiler the package is built with, a release Gyllir installs or a binary — see <a href="#compiler-release"><code>[compiler]</code></a>.</td></tr>
     <tr id="gyllir"><td><code>gyllir</code></td><td>table</td><td>no</td><td>The release of Gyllir the package is written for, an older Gyllir refusing it — see <a href="#gyllir-release"><code>[gyllir]</code></a>.</td></tr>
 </table>
 </div>
@@ -262,42 +262,58 @@ version = "1.21.0"</code></pre>
 
 <h2 id="compiler-release">[compiler]</h2>
 
-<p>Instead of the gyc found on <code>PATH</code>, a package can pin the release of gyc it is built
-with:</p>
+<p>The compiler the package is built with. The table is mandatory: Gyllir never picks the compiler of
+<code>PATH</code> by itself, so that a package is built with the same one on every machine and on the
+CI.</p>
 
 <pre><code>[compiler]
-version = "1.10.3"</code></pre>
+version = "1.21.2"        # a release of brokkr</code></pre>
 
 <p>The first build downloads that release from the
-<a href="https://github.com/GNU-Ymir/gymir/releases">gymir releases</a> and installs it, without
-root, into the Gyllir cache: <code>~/.local/gyllir/compiler/&lt;version&gt;/</code>, or
-<code>$GYLLIR_CACHE_DIR/compiler/&lt;version&gt;/</code> when that variable is set. Every package
-pinning the same release shares that installation, and several releases live side by side. The
+<a href="https://github.com/GNU-Ymir/bootstrap/releases">bootstrap releases</a> and installs it,
+without root, into the Gyllir cache: <code>~/.local/gyllir/compiler/brokkr/&lt;version&gt;/</code>, or
+<code>$GYLLIR_CACHE_DIR/compiler/brokkr/&lt;version&gt;/</code> when that variable is set. Every
+package pinning the same release shares that installation, and several releases live side by side. The
 package then links it as <code>.deps/compiler</code> and builds with
-<code>.deps/compiler/usr/bin/gyc</code>. <a href="cli.html#cache"><code>gyllir cache</code></a> lists
-and removes what was installed; a removed release is installed again by the next build that needs
-it.</p>
+<code>.deps/compiler/usr/bin/brokkr</code>. <a href="cli.html#cache"><code>gyllir cache</code></a>
+lists and removes what was installed; a removed release is installed again by the next build that
+needs it.</p>
+
+<p>With <code>name = "gyc"</code> next to <code>version</code>, the release is one of gyc, from the
+<a href="https://github.com/GNU-Ymir/gymir/releases">gymir releases</a>. A <code>version</code> older
+than 1.18.0, the first release of brokkr, is one of gyc without it.</p>
+
+<p id="compiler-bin"><code>bin</code> names a binary to build with instead, installing nothing: a
+compiler you built, or one for a machine that is not amd64, the only one the releases are made for. It
+is looked up on <code>PATH</code> unless it is a path, and is exclusive with <code>version</code> and
+<code>name</code>:</p>
+
+<pre><code>[compiler]
+bin = "/path/to/brokkr"</code></pre>
 
 <ul>
-    <li>A release is a <code>.deb</code> made for <code>/usr</code>. It carries gyc's own files only:
-    collect2, the crt files and the lto plugin come from the system <code>gcc</code> of the major the
-    release is built with, which must be installed (e.g. <code>apt install gcc-15 g++-15</code>), as
-    must the packages the <code>.deb</code> depends on (<code>libgc-dev</code>,
-    <code>libdwarf-dev</code>) — Gyllir warns about the missing ones. Downloading needs
-    <code>curl</code>, unpacking needs <code>dpkg-deb</code>.</li>
-    <li><code>version</code> is a single release, not a filter: <code>"1.10.3"</code> or a named one
+    <li>Only the package a command runs on needs the table, and only for a command running the
+    compiler: <code>clean</code>, <code>bump</code>, <code>update</code> and <code>cache</code> do
+    without it. A sub-package needs one of its own to be built from its folder.</li>
+    <li>The packages the <code>.deb</code> of a release depends on (LLVM for brokkr) come from the
+    system, Gyllir warns about the missing ones. Downloading needs <code>curl</code>, unpacking needs
+    <code>dpkg-deb</code>.</li>
+    <li>A release of gyc carries gyc's own files only: collect2, the crt files and the lto plugin come from the system <code>gcc</code> of the major the
+    release is built with, which must be installed (e.g. <code>apt install gcc-15 g++-15</code>).</li>
+    <li><code>version</code> is a single release, not a filter: <code>"1.21.2"</code> or a named one
     such as <code>"preview-head"</code>.</li>
     <li>The package being built decides the compiler of the whole build: its dependencies are built
     with that same compiler, since the objects of two compilers do not mix. A dependency pinning
     another release gets a warning, and its release is not installed.</li>
     <li>With <code>--offline</code>, a release that is not installed yet is an error.</li>
-    <li><code>$GYLLIR_GYC_RELEASE_URL</code> replaces the address the releases are downloaded from
-    (<code>&lt;url&gt;/&lt;version&gt;/gyc-&lt;gcc major&gt;_&lt;version&gt;_amd64.deb</code>), for a
-    mirror.</li>
+    <li><code>$GYLLIR_BROKKR_RELEASE_URL</code> replaces the address the releases of brokkr are
+    downloaded from (<code>&lt;url&gt;/&lt;version&gt;/brokkr_&lt;version&gt;_amd64.deb</code>), for a
+    mirror, and <code>$GYLLIR_GYC_RELEASE_URL</code> the one of gyc (
+    <code>&lt;url&gt;/&lt;version&gt;/gyc-&lt;gcc major&gt;_&lt;version&gt;_amd64.deb</code>).</li>
 </ul>
 
-<p>A <code>compiler = "/path/to/gyc"</code> written in <a href="#override">the override</a> replaces
-the table, to build with a compiler of your own for a while.</p>
+<p>A <code>[compiler]</code> table written in <a href="#override">the override</a> replaces the whole
+table, to build with a compiler of your own for a while.</p>
 
 <h2 id="verify">[verify]</h2>
 

@@ -62,8 +62,8 @@ with `gyc --version`) — this repo does not build `gyc` itself, only the `gylli
 
 ## Building
 
-Gyllir builds itself. Requires a working `gyc` toolchain (the release the `[compiler]` table of
-`gyllir.toml` pins) and an already-installed `gyllir` release — grab the latest
+Gyllir builds itself. Requires an already-installed `gyllir` release, which installs the
+release of brokkr the `[compiler]` table of `gyllir.toml` pins — grab the latest
 `.deb` from [the releases page](https://github.com/GNU-Ymir/Gyllir/releases):
 
 ```sh
@@ -148,9 +148,10 @@ tools/install.sh --destdir /pkg   # stage the layout under a directory instead, 
   (`~/.local/gyllir`, or `$GYLLIR_CACHE_DIR`), remove one item, or all of them.
 - `gyllir fmt [target] [--check] [--offline]` — rewrite the `.yr` files of the source and test
   directories in their canonical form, those of the path targets included, with the `ymirfmt` of the
-  brokkr release the `[compiler]` table pins, installed in the cache when it is not there yet;
+  brokkr release the `[compiler]` table pins, installed in the cache when it is not there yet, or the
+  one next to the `bin` that table names;
   `--check` writes nothing, prints the changes and fails if there are some. Nothing is compiled. It is
-  an error for the package to pin no brokkr release, or one that ships no `ymirfmt`.
+  an error for the package to declare no brokkr, or one that has no `ymirfmt`.
 - `gyllir verify [target]` — prove the goals of the release build the compiler leaves undecided
   (the obligations of the contracts and the bounds checks) with an SMT solver, the proofs written
   into `proofs/<target>/` to be committed, then build again without the proven ones. It refuses a
@@ -176,13 +177,20 @@ test-root = "__test__"    # optional, root module under test/ (defaults to test/
 registry = "git:git@github.com:jane/my-project.git"   # optional, the repository the doc pages link their sources to
 output-dir = "bin"        # optional, where the artifacts are written, relative to the package (defaults to "."); a [targets.<name>] may declare its own
 
+[compiler]
+version = "1.21.2"        # mandatory, the release of brokkr the package is built with
+
 [dependencies.somelib]
 version = ">=1.2.0"
 url = "git:https://github.com/example/somelib"
 ```
 
-A package is built with `brokkr` from `PATH` by default. A `[compiler]` table pins the release it
-is built with instead, of brokkr unless `name` says `gyc`:
+The `[compiler]` table is mandatory: gyllir never picks the `brokkr` of `PATH` by itself, so that a
+package is built with the same compiler everywhere. Only the package a command runs on needs it, its
+dependencies and its sub-packages being built with that compiler, and only for the commands running
+one (not `clean`, `bump`, `update` or `cache`). `gyllir init` writes it.
+
+`version` pins a release, of brokkr unless `name` says `gyc`:
 
 ```toml
 [compiler]

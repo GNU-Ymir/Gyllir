@@ -43,7 +43,7 @@ directory — the one holding <code>gyllir.toml</code>.</p>
 <table>
     <tr><th>Option</th><th>Effect</th></tr>
     <tr><td><code>-h</code>, <code>--help</code></td><td>Print the usage of Gyllir, or of a sub-command when given after its name.</td></tr>
-    <tr><td><code>-V</code>, <code>--version</code></td><td>Print the version of Gyllir, followed by the version of the compiler it drives.</td></tr>
+    <tr><td><code>-V</code>, <code>--version</code></td><td>Print the version of Gyllir.</td></tr>
 </table>
 </div>
 
@@ -69,8 +69,9 @@ does.</p>
 <p>Interactively creates a package in the current directory: writes <code>gyllir.toml</code>,
 <code>src/</code> with a root module, <code>test/__test__.yr</code>, a <code>.gitignore</code>,
 then runs <code>git init</code> and commits. It refuses to run if a <code>gyllir.toml</code>
-already exists. See <a href="getting-started.html">Your first project</a> for the questions it
-asks.</p>
+already exists. The package pins the default release of brokkr of this Gyllir, in its
+<a href="manifest.html#compiler-release"><code>[compiler]</code></a> table. See
+<a href="getting-started.html">Your first project</a> for the questions it asks.</p>
 
 <h2 id="build">gyllir build</h2>
 
@@ -458,8 +459,9 @@ Nothing is compiled and no dependency is resolved: a package that does not build
     <li>The formatter is the <code>ymirfmt</code> of the release of brokkr the
     <a href="manifest.html#compiler-release"><code>[compiler]</code></a> table of the package pins,
     installed in the <a href="#cache">cache</a> when it is not there yet, so that everyone gets the
-    same form. The one on <code>PATH</code> is never used: a package pinning no release of brokkr, or
-    one that ships no <code>ymirfmt</code>, is an error.</li>
+    same form. With a <a href="manifest.html#compiler-bin"><code>bin</code></a>, it is the one next to
+    that binary. The one on <code>PATH</code> is never looked for: a package declaring no brokkr, or
+    one without <code>ymirfmt</code>, is an error.</li>
     <li>A file that does not parse is reported and left as it is, the others are formatted, and the
     command exits with an error.</li>
     <li>Links, hidden directories, and directories holding a <code>gyllir.toml</code> of their own

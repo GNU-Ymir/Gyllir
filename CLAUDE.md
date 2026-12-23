@@ -63,7 +63,8 @@ Gyllir builds itself with `gyllir` (CMake is gone) — not a source bootstrap: a
 already-installed, previously *released* `gyllir` compiles the current tree. Requires `gyllir`
 (1.17 or later, which reads the `[compiler]` table) on `PATH`, which installs the brokkr release
 the `[compiler]` table of `gyllir.toml` pins in its cache; `gyllir.toml` is the whole build
-description, and the end to end tests build their fixtures with the `brokkr` on `PATH`.
+description, and the end to end tests build their fixtures with the `brokkr` on `PATH`
+(`fixture.yr`'s `__TEST_COMPILER__`, the `bin` of their `[compiler]` table).
 
 - Build: `gyllir build --release` → `./gyllir` (drop `--release` for a `-g` debug build). Output
   caches live in `.target/<target>/{debug,release,unit_debug,unit_coverage,unit_release}` (plus
@@ -108,7 +109,9 @@ calls `run()`; every sub-command is dispatched and implemented from there.
 - `src/gyllir/config/` — the `gyllir.toml` schema, all `Serializable`/deserializable via
   `std::config`:
   - `config.yr` — `GyllirPackageConfiguration`: name, license, description, `compiler` (the binary,
-    `__DEFAULT_COMPILER__` `"brokkr"` on PATH unless the `[compiler]` table pins a release —
+    "" until resolved, never one picked on PATH: the `[compiler]` table is mandatory on the package a
+    command runs on, `hasCompiler`, which `manager.yr`'s `withRunCompiler` checks when a command first
+    needs a compiler, so that `clean`, `bump`, `cache` and `update` do without; it pins a release —
     `version`, of the compiler `name` names, `brokkr` or `gyc`, `compilerName`/`hasCompilerVersion`/
     `compilerVersion`, `gyc` when it names none and pins a release older than
     `__FIRST_BROKKR_RELEASE__` — or names a binary, `bin`, exclusive with both; the top level
@@ -221,7 +224,9 @@ calls `run()`; every sub-command is dispatched and implemented from there.
     entry that still holds is honored without contacting any remote: a pinned commit already in
     `.deps/<name>` is checked out. The std lib is the one the compiler ships, nothing resolves it.
   - `init.yr` — `RepoInitializer`: interactively prompts for project metadata and writes
-    `gyllir.toml` (with a `[gyllir]` table naming the running release), `src/`, `test/`,
+    `gyllir.toml` (`newPackage`: a `[gyllir]` table naming the running release, a `[compiler]` one
+    pinning `config.yr`'s `__DEFAULT_COMPILER_RELEASE__`, which has to be the release `gyllir.toml` pins,
+    a test compares them), `src/`, `test/`,
     `.gitignore`, then `git init`+commit.
   - `builder.yr` — `RepoBuilder`: the largest file in the repo: resolves dependencies, invokes
     `brokkr`, and manages the `.target/{debug,release,unit_debug,unit_coverage,unit_release}` build cache.
@@ -322,8 +327,9 @@ calls `run()`; every sub-command is dispatched and implemented from there.
     selected targets and of their path targets, recursively (no link, hidden directory nor directory
     with a gyllir.toml of its own; the test directory of a `tests = false` target is left out), and
     `run` hands them to the `ymirfmt` (`defaults::__YMIRFMT_BINARY__`) of the brokkr release
-    `[compiler]` pins on the package the command runs from, installed by `toolchain.yr`. No other
-    `ymirfmt` is ever looked for: no pinned release of brokkr, or one without it, is an error.
+    `[compiler]` pins on the package the command runs from, installed by `toolchain.yr`. With a `bin`, it is the
+    one next to that binary, or to the file it links to (`siblingOf`). No other `ymirfmt` is ever looked
+    for: no brokkr declared, or one without it, is an error.
   - `solver.yr` — `SmtSolver`, found by `findSolver` (`--version` answering), runs a query as a
     process: the file on stdin (`z3 -in rlimit=N`, `cvc5 --incremental --rlimit=N`, the limit never in
     the query, which keeps its hash), its verdict read on stdout, then `(get-model)` on `sat`,
