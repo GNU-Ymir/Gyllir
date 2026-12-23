@@ -913,7 +913,8 @@ pub class GyllirManager {
     )-> ([BuiltTarget], [Path], [Path])
         throws AssertError, RecursiveDependency
     {
-        let cfg     = self:.withRunCompiler(cwd, declared);
+        // resolving the dependencies runs no compiler('gyllir update'), the package may declare none
+        let cfg     = if (dry && self._compiler == "") { declared } else { self:.withRunCompiler(cwd, declared) };
         let targets = cfg.targets();
         let paths   = cfg.linkablePaths();
         let ordered = self.orderedTargets(cfg, targets);
@@ -1671,13 +1672,24 @@ pub class GyllirManager {
      *    - cwd: the root directory of the package
      *    - cfg: the configuration of the package
      * @throws:
-     *    - AssertError: the release pinned by the package being built could not be installed
+     *    - AssertError: the package being built declares no compiler, or the release it pins could not
+     *      be installed. Its dependencies and its sub-packages do not have to declare one
      * */
     prv fn withRunCompiler(mut self, cwd: Path, cfg: GyllirPackageConfiguration)-> GyllirPackageConfiguration
         throws AssertError
     {
         let release = if (cfg.hasCompilerVersion) { cfg.compilerName ~ " " ~ cfg.compilerVersion[] } else { "" };
         if (self._compiler == "") {
+            if (!cfg.hasCompiler) {
+                // a blank line of a multiline string is dropped, hence the '\n'
+                throw copy AssertError(f"""
+                    '${cfg.name}' does not declare the compiler it is built with, add to ${defaults::__GYLLIR_CONFIG_FILENAME__}:\n
+                    [compiler]
+                    version = "${__DEFAULT_COMPILER_RELEASE__}"\n
+                    gyllir installs that release of ${__DEFAULT_COMPILER__} in its cache,
+                    'bin' names a binary to build with instead of 'version'""");
+            }
+
             self._compiler = if (release != "") {
                 self.installCompiler(cwd, cfg.compilerName, cfg.compilerVersion[])
             } else {

@@ -26,10 +26,15 @@ use gyllir::config::_;
 pub def __GYLLIR_VERSION__ = __pragma!version_value(GYLLIR_VERSION);
 
 /**
- * The compiler a package is built with when it declares no '[compiler]' table, and the one whose
- * release a '[compiler]' table installs when it names none
+ * The compiler whose release a '[compiler]' table installs when it names none
  * */
 pub def __DEFAULT_COMPILER__ = "brokkr";
+
+/**
+ * The release of '__DEFAULT_COMPILER__' a new package pins('gyllir init'), and the one proposed to a
+ * package declaring no '[compiler]' table: the one gyllir itself is built with
+ * */
+pub def __DEFAULT_COMPILER_RELEASE__ = "1.21.2";
 
 /**
  * The compilers whose releases a '[compiler]' table can install, through its 'name' entry
@@ -90,8 +95,9 @@ pub record GyllirPackageConfiguration {
     // The short descripion
     let mut _description: [c8] = "";
 
-    // The compiler binary, looked up on PATH unless it is a path
-    let mut _compiler: [c8] = __DEFAULT_COMPILER__;
+    // The compiler binary, looked up on PATH unless it is a path, "" until the release the package
+    // pins is resolved, or when it declares no '[compiler]' table
+    let mut _compiler: [c8] = "";
 
     // The binary named by the 'bin' entry of the '[compiler]' table, "" when it names none
     let mut _compilerBin: [c8] = "";
@@ -296,9 +302,22 @@ pub record GyllirPackageConfiguration {
         self._type
     }
 
+    /**
+     * @returns: the compiler binary the package is built with, "" when it declares none, or pins a
+     *    release that is not resolved yet(see 'setCompiler')
+     * */
     @field
     pub fn compiler(self)-> [c8] {
         self._compiler
+    }
+
+    /**
+     * @returns: true iif the package declares what it is built with, in its '[compiler]' table: a
+     *    release, or a binary
+     * */
+    @field
+    pub fn hasCompiler(self)-> bool {
+        self._hasCompilerVersion || self._compilerBin != ""
     }
 
     /**
@@ -679,6 +698,18 @@ pub record GyllirPackageConfiguration {
      * */
     pub fn setCompiler(mut self, compiler: [c8]) {
         self._compiler = compiler;
+    }
+
+    /**
+     * Pin the release of '__DEFAULT_COMPILER__' the package is built with, written back as its
+     * '[compiler]' table
+     * */
+    pub fn setCompilerVersion(mut self, v: Version) {
+        self._compilerName = __DEFAULT_COMPILER__;
+        self._compilerVersion = v;
+        self._hasCompilerVersion = true;
+        self._compilerBin = "";
+        self._compiler = "";
     }
 
     /**
