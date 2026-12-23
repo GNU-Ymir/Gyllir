@@ -11,6 +11,11 @@ use std::config;
 use std::config::{json, toml};
 
 /**
+ * The compiler the fixtures are built with, the 'bin' of their '[compiler]' table: the brokkr on PATH
+ * */
+pub def __TEST_COMPILER__ = "brokkr";
+
+/**
  * @params:
  *    - output: the output name of a static library target
  * @returns: the artifact the target is built into by the compiler on PATH, which the integration
@@ -18,7 +23,7 @@ use std::config::{json, toml};
  *    otherwise
  * */
 pub fn libFile(output: [c8])-> [c8] {
-    if (gyllir::args::compilerWritesLibraryOfYIL()) {
+    if (gyllir::args::compilerWritesLibraryOfYIL(__TEST_COMPILER__)) {
         defaults::ylibFileName(output)
     } else {
         defaults::libraryFileName(output)
@@ -33,7 +38,7 @@ pub fn libFile(output: [c8])-> [c8] {
  * */
 pub fn cachedLibFile(output: [c8])-> [c8] {
     output ~ "."
-    ~ if (gyllir::args::compilerWritesLibraryOfYIL()) {
+    ~ if (gyllir::args::compilerWritesLibraryOfYIL(__TEST_COMPILER__)) {
         defaults::__YLIB_EXTENSION__
     } else {
         defaults::__LIBRARY_EXTENSION__
@@ -121,13 +126,16 @@ pub fn addUnitTests(dir: Path)
 pub fn mkConfig(name: [c8], type: [c8])-> GyllirPackageConfiguration
     throws AssertError
 {
-    GyllirPackageConfiguration(
-        name,
-        "MIT",
-        "an integration test project",
-        BuildType(type),
-        Version(1u32, 0u32, 0u32),
-        [],
+    withCompilerTable(
+        GyllirPackageConfiguration(
+            name,
+            "MIT",
+            "an integration test project",
+            BuildType(type),
+            Version(1u32, 0u32, 0u32),
+            [],
+        ),
+        json #{"bin" : "brokkr"},
     )
 }
 
@@ -329,6 +337,7 @@ pub fn mkConfigWithGitDependency(
     cfg["type"] = copy Str(type);
     cfg["version"] = copy Str("1.0.0");
     cfg["registry"] = copy Str("local:some/registry");
+    cfg["compiler"] = json #{"bin" : "brokkr"};
     cfg["dependencies"] = deps;
 
     GyllirPackageConfiguration(cfg)
@@ -364,6 +373,7 @@ pub fn mkConfigWithGitDependencies(name: [c8], type: [c8], deps: [([c8], Path)])
     cfg["type"] = copy Str(type);
     cfg["version"] = copy Str("1.0.0");
     cfg["registry"] = copy Str("local:some/registry");
+    cfg["compiler"] = json #{"bin" : "brokkr"};
     cfg["dependencies"] = declared;
 
     GyllirPackageConfiguration(cfg)
@@ -449,6 +459,7 @@ pub fn mkConfigWithDependency(
     cfg["type"] = copy Str(type);
     cfg["version"] = copy Str("1.0.0");
     cfg["registry"] = copy Str("local:some/registry");
+    cfg["compiler"] = json #{"bin" : "brokkr"};
     cfg["dependencies"] = deps;
 
     GyllirPackageConfiguration(cfg)
@@ -501,6 +512,7 @@ pub fn mkMultiTargetConfig()-> GyllirPackageConfiguration
         "description" : "an integration test project",
         "version" : "1.0.0",
         "registry" : {"local" : "some/registry"},
+        "compiler" : {"bin" : "brokkr"},
         "targets" : {
             "mylib" : {"type" : "library"},
             "cli" : {"type" : "executable", "targets" : ["mylib"]},
@@ -541,6 +553,7 @@ pub fn mkMultiLibConfig()-> GyllirPackageConfiguration
         "description" : "an integration test project",
         "version" : "1.0.0",
         "registry" : {"local" : "some/registry"},
+        "compiler" : {"bin" : "brokkr"},
         "targets" : {
             "foo" : {"type" : "library"},
             "bar" : {"type" : "library"}
@@ -585,6 +598,7 @@ pub fn mkConfigWithSelectedDependency(
     cfg["type"] = copy Str(type);
     cfg["version"] = copy Str("1.0.0");
     cfg["registry"] = copy Str("local:some/registry");
+    cfg["compiler"] = json #{"bin" : "brokkr"};
     cfg["dependencies"] = deps;
 
     GyllirPackageConfiguration(cfg)
@@ -612,6 +626,7 @@ pub fn mkTargetsConfig(
     cfg["description"] = copy Str("an integration test project");
     cfg["version"] = copy Str("1.0.0");
     cfg["registry"] = copy Str("local:some/registry");
+    cfg["compiler"] = json #{"bin" : "brokkr"};
     cfg["targets"] = targets;
 
     if (depName != "") {
@@ -673,6 +688,7 @@ pub fn mkCSourceConfig()-> GyllirPackageConfiguration
         "description" : "an integration test project",
         "version" : "1.0.0",
         "registry" : {"local" : "some/registry"},
+        "compiler" : {"bin" : "brokkr"},
         "targets" : {
             "mylib" : {"type" : "library", "c-sources" : ["csrc/**/*.c"]},
             "cli" : {"type" : "executable", "targets" : ["mylib"]}
@@ -965,6 +981,34 @@ pub fn withCompilerRelease(
 )-> GyllirPackageConfiguration
     throws AssertError
 {
+    let dmut c = copy Dict();
+    c["name"] = copy Str(name);
+    c["version"] = copy Str(release);
+    withCompilerTable(cfg, c)
+}
+
+/**
+ * @returns: 'cfg', without its '[compiler]' table
+ * */
+pub fn withoutCompiler(cfg: GyllirPackageConfiguration)-> GyllirPackageConfiguration
+    throws AssertError
+{
+    let dmut d = copy Dict();
+    if let s: &Dict = cfg.serialize() {
+        for k, v in s[] if k != "compiler" {
+            d[k] = v;
+        }
+    }
+
+    GyllirPackageConfiguration(d)
+}
+
+/**
+ * @returns: 'cfg', with 'table' as its '[compiler]' table
+ * */
+pub fn withCompilerTable(cfg: GyllirPackageConfiguration, table: &Config)-> GyllirPackageConfiguration
+    throws AssertError
+{
     let dmut d = copy Dict();
     if let s: &Dict = cfg.serialize() {
         for k, v in s[] {
@@ -972,10 +1016,6 @@ pub fn withCompilerRelease(
         }
     }
 
-    let dmut c = copy Dict();
-    c["name"] = copy Str(name);
-    c["version"] = copy Str(release);
-    d["compiler"] = c;
-
+    d["compiler"] = table;
     GyllirPackageConfiguration(d)
 }

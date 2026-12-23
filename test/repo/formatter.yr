@@ -203,11 +203,46 @@ __test fmt_needs_a_release_of_brokkr_with_ymirfmt {
         "unexpected error: " ~ without,
     );
 
-    let unpinned = mkTargetsConfig("tree", json #{"app" : {}});
+    let unpinned = withoutCompiler(mkTargetsConfig("tree", json #{"app" : {}}));
     let expected = "'gyllir fmt' runs the ymirfmt of the release of brokkr the package pins, and 'tree' pins none, "
                    ~ "set the 'version' of the [compiler] table of gyllir.toml";
     let unset = errorOf(root, unpinned, installer);
     assert(unset == expected, "unexpected error: " ~ unset);
     let gyc = errorOf(root, withCompilerRelease(unpinned, "1.0.0"), installer);
     assert(gyc == expected, "gyc has no ymirfmt: " ~ gyc);
+}
+
+__test fmt_runs_the_ymirfmt_next_to_the_binary {
+    // A package naming its compiler is formatted with the ymirfmt next to it, or next to the file it
+    // links to, never with the one of PATH
+    let (root, pinned) = mkUglyTree("1.0.0");
+    let installer      = fakeInstaller(root.push("nowhere"));
+    let bin            = fs::tempDirectory(prefix-> "gyllir_bin_");
+    writeSource(bin.push("brokkr"), "#!/bin/sh\n");
+    let cfg = withCompilerTable(pinned, json #{"bin" : (bin.push("brokkr").toStr())});
+
+    let without = errorOf(root, cfg, installer);
+    assert(
+        without
+        == "there is no ymirfmt next to '" ~ bin.toStr() ~ "/brokkr', the 'bin' of the [compiler] table of gyllir.toml",
+        "unexpected error: " ~ without,
+    );
+
+    writeSource(bin.push("ymirfmt"), __FAKE_YMIRFMT__);
+    fs::setPermissions(bin.push("ymirfmt"), 0o755);
+    assert(fmt(root, cfg, installer) == 0, "the sources should be formatted");
+    assert(fs::readFile(root.push("tool/tool.yr")) == "pretty\n", "the ymirfmt of the binary should be run");
+
+    let link = root.push("linked-brokkr");
+    fs::symlink(bin.push("brokkr"), link);
+    let linked = withCompilerTable(pinned, json #{"bin" : (link.toStr())});
+    assert(fmt(root, linked, installer) == 0, "the link of the binary should be followed");
+
+    let missing = errorOf(root, withCompilerTable(pinned, json #{"bin" : "gyllir-no-such-compiler"}), installer);
+    assert(
+        missing
+        == "'gyllir fmt' runs the ymirfmt next to the compiler, and 'gyllir-no-such-compiler', the 'bin' of the "
+           ~ "[compiler] table, is not found",
+        "unexpected error: " ~ missing,
+    );
 }

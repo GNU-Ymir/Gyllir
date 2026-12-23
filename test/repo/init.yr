@@ -1,4 +1,7 @@
-use gyllir::repo::defaults;
+use gyllir::config;
+use gyllir::repo::{defaults, init};
+
+use std::config::toml;
 
 /**
  * @returns: true iif 'line' is a whole line of 'text'
@@ -18,4 +21,16 @@ __test gitignore_lists_what_a_test_run_leaves {
     // in the directory of the package
     assert(hasLine(defaults::__GITIGNORE_CONTENT__, ".ymir_test_success"), "the passed tests should be ignored");
     assert(hasLine(defaults::__GITIGNORE_CONTENT__, ".ymir_tested_goals"), "the tested goals should be ignored");
+}
+
+__test new_package_pins_the_default_release_of_brokkr {
+    // What 'gyllir init' writes reads back as a package pinning a release, which can be built
+    let written = toml::dump(newPackage("myapp", "me", "an app", "MIT", "executable").serialize());
+    let cfg     = GyllirPackageConfiguration(toml::parse(written));
+    assert(
+        cfg.hasCompiler && cfg.compilerName == __DEFAULT_COMPILER__
+        && cfg.compilerVersion[] == __DEFAULT_COMPILER_RELEASE__,
+        "the default release should be pinned: " ~ written,
+    );
+    assert(cfg.hasGyllirVersion, "the release of gyllir should be written");
 }

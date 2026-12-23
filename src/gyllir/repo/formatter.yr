@@ -12,7 +12,7 @@ def __FILES_PER_RUN__ = 1000us;
 
 /**
  * 'gyllir fmt': rewrites the sources of a package in their canonical form, or checks them, with the
- * ymirfmt of the release of brokkr its '[compiler]' table pins.
+ * ymirfmt of the release of brokkr its '[compiler]' table pins, or the one next to the binary it names.
  *
  * Nothing is compiled and no dependency is resolved, a package that does not build can be formatted.
  * */
@@ -24,7 +24,8 @@ pub record RepoFormatter {
     // The command line options
     let _args: &Config;
 
-    // The configuration of that package, whose '[compiler]' table names the release of brokkr
+    // The configuration of that package, whose '[compiler]' table names the release of brokkr, or its
+    // binary
     let _cfg: GyllirPackageConfiguration;
 
     // Installs that release
@@ -94,14 +95,16 @@ pub record RepoFormatter {
 
     /**
      * The ymirfmt of the release of brokkr the package pins, the release being installed in the gyllir
-     * cache when it is not there yet
+     * cache when it is not there yet, or the one next to the compiler binary the package names('bin')
      * @throws:
-     *    - AssertError: the package pins no release of brokkr, or one without ymirfmt, or it could not
+     *    - AssertError: the package declares no brokkr, or one without ymirfmt, or the release could not
      *      be installed
      * */
     pub fn executable(self)-> Path
         throws AssertError
     {
+        if (self._cfg.compilerBin != "") { return self.siblingOf(self._cfg.compilerBin); }
+
         if (!self._cfg.hasCompilerVersion || self._cfg.compilerName != defaults::__BROKKR_NAME__) {
             throw copy AssertError("'gyllir fmt' runs the ymirfmt of the release of brokkr the package pins, and '"
                                    ~ self._cfg.name ~ "' pins none, set the 'version' of the [compiler] table of "
@@ -165,6 +168,32 @@ pub record RepoFormatter {
      * ====================================================================================================
      * ====================================================================================================
      */
+
+    /**
+     * @params:
+     *    - bin: the compiler binary the package names, a path or a name looked up on PATH
+     * @returns: the ymirfmt in the directory of 'bin', or in the one of the file it links to
+     * @throws:
+     *    - AssertError: there is none, or 'bin' is not found
+     * */
+    prv fn siblingOf(self, bin: [c8])-> Path
+        throws AssertError
+    {
+        let found = gyllir::args::findCompiler(bin);
+        if (found == "") {
+            throw copy AssertError("'gyllir fmt' runs the ymirfmt next to the compiler, and '" ~ bin
+                                   ~ "', the 'bin' of the [compiler] table, is not found");
+        }
+
+        let name = Path(defaults::__YMIRFMT_BINARY__).file();
+        for file in [found, gyllir::args::compilerPath(bin)] if file != "" {
+            let res = Path(file).parent().push(name);
+            if (fs::isFile(res)) { return res; }
+        }
+
+        throw copy AssertError("there is no ymirfmt next to '" ~ found ~ "', the 'bin' of the [compiler] table of "
+                               ~ defaults::__GYLLIR_CONFIG_FILENAME__);
+    }
 
     /**
      * Add the sources of the selected targets of a package, and the ones of its selected sub-packages

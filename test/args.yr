@@ -55,19 +55,19 @@ __test version_constant_is_the_version_of_the_package {
     );
 }
 
-__test banner_without_compiler_version {
-    // Without a compiler version, the banner is a single line naming the tool and its version
-    let banner = versionString();
-    assert(banner == "gyllir " ~ __GYLLIR_VERSION__, "unexpected version banner: " ~ banner);
+__test default_compiler_release_is_the_one_gyllir_is_built_with {
+    // The release 'gyllir init' pins follows the one of gyllir.toml, a release known to work
+    let cfg = std::config::toml::parse(fs::readFile(Path("gyllir.toml")));
+    assert(
+        to!{[c8]} (cfg["compiler"]["version"]) == __DEFAULT_COMPILER_RELEASE__,
+        "gyllir.toml pins another release of brokkr than __DEFAULT_COMPILER_RELEASE__, " ~ __DEFAULT_COMPILER_RELEASE__,
+    );
 }
 
-__test banner_with_compiler_version {
-    // The compiler version, when known, is appended on a second line
-    let banner = versionString(compiler-> "Ymir version 1.2.2 20260811");
-    assert(
-        banner == "gyllir " ~ __GYLLIR_VERSION__ ~ "\nYmir version 1.2.2 20260811",
-        "unexpected version banner: " ~ banner,
-    );
+__test banner_is_the_version_of_gyllir {
+    // The banner is a single line naming the tool and its version, no compiler is asked for its own
+    let banner = versionString();
+    assert(banner == "gyllir " ~ __GYLLIR_VERSION__, "unexpected version banner: " ~ banner);
 }
 
 __test unknown_compiler_reports_no_version {

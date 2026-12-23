@@ -43,7 +43,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
         ca-certificates curl build-essential git z3 "libllvm${LLVM_VERSION}" \
     && rm -rf /var/lib/apt/lists/*
 
-# The compiler of a package declaring no [compiler] table, which the end to end tests build with,
+# The compiler the end to end tests build their fixtures with (the `bin` of their [compiler] table),
 # and the release gyllir.toml builds this repo with (installed again by gyllir, in its cache). Its
 # std lib and midgard live in /usr/include/ymir and /usr/lib. `apt-get install ./file.deb` resolves
 # its dependencies (gcc, libgc-dev, libdwarf-dev, ...) from the archive.

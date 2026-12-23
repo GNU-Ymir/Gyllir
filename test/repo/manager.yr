@@ -927,6 +927,7 @@ __test build_targets_recompiles_a_module_when_a_linked_target_changes {
         "description" : "an integration test project",
         "version" : "1.0.0",
         "registry" : {"local" : "some/registry"},
+        "compiler" : {"bin" : "brokkr"},
         "targets" : {
             "mylib" : {"type" : "library", "source-dir" : "lib"},
             "cli" : {"type" : "executable", "source-dir" : "app", "targets" : ["mylib"]}
@@ -1175,7 +1176,7 @@ __test override_is_read_on_top_of_the_configuration {
     let dmut mgr = copy GyllirManager(copy ["gyllir", "build"]);
     assert(mgr:.loadToml(app).compiler == "/opt/ymir/bin/gyc", "the override should be read on top of gyllir.toml");
     assert(
-        mgr:.loadToml(app, withOverride-> false).compiler == "brokkr",
+        mgr:.loadToml(app, withOverride-> false).compiler == __TEST_COMPILER__,
         "the configuration of gyllir.toml alone should not see the override",
     );
 }
@@ -1401,6 +1402,87 @@ __test dependency_is_built_with_the_compiler_of_the_package {
     );
 }
 
+/**
+ * Build a package
+ * @returns: the message of the error stopping the build, "" when there is none
+ * */
+fn buildError(app: Path, cfg: GyllirPackageConfiguration, dry: bool = false)-> [c8] {
+    let dmut mgr = copy GyllirManager(copy ["gyllir", "build"]);
+    mgr:.buildTargets(app, mkBuildArgs(), cfg, copy [soleTarget(cfg).name => ()], dry-> dry);
+    ""
+} catch {
+    err: &AssertError => { err.msg }
+    _                 => { "a recursive dependency" }
+}
+
+__test package_without_a_compiler_is_refused {
+    // The brokkr of PATH is not taken: the error gives the lines to add, and nothing is built
+    let app = mkExecutableProject("myapp");
+    let cfg = withoutCompiler(mkConfig("myapp", "executable"));
+
+    let msg = buildError(app, cfg);
+    assert(
+        msg
+        == "'myapp' does not declare the compiler it is built with, add to gyllir.toml:\n\n[compiler]\nversion = \""
+           ~ __DEFAULT_COMPILER_RELEASE__ ~ "\"\n\ngyllir installs that release of brokkr in its cache,\n"
+           ~ "'bin' names a binary to build with instead of 'version'",
+        "unexpected error: " ~ msg,
+    );
+    assert(!fs::exists(app.push(".target")) && !hasFile(app, "myapp"), "nothing should be built");
+}
+
+__test resolving_the_dependencies_needs_no_compiler {
+    // 'gyllir update' compiles nothing, a package without a compiler can be updated
+    let lib = mkLibraryProject();
+    writeToml(lib, withoutCompiler(mkConfig("mylib", "library")));
+    gitInit(lib);
+
+    let app = mkExecutableProject("myapp");
+    let cfg = withoutCompiler(mkConfigWithDependency("myapp", "executable", "mylib", lib));
+    let msg = buildError(app, cfg, dry-> true);
+    assert(msg == "", "unexpected error: " ~ msg);
+    assert(fs::isLink(app.push(defaults::__DEPENCY_DIR__).push("mylib")), "the dependency should be resolved");
+}
+
+__test dependency_without_a_compiler_is_built {
+    // Only the package being built has to declare a compiler, a dependency is built with that one
+    let lib = mkLibraryProject();
+    writeToml(lib, withoutCompiler(mkConfig("mylib", "library")));
+    gitInit(lib);
+
+    let app = mkExecutableProject("myapp");
+    let msg = buildError(app, mkConfigWithDependency("myapp", "executable", "mylib", lib));
+    assert(msg == "", "unexpected error: " ~ msg);
+    assert(hasFile(lib, libFile("mylib")) && hasFile(app, "myapp"), "the package and its dependency should be built");
+}
+
+__test pinned_release_wins_over_the_compiler_of_path {
+    // The brokkr of PATH, which would build the package, is not run: the release of the cache is, a
+    // fake one that builds nothing but records that it was run
+    let releases  = mkFakeBrokkrRelease("1.18.0");
+    let installer = fakeInstaller(releases, releases.parent().push("system"));
+    let dmut mgr  = copy GyllirManager(copy ["gyllir", "verify"], installer-> installer);
+    let app       = mkExecutableProject("myapp");
+    let cfg       = withCompilerRelease(mkConfig("myapp", "executable"), "1.18.0", name-> "brokkr");
+    let mut msg   = "";
+    {
+        mgr:.checkWritesQueries(app, cfg);
+    } catch {
+        err: &AssertError => { msg = err.msg; }
+    }
+
+    let link   = app.push(defaults::__DEPENCY_DIR__).push(defaults::__COMPILER_DEP_NAME__);
+    let prefix = "the compiler '" ~ link.push(defaults::__BROKKR_BINARY__).toStr() ~ "'";
+    assert(
+        msg.len > prefix.len && msg[0us .. prefix.len] == prefix,
+        "the compiler of the release should be the one asked: " ~ msg,
+    );
+    assert(
+        fs::readLink(link) == installer.cache.compilerDir("brokkr", "1.18.0"),
+        "the release of the cache should be linked",
+    );
+}
+
 /*!
  * ====================================================================================================
  * ====================================================================================================
@@ -1439,6 +1521,7 @@ __test package_with_output_dir_builds_runs_and_tests_outside_its_root {
     addUnitTests(dir);
     let cfg = GyllirPackageConfiguration(json #{
         "name" : "myapp",
+        "compiler" : {"bin" : "brokkr"},
         "license" : "MIT",
         "description" : "d",
         "version" : "1.0.0",
@@ -1467,6 +1550,7 @@ __test library_built_into_output_dir_is_linked_by_its_dependent {
     let lib = mkLibraryProject();
     let libCfg = GyllirPackageConfiguration(json #{
         "name" : "mylib",
+        "compiler" : {"bin" : "brokkr"},
         "license" : "MIT",
         "description" : "d",
         "version" : "1.0.0",
