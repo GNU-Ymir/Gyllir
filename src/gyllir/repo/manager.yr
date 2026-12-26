@@ -132,6 +132,10 @@ pub class GyllirManager {
     // compiler(see 'splitsCodegen')
     let dmut _codegenCompilers: [[c8] => bool] = copy [];
 
+    // Whether each compiler asked about so far drops the code a program does not use, by compiler
+    // (see 'dropsUnusedCode')
+    let dmut _wholeProgramCompilers: [[c8] => bool] = copy [];
+
     // Installs the release pinned by '[compiler]'
     let _installer: CompilerInstaller;
 
@@ -1689,6 +1693,18 @@ pub class GyllirManager {
         res
     }
 
+    /**
+     * @returns: true iif 'compiler' drops the code a program does not use, '-fwhole-program'. The
+     *    compiler is asked once per run
+     * */
+    pub fn dropsUnusedCode(mut self, compiler: [c8])-> bool {
+        if let Ok(known) = self._wholeProgramCompilers[compiler] { return known; }
+
+        let res = gyllir::args::compilerDropsUnusedCode(compiler-> compiler);
+        self._wholeProgramCompilers[compiler] = res;
+        res
+    }
+
     /*!
      * ====================================================================================================
      * ====================================================================================================
@@ -1760,7 +1776,7 @@ pub class GyllirManager {
         throws AssertError
     {
         if (self._wasiSdk == "") {
-            let user = unsafe { env::getVar(defaults::__WASI_SDK_ENV_VAR__) };
+            let user = defaults::envValue(defaults::__WASI_SDK_ENV_VAR__);
             if (user != "") {
                 if (!gyllir::repo::wasi::isComplete(Path(user))) {
                     throw copy AssertError(defaults::__WASI_SDK_ENV_VAR__ ~ " names '" ~ user
@@ -2440,7 +2456,15 @@ pub class GyllirManager {
             // against the declared filter, so it - not whatever the checked out file says - is
             // what every 'Compiling ... v<version>' log line and the lock file report from here on
             let dmut conf = self:.loadToml(depPath, withOverride-> readOverride, root-> false);
-            conf:.setVersion(version);
+
+            // a git dependency is compiled with the version it was resolved at, its checkout belongs to
+            // gyllir. A local one is compiled with the version its own 'gyllir.toml' declares, as a
+            // direct build of its checkout is: its checkout is shared, and the version of the branch it
+            // is on would drop the build cache of both at each switch (see 'Target::compiledVersions')
+            if (dependency.url.type != UrlType::LOCAL) {
+                conf:.setVersion(version);
+            }
+
             self:.recordResolution(name, dependency, version, sha, conf);
 
             // only the library targets of a dependency are of any use here, an executable or a static

@@ -15,6 +15,20 @@ fn fileSizeOf(file: Path)-> usize {
 }
 
 /**
+ * @params:
+ *    - links: the libraries a target links
+ * @returns: true iif one of them is a shared library, which may call back into the symbols of the
+ *    executable it is loaded by
+ * */
+fn linksSharedLibrary(links: [Path])-> bool {
+    for l in links if defaults::isSharedLibrary(l) {
+        return true;
+    }
+
+    false
+}
+
+/**
  * Build a repository
  */
 pub record RepoBuilder {
@@ -138,6 +152,12 @@ pub record RepoBuilder {
         }
 
         self.runCommands(alias context, post-> false);
+        // an executable is one program, whose object only has to generate the code it uses, unless a
+        // shared library it links may call back into its symbols(see 'exports')
+        let wholeProgram = self._target.type.isExecutable() && !self._forUnitTest && !self._target.exports
+                           && !self._forDoc && !self._dry && !linksSharedLibrary(links)
+                           && context:.dropsUnusedCode(self._cfg.compiler);
+
         let (srcPath, cacheDir) = {
             if (self._forDoc) {
                 self.buildSourceDoc(alias context, includes)
@@ -147,6 +167,7 @@ pub record RepoBuilder {
                     includes,
                     self.compiledLibraries(links, provided),
                     ylib-> ylib,
+                    wholeProgram-> wholeProgram,
                 );
                 if (self._forUnitTest && !self._dry) {
                     self.buildUnitTest(alias context, srcPath, includes, changedSources);
@@ -238,7 +259,14 @@ pub record RepoBuilder {
      *    - .1: the path to the root file
      *    - .2: the list of source files that have changed since last compilation
      * */
-    prv fn buildSourceDir(self, dmut context: &GyllirManager, includes: [Path], libraries: [Path], ylib: bool)-> (
+    prv fn buildSourceDir(
+        self,
+        dmut context: &GyllirManager,
+        includes: [Path],
+        libraries: [Path],
+        ylib: bool,
+        wholeProgram: bool = false,
+    )-> (
         Path,
         Path,
         [Path],
@@ -309,7 +337,7 @@ pub record RepoBuilder {
             if (writesYlib) {
                 self.buildLibraryOfYIL(alias context, objFile, yilDir);
             } else {
-                self.buildObject(alias context, objFile, yilDir, libraries-> libraries);
+                self.buildObject(alias context, objFile, yilDir, libraries-> libraries, wholeProgram-> wholeProgram);
                 self.recordLibraries(objFile, libraries);
             }
 
@@ -828,11 +856,23 @@ pub record RepoBuilder {
      *    - yilFiles: the YIL files of the target
      *    - dstFile: the object file to write
      *    - jobs: the threads the compiler generates the code with, unless the flags of the target tell it
+     *    - wholeProgram: true iif the compiler generates the code of the program only where it is used
+     *      ('-fwhole-program'), the object holding all of the program
      * */
-    pub fn createObjectOptions(self, yilFiles: [Path], dstFile: Path, jobs: u32 = 1u32)-> [[c8]] {
+    pub fn createObjectOptions(
+        self,
+        yilFiles: [Path],
+        dstFile: Path,
+        jobs: u32 = 1u32,
+        wholeProgram: bool = false,
+    )-> [[c8]] {
         let mut output = copy ["-c", "-o", dstFile.toStr()];
         if (jobs > 1u32 && !self.hasOption("-fcodegen-jobs")) {
             output ~= ["-fcodegen-jobs", std::conv::to!{[c8]} (jobs)];
+        }
+
+        if (wholeProgram) {
+            output ~= ["-fwhole-program"];
         }
 
         self.createYILInputOptions(yilFiles, output)
@@ -1243,7 +1283,14 @@ pub record RepoBuilder {
      *    - yilDir: the directory holding the YIL files of the target
      *    - libraries: the libraries of YIL compiled with them(see 'compiledLibraries')
      * */
-    fn buildObject(self, dmut context: &GyllirManager, dstFile: Path, yilDir: Path, libraries: [Path] = []) {
+    fn buildObject(
+        self,
+        dmut context: &GyllirManager,
+        dstFile: Path,
+        yilDir: Path,
+        libraries: [Path] = [],
+        wholeProgram: bool = false,
+    ) {
         utils::log::info("Compiling", "object file ", dstFile.file(), " from YIL bytecodes");
         let yilFiles = copy [yilDir.push(f) for f in self.listFilesInDir(yilDir, yilDir, defaults::__YIL_EXTENSION__)];
         let release  = if let Ok(Bool(value-> _ = true)) = self._args["release"]? { true } else { false };
@@ -1262,7 +1309,7 @@ pub record RepoBuilder {
         } else {
             context.runProcess(
                 self._cfg.compiler,
-                self.createObjectOptions(yilFiles ~ libraries, dstFile, jobs-> jobs),
+                self.createObjectOptions(yilFiles ~ libraries, dstFile, jobs-> jobs, wholeProgram-> wholeProgram),
                 cwd-> self._cwd,
                 verbose-> self._verbose,
             )

@@ -120,7 +120,7 @@ pub fn findCompiler(compiler: [c8])-> [c8] {
     }
 
     let mut dir: [c8] = [];
-    for c in unsafe { std::env::getVar("PATH") } ~ ":" {
+    for c in repo::defaults::envValue("PATH") ~ ":" {
         if (c != ':') {
             dir ~= [c];
             continue;
@@ -250,6 +250,16 @@ pub fn compilerWritesQueries(compiler: [c8])-> bool {
  * */
 pub fn compilerSplitsCodegen(compiler: [c8])-> bool {
     compilerKnowsOption(compiler, "fcodegen-jobs")
+}
+
+/**
+ * @params:
+ *    - compiler: the name of the compiler binary
+ * @returns: true iif the compiler drops the code of a program the program does not use, when asked to
+ *    ('-fwhole-program')
+ * */
+pub fn compilerDropsUnusedCode(compiler: [c8])-> bool {
+    compilerKnowsOption(compiler, "fwhole-program")
 }
 
 /**

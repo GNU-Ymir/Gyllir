@@ -293,10 +293,19 @@ pub fn wasiSdkAsset(machine: [c8])-> (([c8], [c8]))? {
  *    machine: '$GYLLIR_CACHE_DIR', or '~/.local/gyllir'
  * */
 pub fn gyllirCacheDir()-> Path {
-    let dir = unsafe { std::env::getVar(__CACHE_ENV_VAR__) };
+    let dir = envValue(__CACHE_ENV_VAR__);
     if (dir != "") { return Path(dir); }
 
-    Path(unsafe { std::env::getVar("HOME") }).push(".local").push("gyllir")
+    Path(envValue("HOME")).push(".local").push("gyllir")
+}
+
+/**
+ * @returns: the value of an environment variable, "" when it is not set, or cannot be named
+ * */
+pub fn envValue(name: [c8])-> [c8] {
+    if let Ok(value) = std::env::getVar(name) { return copy value; }
+
+    ""
 }
 
 /**
@@ -453,6 +462,15 @@ pub fn isLibraryOfYIL(lib: Path)-> bool {
  * The extension of a shared library
  * */
 pub def __SHARED_EXTENSION__ = "so";
+
+/**
+ * @params:
+ *    - lib: a library on the line of a target
+ * @returns: true iif 'lib' is a shared library
+ * */
+pub fn isSharedLibrary(lib: Path)-> bool {
+    lib.extension() == __SHARED_EXTENSION__
+}
 
 /**
  * @params:
