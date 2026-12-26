@@ -420,6 +420,73 @@ __test lock_file_records_the_transitive_graph {
     assert(indirect.pinned(), "the indirect dependency should be pinned to a commit");
 }
 
+__test local_dependency_shares_the_build_of_its_own_package {
+    // A local dependency is one checkout, built by its own package and by the one depending on it:
+    // both compile it with the version its 'gyllir.toml' declares, so going from one build to the other,
+    // and back, recompiles nothing
+    let lib    = mkLibraryProject();
+    let libCfg = mkConfig("mylib", "library");
+    writeToml(lib, libCfg);
+    gitInit(lib);
+    buildDeclared(lib, libCfg);
+
+    let ylib  = lib.push(libFile("mylib"));
+    let built = builder::fileDateOf(ylib);
+    assert(hasFile(lib, libFile("mylib")), "the dependency should have been built by its own package");
+
+    let app = mkExecutableProject("myapp");
+    buildDeclared(app, mkConfigWithDependency("myapp", "executable", "mylib", lib));
+    assert(builder::fileDateOf(ylib) == built, "the dependency should not be rebuilt by the package depending on it");
+
+    buildDeclared(lib, libCfg);
+    assert(builder::fileDateOf(ylib) == built, "the dependency should not be rebuilt by its own package either");
+}
+
+__test local_dependency_recompiles_nothing_when_its_branch_changes {
+    // The branch a local checkout sits on is not part of what it is compiled with: switching it
+    // does not drop the build cache
+    let lib    = mkLibraryProject();
+    let libCfg = mkConfig("mylib", "library");
+    writeToml(lib, libCfg);
+    gitInit(lib);
+
+    let app    = mkExecutableProject("myapp");
+    let appCfg = mkConfigWithDependency("myapp", "executable", "mylib", lib);
+    buildDeclared(app, appCfg);
+
+    let ylib  = lib.push(libFile("mylib"));
+    let built = builder::fileDateOf(ylib);
+
+    GitManager(cwd-> lib).createBranch("feature-branch");
+    GitManager(cwd-> lib).checkout("feature-branch");
+    buildDeclared(app, appCfg);
+
+    assert(
+        builder::fileDateOf(ylib) == built,
+        "switching the branch of a local dependency should not rebuild it",
+    );
+    assert(hasFile(app, "myapp"), "the executable should be produced");
+}
+
+__test git_dependency_is_compiled_with_the_version_it_is_resolved_at {
+    // A git dependency is compiled with the version its tag resolves to, even when the 'gyllir.toml'
+    // of the checkout declares another one: the tag is what gyllir vetted against the filter
+    let lib = mkLibraryProject();
+    writeSource(
+        lib.push(defaults::__SRC_DIR__).push(defaults::__LIB_FILE__),
+        "pub fn root()-> i32 {\n    cte assert(__pragma!version_value(PACKAGE_VERSION) == \"2.3.4\");\n    42\n}\n",
+    );
+    let dmut libCfg = mkConfig("mylib", "library");
+    libCfg:.setVersion(Version(9u32, 9u32, 9u32));
+    writeToml(lib, libCfg);
+    gitInit(lib);
+    GitManager(cwd-> lib).createTag("v2.3.4");
+
+    let app = mkExecutableProject("myapp");
+    buildDeclared(app, mkConfigWithGitDependency("myapp", "executable", "mylib", lib, version-> ">=2.0.0"));
+    assert(hasFile(app, "myapp"), "the executable should be produced");
+}
+
 __test local_dependency_is_recorded_without_a_commit {
     // A local path is a working checkout, not a released version: it is recorded, so that the lock
     // file describes the whole graph, but never pinned to a commit

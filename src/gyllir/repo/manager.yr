@@ -2440,7 +2440,15 @@ pub class GyllirManager {
             // against the declared filter, so it - not whatever the checked out file says - is
             // what every 'Compiling ... v<version>' log line and the lock file report from here on
             let dmut conf = self:.loadToml(depPath, withOverride-> readOverride, root-> false);
-            conf:.setVersion(version);
+
+            // a git dependency is compiled with the version it was resolved at, its checkout belongs to
+            // gyllir. A local one is compiled with the version its own 'gyllir.toml' declares, as a
+            // direct build of its checkout is: its checkout is shared, and the version of the branch it
+            // is on would drop the build cache of both at each switch (see 'Target::compiledVersions')
+            if (dependency.url.type != UrlType::LOCAL) {
+                conf:.setVersion(version);
+            }
+
             self:.recordResolution(name, dependency, version, sha, conf);
 
             // only the library targets of a dependency are of any use here, an executable or a static
