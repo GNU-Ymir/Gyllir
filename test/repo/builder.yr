@@ -1246,6 +1246,28 @@ __test target_flags_reach_the_object_step {
     assert(indexOf(options, "/project/.target/app/release/app.a") < options.len, "the object file should be written");
 }
 
+__test whole_program_option_only_when_asked_for {
+    // An executable's single object step may generate the code of the program only where it is used:
+    // the option is given when asked for, and nowhere else, since the other steps of a build hold a
+    // part of the program each
+    let cfg = mkTargetsConfig("myapp", json #{"app" : {}});
+    let builder = RepoBuilder(
+        Path("/project"),
+        mkBuildArgs(flags-> copy ["release"]),
+        cfg,
+        namedTarget(cfg, "app"),
+        forUnitTest-> false,
+    );
+    let yils = copy [Path("/project/.target/app/release/yil/main.yil")];
+    let out  = Path("/project/.target/app/release/app.a");
+
+    let plain = builder.createObjectOptions(yils, out);
+    assert(indexOf(plain, "-fwhole-program") == plain.len, "the whole program should not be asked for by default");
+    let whole = builder.createObjectOptions(yils, out, wholeProgram-> true);
+    assert(indexOf(whole, "-fwhole-program") < whole.len, "the whole program should be asked for");
+    assert(indexOf(whole, "-c") < whole.len && indexOf(whole, "-o") < whole.len, "the object should still be written");
+}
+
 /**
  * @returns: the command lines of every compiler invocation building the target 'app' of a
  *    package whose flags are 'flags': the compilation to YIL, the clean phase of the YILs, the

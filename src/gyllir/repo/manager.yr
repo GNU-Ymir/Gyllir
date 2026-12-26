@@ -132,6 +132,10 @@ pub class GyllirManager {
     // compiler(see 'splitsCodegen')
     let dmut _codegenCompilers: [[c8] => bool] = copy [];
 
+    // Whether each compiler asked about so far drops the code a program does not use, by compiler
+    // (see 'dropsUnusedCode')
+    let dmut _wholeProgramCompilers: [[c8] => bool] = copy [];
+
     // Installs the release pinned by '[compiler]'
     let _installer: CompilerInstaller;
 
@@ -1686,6 +1690,18 @@ pub class GyllirManager {
 
         let res = gyllir::args::compilerSplitsCodegen(compiler-> compiler);
         self._codegenCompilers[compiler] = res;
+        res
+    }
+
+    /**
+     * @returns: true iif 'compiler' drops the code a program does not use, '-fwhole-program'. The
+     *    compiler is asked once per run
+     * */
+    pub fn dropsUnusedCode(mut self, compiler: [c8])-> bool {
+        if let Ok(known) = self._wholeProgramCompilers[compiler] { return known; }
+
+        let res = gyllir::args::compilerDropsUnusedCode(compiler-> compiler);
+        self._wholeProgramCompilers[compiler] = res;
         res
     }
 
