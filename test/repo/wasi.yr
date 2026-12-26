@@ -207,7 +207,7 @@ __test wasi_sdk_of_the_run {
     // The sdk of the user wins, gyllir's own release being installed, and handed to brokkr through
     // the environment, only when the user sets none. The tools of a WebAssembly target are the ones
     // of that sdk, the host's for the others. One test, as it changes the environment of the process
-    let previous = unsafe { env::getVar(defaults::__WASI_SDK_ENV_VAR__) };
+    let previous = defaults::envValue(defaults::__WASI_SDK_ENV_VAR__);
     {
         let archive = mkFakeWasiSdk();
         let cfg     = mkConfig("web", "executable");
@@ -276,7 +276,7 @@ __test wasi_sdk_of_the_run {
             "unexpected sdk: " ~ installed.toStr(),
         );
         assert(
-            unsafe { env::getVar(defaults::__WASI_SDK_ENV_VAR__) } == installed.toStr(),
+            defaults::envValue(defaults::__WASI_SDK_ENV_VAR__) == installed.toStr(),
             "the installed sdk should be handed to brokkr through the environment",
         );
         assert(wasmBuilder.archiver(own) == installed.push(defaults::__WASI_SDK_AR__).toStr(), "unexpected archiver");
