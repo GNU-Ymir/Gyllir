@@ -247,7 +247,9 @@ calls `run()`; every sub-command is dispatched and implemented from there.
     passed as `-fversion=<ident>` / `-fversion=<ident>=<value>` to the compilation of its sources
     and to its doc build, not to the link nor the YIL assembly, followed by
     `PACKAGE_VERSION=<version>` (`target.yr`'s `__PACKAGE_VERSION_IDENT__`), the version of the
-    package building it (a dependency's is the one it was resolved at), unless the target declares
+    package building it (a git dependency's is the one it was resolved at, a local one's the one its own
+    `gyllir.toml` declares, so that a direct build of its checkout and the build of the package depending on
+    it share their cache, whatever branch it sits on: GYL-106), unless the target declares
     a version of that name, in any case, which wins (`Target::compiledVersions`, the list the
     options and the stamp are made of: a bump rebuilds the target). A
     unittest build is compiled `-fno-coverage` unless it is a debug run asking a report the coverage
@@ -271,7 +273,12 @@ calls `run()`; every sub-command is dispatched and implemented from there.
     then compiled into the object of the target (`buildObject`) by one brokkr over all of them in a
     release build, where a module inlines the others', given the threads of the build (`-fcodegen-jobs`,
     unless the flags of the target give it) when its `--help` lists the option (`manager.yr`'s
-    `splitsCodegen`, asked once per compiler). Any other build first has brokkr clean them
+    `splitsCodegen`, asked once per compiler). An executable compiled that way, not a unittest build nor
+    one with `exports`, nor one linking a shared library (which may call back into its symbols), gets
+    `-fwhole-program` (`run`'s `wholeProgram`, `manager.yr`'s `dropsUnusedCode`): its object only holds the
+    code the program reaches, which is most of the time of a release export of a big library (a game
+    exporting a 611-module synthetic library: the object step went from ~26 s to ~5 s).
+    Any other build first has brokkr clean them
     (`cleanYILFiles`: `-fyil <dir>` over YIL inputs writes a copy of each without the definitions
     the YIL importer would drop, a template instance being in the file of every module using it,
     so each symbol is left in one file, the importer's choice of the newest one kept), then runs
