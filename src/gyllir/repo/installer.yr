@@ -332,7 +332,7 @@ pub record RepoInstaller {
 
     /**
      * @returns: the directory the target is installed into by default: '<prefix>/bin' for an
-     *    executable, '<prefix>/lib' for a shared or a static library
+     *    executable, '<prefix>/lib' for a shared or a library
      * */
     prv fn installDir(self, t: Target)-> Path {
         if (t.type.isExecutable()) {
@@ -354,7 +354,7 @@ pub record RepoInstaller {
         let mut res: [InstallStep] = [];
         for t in self._targets if isInstalled(t) {
             let file = installedFileName(t);
-            let mode = if (t.type.isStatic()) {
+            let mode = if (t.type.isLibrary()) {
                 defaults::__INSTALL_DATA_MODE__
             } else {
                 defaults::__INSTALL_EXEC_MODE__
@@ -372,12 +372,9 @@ pub record RepoInstaller {
         }
 
         if (res.len == 0us) {
-            let what = if (self._targets.len == 1us) {
-                "'" ~ self._targets[0].name ~ "' is a library, only linked by the packages depending on it"
-            } else { "no selected target is an executable, a shared or a static library"s8 };
-
-            throw copy AssertError("nothing to install: " ~ what ~ ", and the package declares no "
-                                   ~ "'[install.<name>]' table saying what installing it means");
+            throw copy AssertError("nothing to install: no selected target is an executable, a shared or a "
+                                   ~ "library, and the package declares no '[install.<name>]' table saying "
+                                   ~ "what installing it means");
         }
 
         res
@@ -447,11 +444,10 @@ prv fn nearestDir(dir: Path)-> Path {
 }
 
 /**
- * @returns: true iif a default install installs the target: an executable, a shared or a static
- *    library. A library is only linked by the packages depending on it
+ * @returns: true iif a default install installs the target: an executable, a shared or a library
  * */
 fn isInstalled(t: Target)-> bool {
-    t.type.isExecutable() || t.type.isShared() || t.type.isStatic()
+    t.type.isExecutable() || t.type.isShared() || t.type.isLibrary()
 }
 
 /**

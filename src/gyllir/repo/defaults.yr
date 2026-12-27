@@ -419,43 +419,12 @@ pub def __C_EXTENSION__        = "c";
 pub def __TEST_EXECUTABLE_SUFFIX__ = ".test";
 
 /**
- * The extension of a library of YIL, the zip of the YIL of a library target written by brokkr
- * ('-fylib'), which a dependent hands back to brokkr with its own YIL
- * */
-pub def __YLIB_EXTENSION__ = "ylib";
-
-/**
- * The extension of the file, next to the object file of a target in its build cache, recording the
- * libraries of YIL that object was compiled with
- * */
-pub def __YLIB_LIST_EXTENSION__ = "ylibs";
-
-/**
  * @params:
  *    - output: the output name of a library target
- * @returns: the name of the archive the target produces, 'lib<output>.a': the whole library with
- *    a compiler writing no library of YIL, only the objects of its C sources otherwise
+ * @returns: the name of the archive the target produces, 'lib<output>.a'
  * */
 pub fn libraryFileName(output: [c8])-> [c8] {
     "lib" ~ output ~ "." ~ __LIBRARY_EXTENSION__
-}
-
-/**
- * @params:
- *    - output: the output name of a library target
- * @returns: the name of the library of YIL the target produces, 'lib<output>.ylib'
- * */
-pub fn ylibFileName(output: [c8])-> [c8] {
-    "lib" ~ output ~ "." ~ __YLIB_EXTENSION__
-}
-
-/**
- * @params:
- *    - lib: a library on the line of a target
- * @returns: true iif 'lib' is a library of YIL, compiled with the YIL of the target rather than linked
- * */
-pub fn isLibraryOfYIL(lib: Path)-> bool {
-    lib.extension() == __YLIB_EXTENSION__
 }
 
 /**
@@ -487,16 +456,13 @@ pub fn sharedLibraryFileName(output: [c8])-> [c8] {
  *    - type: the type of a target
  *    - output: its output name
  * @returns: the names of the artifacts the target can produce: '<output>' for an executable,
- *    'lib<output>.ylib' and 'lib<output>.a' for a library(the second one alone with a compiler
- *    writing no library of YIL), 'lib<output>.so' for a shared library, 'lib<output>.a' for a static
- *    one
+ *    'lib<output>.so' for a shared library, 'lib<output>.a' for a library
  * */
 pub fn artifactFileNames(type: BuildType, output: [c8])-> [[c8]] {
     if (type.isExecutable()) { return copy [output]; }
     if (type.isShared()) { return copy [sharedLibraryFileName(output)]; }
-    if (type.isStatic()) { return copy [libraryFileName(output)]; }
 
-    copy [ylibFileName(output), libraryFileName(output)]
+    copy [libraryFileName(output)]
 }
 
 /**
@@ -507,7 +473,7 @@ pub def __CACHE_C_DIR__ = "c-objs";
 
 /**
  * The archiver invoked to add the object files compiled from a target's 'c-sources' into its
- * produced static library
+ * produced library
  */
 pub def __AR_COMMAND__ = "ar";
 
@@ -536,14 +502,14 @@ pub def __INSTALL_RECORD_DIR__ = "share/gyllir/installed";
 pub def __TOML_EXTENSION__     = "toml";
 
 /**
- * The directory of the prefix the shared and static libraries of a package declaring no '[install]'
+ * The directory of the prefix the shared libraries and libraries of a package declaring no '[install]'
  * table are installed into
  * */
 pub def __INSTALL_LIB_DIR__ = "lib";
 
 /**
  * The command installing a file by default, the mode it gives an executable or a shared library, and
- * the one it gives a static library
+ * the one it gives a library
  * */
 pub def __INSTALL_COMMAND__   = "install";
 pub def __INSTALL_EXEC_MODE__ = "755";
