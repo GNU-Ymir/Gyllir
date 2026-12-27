@@ -1175,7 +1175,7 @@ __test select_dependency_targets_unknown_target_rejected {
     );
 }
 
-__test select_dependency_targets_executable_rejected {
+__test select_dependency_targets_named_executable_refused {
     // A "link-targets" naming an executable target of the dependency is rejected: an executable is
     // never linked into the package that depends on it
     let mgr        = copy GyllirManager(copy ["gyllir", "build"]);
@@ -1710,7 +1710,7 @@ __test host_provided_linked_target_accepted {
 }
 
 __test select_dependency_targets_skips_shared_by_default {
-    // Absent 'link-targets', only the static libraries of a dependency are linked: its shared ones
+    // Absent 'link-targets', only the libraries of a dependency are linked: its shared ones
     // are loaded, or linked, only when named
     let mgr = copy GyllirManager(copy ["gyllir", "build"]);
     let cfg = mkTargetsConfig("multi", json #{
@@ -1725,7 +1725,7 @@ __test select_dependency_targets_skips_shared_by_default {
         cfg.targets(),
         libTargetsOf(cfg),
     );
-    assert(all.len == 1us && "engine" in all, "only the static library should be linked by default");
+    assert(all.len == 1us && "engine" in all, "only the library should be linked by default");
 
     let named = mgr.selectDependencyTargets(
         "multi",
@@ -1785,43 +1785,22 @@ __test shared_target_leaves_host_provided_out {
     assert(proc:.waitBlocking() == 0, "the executable should define what the shared library left to it");
 }
 
-fn mkStaticTargetConfig()-> GyllirPackageConfiguration
+fn mkTwoLibrariesConfig()-> GyllirPackageConfiguration
     throws AssertError
 {
     mkTargetsConfig("kit", json #{
         "core" : {"type" : "library"},
-        "bundle" : {"type" : "static", "targets" : ["core"]}
+        "bundle" : {"type" : "library", "targets" : ["core"]}
     })
 }
 
-__test select_dependency_targets_leaves_static_out {
-    // A dependency linking every library of a package links none of its static libraries, which are
-    // only meant for what gyllir does not build
+__test select_dependency_targets_links_every_library {
+    // A dependency linking every library of a package links each of them
     let mgr = copy GyllirManager(copy ["gyllir", "build"]);
-    let cfg = mkStaticTargetConfig();
+    let cfg = mkTwoLibrariesConfig();
     let dep = Dependency(VersionFilter(copy ["*"]), Url("local:some/dir"));
 
     let selected = mgr.selectDependencyTargets("kit", dep, cfg.targets(), libTargetsOf(cfg));
-    assert(selected.len == 1us && "core" in selected, "only the library should be linked");
+    assert(selected.len == 2us && "core" in selected && "bundle" in selected, "every library should be linked");
 }
 
-__test select_dependency_targets_static_rejected {
-    // A "link-targets" naming a static target of the dependency is rejected, saying why
-    let mgr = copy GyllirManager(copy ["gyllir", "build"]);
-    let cfg = mkStaticTargetConfig();
-    let dep = Dependency(VersionFilter(copy ["*"]), Url("local:some/dir"), targets-> copy ["bundle"]);
-
-    let mut msg = "";
-    {
-        mgr.selectDependencyTargets("kit", dep, cfg.targets(), libTargetsOf(cfg));
-    } catch {
-        a: &AssertError => { msg = a.msg; }
-    }
-
-    assert(
-        msg
-        == "dependency 'kit' links target 'bundle', which is not a library, a static library is only linked "
-           ~ "by the targets of its own package",
-        "unexpected error: " ~ msg,
-    );
-}

@@ -124,8 +124,8 @@ calls `run()`; every sub-command is dispatched and implemented from there.
     `gyllir` parameter in the tests — a later one is refused on the root package, so that a manifest
     of a later gyllir is refused for that reason rather than for an entry this one does not know, and
     only listed in `warnings` on another one, unless its manifest does not read; an earlier major is a
-    warning; written by `gyllir init`), `package-root`/`test-root`, `BuildType` (`type.yr`, executable/library/shared/static: a `static` target is the `.a` of what gyllir
-    does not build, linked by the targets of its own package only), the optional `registry`
+    warning; written by `gyllir init`), `package-root`/`test-root`, `BuildType` (`type.yr`, executable/library/shared: a `library` target is the `.a` archive of its own
+    code, linked by the packages depending on it; `static`, its former name, is refused with a hint), the optional `registry`
     `Url` (the repository the doc pages link their sources to, invalid when undeclared), `Version`, authors, C `libraries`, `DependencyList`, `CustomCommandList`.
     The top level `output-dir` is not exclusive with `[targets.*]`: `targets()` hands each target
     the command line's `--output-dir` (`setOutputDirOverride`, never serialized, set by `manager.yr`
@@ -133,8 +133,7 @@ calls `run()`; every sub-command is dispatched and implemented from there.
   - `target.yr` — `Target`/`TargetList`, the `[targets.<name>]` tables. Every artifact path goes
     through `artifactPath(cwd, file)` (`outputPath`: the `output-dir`, `.` by default, resolved
     against the package directory unless absolute) and is shown with `artifactDisplay`; the
-    artifact names are `defaults.yr`'s `artifactFileNames` (`<output>`, `lib<output>.ylib` and `lib<output>.a`,
-    `lib<output>.so`, `lib<output>.a` for a static one)
+    artifact names are `defaults.yr`'s `artifactFileNames` (`<output>`, `lib<output>.so`, `lib<output>.a`)
     and `__TEST_EXECUTABLE_SUFFIX__`. A shared target's `host-provided` names the dependencies and
     targets it compiles against without linking them (left to the process loading it), an
     executable's `exports` links it for the shared libraries it loads; both are also top level
@@ -260,14 +259,14 @@ calls `run()`; every sub-command is dispatched and implemented from there.
     optimization level (`-O<n>`, `-O <n>`, `--opt`): brokkr refuses an option with a value given twice. The `finalize*` functions
     write the artifacts
     into the target's `output-dir` (created when missing, `artifactFile`), and `finalizeLibrary`
-    returns that path, which is what dependents link (a `.ylib` left by a newer compiler is removed). `finalizeShared` links `lib<output>.so`
+    returns that path, which is what dependents link. `finalizeShared` links `lib<output>.so`
     (`-shared -nomidgardlib -Wl,-Bsymbolic`, the bundled std is not even PIC) without the archives of
     its `host-provided` entries, and hands its
     dependents the `.so` plus those left-out archives. Every link line gets an `$ORIGIN`-relative
     rpath per directory of a `.so` it links (`rpathOptions`/`relativeDir`); an `exports` executable
     is linked `-rdynamic`, its archives and the bundled std (`-lgymidgard-{debug,release}_<maj>.<min>`)
     inside `--whole-archive`. A dependency's shared target is linked only when its `link-targets`
-    names it, its static one never (nor a path target's). Parallel compilation spawns one thread per
+    names it, its library (archive) ones are linked by the package depending on it (nor a path target's). Parallel compilation spawns one thread per
     block of modules (`compileModulesToYIL`, and `csources.yr`'s `compileSources`): std 4's
     `TaskPool` only polls `async` values, and the work here is a blocking subprocess. The YILs are
     then compiled into the object of the target (`buildObject`) by one brokkr over all of them in a
@@ -290,20 +289,10 @@ calls `run()`; every sub-command is dispatched and implemented from there.
     run the host's `ld`/`ar`, so one build mixes both; brokkr links its program through the sdk's
     clang, and `csources.yr` compiles its C sources for its triple (unless `c-flags` name one). A compiler without the clean phase writes nothing, and the build falls back to the
     single process.
-    With a brokkr from `__FIRST_YLIB_RELEASE__` (`config.yr`) on (`args.yr`'s `writesLibraryOfYILOfLine`,
-    asked once per compiler by `manager.yr`'s `writesLibraryOfYIL`), a static library target built as
-    an artifact is not compiled to an object: `buildLibraryOfYIL` has brokkr write its YIL into a
-    library of YIL (`-fylib <file>`, no `-c -o`), which `finalizeLibraryOfYIL` copies to
-    `lib<output>.ylib`, `lib<output>.a` archiving the objects of its C sources only (and absent without
-    any). gyllir knows nothing of the format. What links it (an executable, a unittest build, a shared
-    library for the ones its host does not provide, `compiledLibraries`; a static library compiles
-    none, its dependents do) hands the `.ylib`s to the single brokkr building its object, with its own
-    YIL and options (no clean phase then), and never to the linker; the list they were compiled with is
-    recorded next to the object (`.ylibs`), which a change of that list or a newer `.ylib` outdates
-    (`librariesChanged`). A doc build or a dry run never asks the compiler. A `static` target compiles
-    every `.ylib` it links into its object, which `finalizeStatic` archives with its C objects into a
-    real `lib<output>.a` (`ar`), the std lib and the C libraries left to the program linking it; it hands
-    its archive to the targets of its package linking it, then what it links but the `.ylib`s it holds.
+    A `library` target is never compiled into the object of what links it: `finalizeLibrary` archives
+    its own object with the objects of its C sources into `lib<output>.a` (`ar`), and hands it to the
+    targets of its package linking it, then the libraries it links, which the program linking it links
+    as well. A doc build or a dry run never asks the compiler.
   - `verifier.yr` — `RepoVerifier`: `gyllir verify`, run by `manager.yr`'s `verifyTargets` on the
     release build only, with a compiler writing SMT queries
     (`checkWritesQueries`: brokkr from `__FIRST_QUERIES_RELEASE__` on, told by its `--help`, since a brokkr
@@ -366,8 +355,8 @@ calls `run()`; every sub-command is dispatched and implemented from there.
   - `installer.yr` — `RepoInstaller`: `gyllir install`. `steps()` is the plan: the declared
     `[install.<name>]` command lines (once per package, placeholders from
     `installPlaceholderValues`: no `target.*`, plus `{{prefix}}`), or by default an `install -D -m
-    755` of each selected executable into `<prefix>/bin`, and of each shared (`755`) and static (`644`)
-    library into `<prefix>/lib` (`isInstalled`, `installDir`; a library is left alone), recorded in
+    755` of each selected executable into `<prefix>/bin`, and of each shared (`755`) and library (`644`)
+    archive into `<prefix>/lib` (`isInstalled`, `installDir`), recorded in
     `<prefix>/share/gyllir/installed/<name>.toml`. `check()` runs before the build (nothing to
     install, unwritable prefix: never escalates), `--dry-run` prints the plan and builds nothing.
   - `cleaner.yr` — `RepoCleaner`: removes `.target/` and the artifacts from each target's

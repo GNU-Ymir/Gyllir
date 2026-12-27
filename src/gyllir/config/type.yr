@@ -3,15 +3,13 @@ in type;
 use std::{config, stream};
 
 /**
- * Enum defining the type of the target: an executable, a library linked into the packages depending
- * on it, a shared library loaded by a host at run time, or a static library for whatever is not built
- * by gyllir
+ * Enum defining the type of the target: an executable, a static library linked into the packages
+ * depending on it, or a shared library loaded by a host at run time
  * */
 enum BuildTypeEnum
 | EXECUTABLE = (0u8, "executable")
 | LIBRARY    = (1u8, "library")
-| SHARED     = (2u8, "shared")
-| STATIC     = (3u8, "static");
+| SHARED     = (2u8, "shared");
 
 /**
  * Record used to transform configuration into a build type
@@ -64,8 +62,8 @@ pub record BuildType {
     }
 
     /**
-     * @returns: true iif the target is a library linked into the packages depending on it,
-     *    'lib<output>.ylib'('lib<output>.a' with a compiler writing no library of YIL)
+     * @returns: true iif the target is a static library, 'lib<output>.a', an archive of its own code
+     *    linked into the packages depending on it
      * */
     pub fn isLibrary(self)-> bool {
         self._type == BuildTypeEnum::LIBRARY.0
@@ -80,17 +78,7 @@ pub record BuildType {
     }
 
     /**
-     * @returns: true iif the target is a static library, 'lib<output>.a', holding its code and the
-     *    code of the libraries it links: an artifact for what gyllir does not build, which only the
-     *    targets of its own package link
-     * */
-    pub fn isStatic(self)-> bool {
-        self._type == BuildTypeEnum::STATIC.0
-    }
-
-    /**
-     * @returns: the name the type is declared with in a gyllir.toml("executable", "library", "shared",
-     *    "static")
+     * @returns: the name the type is declared with in a gyllir.toml("executable", "library", "shared")
      * */
     pub fn name(self)-> [c8] {
         for i in BuildTypeEnum::__members__ {
@@ -139,6 +127,11 @@ pub record BuildType {
                 self._type = i.0;
                 return;
             }
+        }
+
+        // what was a static library is a library now
+        if (value == "static") {
+            throw copy AssertError(entry ~ " is invalid: \"static\" was renamed \"library\"");
         }
 
         throw copy AssertError(entry ~ " is invalid: \"" ~ value ~ "\" is not a build type, expecting one of "

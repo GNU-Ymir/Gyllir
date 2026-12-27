@@ -84,7 +84,7 @@ fn displayed(inst: RepoInstaller)-> [c8] {
 
 __test default_install_steps_of_executables {
     // A package declaring no '[install]' table has each selected executable installed into
-    // '<prefix>/bin', under the name of its artifact; its libraries are left alone
+    // '<prefix>/bin', under the name of its artifact, and its library into '<prefix>/lib
     let cfg  = mkMultiConfig();
     let inst = RepoInstaller(Path("/project"), mkInstallArgs(prefix-> "/opt/tool"), cfg, allTargets(cfg));
 
@@ -97,6 +97,7 @@ __test default_install_steps_of_executables {
     assert(
         lines
         == copy [
+            copy ["install", "-D", "-m", "644", "/project/libcore.a", "/opt/tool/lib/libcore.a"],
             copy ["install", "-D", "-m", "755", "/project/daemon", "/opt/tool/bin/daemon"],
             copy ["install", "-D", "-m", "755", "/project/tool", "/opt/tool/bin/tool"],
         ],
@@ -104,7 +105,10 @@ __test default_install_steps_of_executables {
     );
 
     let files = copy [f.toStr() for f in inst.installedFiles()];
-    assert(files == copy ["/opt/tool/bin/daemon", "/opt/tool/bin/tool"], "unexpected installed files");
+    assert(
+        files == copy ["/opt/tool/lib/libcore.a", "/opt/tool/bin/daemon", "/opt/tool/bin/tool"],
+        "unexpected installed files",
+    );
     assert(inst.recordFile().toStr() == "/opt/tool/share/gyllir/installed/tool.toml", "unexpected record file");
 }
 
@@ -119,17 +123,18 @@ __test prefix_defaults_and_relative_prefix {
     assert(relative.prefix().toStr() == "/project/out", "a relative prefix should be read from the package directory");
 }
 
-__test library_without_install_table_refused {
-    // gyllir would have to guess what installing a library means
+__test library_without_install_table_installed_by_default {
+    // a library is installed like the others when the package declares no '[install]' table
     let cfg = mkConfig("mylib", "library");
-    let msg = installError(RepoInstaller(Path("/project"), mkInstallArgs(prefix-> "/tmp"), cfg, allTargets(cfg)));
+    let inst = RepoInstaller(Path("/project"), mkInstallArgs(prefix-> "/opt/kit"), cfg, allTargets(cfg));
 
-    assert(
-        msg
-        == "nothing to install: 'mylib' is a library, only linked by the packages depending on it, and the "
-           ~ "package declares no '[install.<name>]' table " ~ "saying what installing it means",
-        "unexpected error: " ~ msg,
-    );
+    let mut lines: [[[c8]]] = [];
+    for s in inst.steps() {
+        lines ~= [s.argv];
+    }
+
+    let archive = copy ["install", "-D", "-m", "644", "/project/libmylib.a", "/opt/kit/lib/libmylib.a"];
+    assert(lines.len == 1us && archive in lines, "unexpected default install steps: " ~ displayed(inst));
 }
 
 __test declared_install_steps_in_order {
@@ -309,13 +314,13 @@ __test default_install_reads_executables_from_output_dir {
     );
 }
 
-__test default_install_steps_of_shared_and_static_libraries {
-    // A shared library is installed into '<prefix>/lib' like an executable, a static one without the
-    // execution bits; a library, only ever linked by the packages depending on it, is left alone
+__test default_install_steps_of_shared_and_libraries {
+    // A shared library is installed into '<prefix>/lib' like an executable, a library, an archive,
+    // without the execution bits
     let cfg = mkTargetsConfig("kit", json #{
         "core" : {"type" : "library"},
         "plugin" : {"type" : "shared"},
-        "bundle" : {"type" : "static"}
+        "bundle" : {"type" : "library"}
     });
     let inst = RepoInstaller(Path("/project"), mkInstallArgs(prefix-> "/opt/kit"), cfg, allTargets(cfg));
 
@@ -326,14 +331,16 @@ __test default_install_steps_of_shared_and_static_libraries {
 
     let shared  = copy ["install", "-D", "-m", "755", "/project/libplugin.so", "/opt/kit/lib/libplugin.so"];
     let archive = copy ["install", "-D", "-m", "644", "/project/libbundle.a", "/opt/kit/lib/libbundle.a"];
+    let core    = copy ["install", "-D", "-m", "644", "/project/libcore.a", "/opt/kit/lib/libcore.a"];
     assert(
-        lines.len == 2us && shared in lines && archive in lines,
+        lines.len == 3us && shared in lines && archive in lines && core in lines,
         "unexpected default install steps: " ~ displayed(inst),
     );
 
     let files = copy [f.toStr() for f in inst.installedFiles()];
     assert(
-        files.len == 2us && "/opt/kit/lib/libplugin.so" in files && "/opt/kit/lib/libbundle.a" in files,
+        files.len == 3us && "/opt/kit/lib/libplugin.so" in files && "/opt/kit/lib/libbundle.a" in files
+        && "/opt/kit/lib/libcore.a" in files,
         "unexpected installed files",
     );
 }
