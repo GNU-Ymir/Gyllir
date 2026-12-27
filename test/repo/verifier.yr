@@ -77,7 +77,7 @@ __test verify_refuses_a_missing_release_build {
     let cfg      = mkConfig("myapp", "executable");
 
     RepoBuilder(dir, mkBuildArgs(), cfg, soleTarget(cfg), forUnitTest-> false).run(alias mgr);
-    let reason = RepoVerifier(dir, mkVerifyArgs(), cfg, soleTarget(cfg)).check(alias mgr);
+    let reason = RepoVerifier(dir, mkVerifyArgs(), cfg, soleTarget(cfg)).check();
     assert(reason == ("it is not built")?, "a target without a release build should be refused");
 }
 
@@ -89,14 +89,14 @@ __test verify_refuses_an_outdated_release_build {
 
     buildRelease(dir, cfg, alias mgr);
     let v = RepoVerifier(dir, mkVerifyArgs(), cfg, soleTarget(cfg));
-    assert(v.check(alias mgr) == none, "a release build as the sources are should be verified");
+    assert(v.check() == none, "a release build as the sources are should be verified");
 
     writeSource(
         dir.push(defaults::__SRC_DIR__).push(defaults::__MAIN_FILE__),
         "use std::io;\n\nfn main() {\n    println(\"changed\");\n}\n",
     );
     assert(
-        v.check(alias mgr) == ("module main.yr changed since")?,
+        v.check() == ("module main.yr changed since")?,
         "a release build older than its sources should be refused",
     );
 }

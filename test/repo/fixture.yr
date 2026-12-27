@@ -17,32 +17,20 @@ pub def __TEST_COMPILER__ = "brokkr";
 
 /**
  * @params:
- *    - output: the output name of a static library target
- * @returns: the artifact the target is built into by the compiler on PATH, which the integration
- *    tests build with: 'lib<output>.ylib' with a compiler writing libraries of YIL, 'lib<output>.a'
- *    otherwise
+ *    - output: the output name of a library target
+ * @returns: the artifact the target is built into: 'lib<output>.a'
  * */
 pub fn libFile(output: [c8])-> [c8] {
-    if (gyllir::args::compilerWritesLibraryOfYIL(__TEST_COMPILER__)) {
-        defaults::ylibFileName(output)
-    } else {
-        defaults::libraryFileName(output)
-    }
+    defaults::libraryFileName(output)
 }
 
 /**
  * @params:
- *    - output: the output name of a static library target
- * @returns: the file the target is compiled into in its build cache by the compiler on PATH (see
- *    'libFile')
+ *    - output: the output name of a library target
+ * @returns: the file the target is compiled into in its build cache (see 'libFile')
  * */
 pub fn cachedLibFile(output: [c8])-> [c8] {
-    output ~ "."
-    ~ if (gyllir::args::compilerWritesLibraryOfYIL(__TEST_COMPILER__)) {
-        defaults::__YLIB_EXTENSION__
-    } else {
-        defaults::__LIBRARY_EXTENSION__
-    }
+    output ~ "." ~ defaults::__LIBRARY_EXTENSION__
 }
 
 /**
