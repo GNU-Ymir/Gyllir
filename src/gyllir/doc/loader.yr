@@ -124,13 +124,11 @@ pub record SymbolLoader {
         }
 
         result.isExtern = self.isTrue(func, "extern");
-        if let Ok(Str(value-> lang)) = func["linkage"]? { result.linkage = lang; }
+        result.linkage = self.loadStr(func, "linkage");
         result.isCVariadic = self.isTrue(func, "c_variadic");
 
         result.throwers = self.loadThrowers(func);
-        if let Ok(d: &Dict) = func["ret_type"]? {
-            result.retType = self.loadType(d);
-        }
+        result.retType = self.loadTypeOf(func, "ret_type");
 
         result
     }
@@ -181,9 +179,7 @@ pub record SymbolLoader {
         result.isMutable = self.isTrue(func, "mutable");
 
         result.throwers = self.loadThrowers(func);
-        if let Ok(d: &Dict) = func["ret_type"]? {
-            result.retType = self.loadType(d);
-        }
+        result.retType = self.loadTypeOf(func, "ret_type");
 
         result
     }
@@ -194,26 +190,31 @@ pub record SymbolLoader {
     fn loadParams(self, func: &Dict)-> [&Variable] {
         let mut vars: [&Variable] = [];
         if let Ok(params: &Array) = func["params"]? {
-            for a in params[] {
-                let (name, doc, loc, protection) = self.loadStandard(a);
-                let dmut var                     = copy Variable(name, doc, loc, protection);
-
-                if let Ok(type: &Dict) = a["type"]? { var.type = self.loadType(type); }
-                if self.isTrue(a, "ref") { var.isRef = true; }
-                if self.isTrue(a, "lazy") { var.isLazy = true; }
-                if let Ok(Str(value-> default)) = a["value"]? { var.defaultValue = self.text(default); }
-
-                if let Ok(Str(value-> m)) = a["mutability"]? {
-                    var.isMut = (if (m == "mut") { true } else { false });
-
-                    var.isDMut = (if (m == "dmut") { true } else { false });
-                }
-
-                vars ~= [var];
-            }
+            for a in params[] { vars ~= [self.loadVariable(a)]; }
         }
 
         vars
+    }
+
+    /**
+     * Load a variable: a parameter or a field
+     * @params:
+     *    - tags: the tags written on top of it, only read for a field
+     * */
+    fn loadVariable(self, v: &Config, tags: [TagUse] = [])-> &Variable {
+        let (name, doc, loc, protection) = self.loadStandard(v);
+        let dmut var                     = copy Variable(name, doc, loc, protection);
+        let mutability                   = self.loadStr(v, "mutability");
+
+        var.tags = tags;
+        var.type = self.loadTypeOf(v, "type");
+        var.isRef = self.isTrue(v, "ref");
+        var.isLazy = self.isTrue(v, "lazy");
+        var.defaultValue = self.loadText(v, "value");
+        var.isMut = mutability == "mut";
+        var.isDMut = mutability == "dmut";
+
+        var
     }
 
     /**
@@ -248,16 +249,17 @@ pub record SymbolLoader {
         result.isEntity = isEntity;
         result.isRecord = isRecord;
 
-        if self.isTrue(cl, "has_dtor") { result.hasDtor = true; }
-        if self.isTrue(cl, "abstract") { result.isAbstract = true; }
-        if self.isTrue(cl, "final") { result.isFinal = true; }
-        if let Ok(anc: &Dict) = cl["ancestor"]? { result.ancestor = self.loadType(anc); }
+        result.hasDtor = self.isTrue(cl, "has_dtor");
+        result.isAbstract = self.isTrue(cl, "abstract");
+        result.isFinal = self.isTrue(cl, "final");
+        result.ancestor = self.loadTypeOf(cl, "ancestor");
 
         if let Ok(arr: &Array) = cl["fields"]? {
             for a in arr[] if let fi: &Dict = a {
-                let field = self.loadField(fi);
-                if let Ok(Str(value-> cond)) = a["condition"]? && cond != "" {
-                    result.condFields ~= [(field, self.text(cond))];
+                let field = self.loadVariable(fi, tags-> self.loadTags(fi));
+                let cond  = self.loadText(a, "condition");
+                if (cond != "") {
+                    result.condFields ~= [(field, cond)];
                 } else {
                     result.fields ~= [field];
                 }
@@ -267,8 +269,9 @@ pub record SymbolLoader {
         if let Ok(arr: &Array) = cl["ctors"]? {
             for c in arr[] if let d: &Dict = c {
                 let ctor = self.loadCtor(d);
-                if let Ok(Str(value-> cond)) = d["condition"]? && cond != "" {
-                    result.condCtors ~= [(ctor, self.text(cond))];
+                let cond = self.loadText(d, "condition");
+                if (cond != "") {
+                    result.condCtors ~= [(ctor, cond)];
                 } else {
                     result.ctors ~= [ctor];
                 }
@@ -277,9 +280,10 @@ pub record SymbolLoader {
 
         if let Ok(arr: &Array) = cl["methods"]? {
             for c in arr[] if let d: &Dict = c {
-                let m = self.loadMethod(d);
-                if let Ok(Str(value-> cond)) = d["condition"]? && cond != "" {
-                    result.condMethods ~= [(m, self.text(cond))];
+                let m    = self.loadMethod(d);
+                let cond = self.loadText(d, "condition");
+                if (cond != "") {
+                    result.condMethods ~= [(m, cond)];
                 } else {
                     result.methods ~= [m];
                 }
@@ -310,27 +314,6 @@ pub record SymbolLoader {
     }
 
     /**
-     * Load a field from configuration
-     * */
-    fn loadField(self, fi: &Dict)-> &Variable {
-        let (name, doc, loc, protection) = self.loadStandard(fi);
-        let dmut var                     = copy Variable(name, doc, loc, protection);
-        var.tags = self.loadTags(fi);
-
-        if let Ok(type: &Dict) = fi["type"]? { var.type = self.loadType(type); }
-        if self.isTrue(fi, "ref") { var.isRef = true; }
-        if self.isTrue(fi, "lazy") { var.isLazy = true; }
-        if let Ok(Str(value-> default)) = fi["value"]? { var.defaultValue = self.text(default); }
-
-        if let Ok(Str(value-> m)) = fi["mutability"]? {
-            var.isMut = (if (m == "mut") { true } else { false });
-            var.isDMut = (if (m == "dmut") { true } else { false });
-        }
-
-        var
-    }
-
-    /**
      * Load the assertions of a class or a trait, written under 'asserts' by a validated class and
      * under 'assertions' by the others
      * */
@@ -352,21 +335,13 @@ pub record SymbolLoader {
      * */
     fn loadAssertion(self, a: &Dict)-> Assertion {
         let mut res = Assertion();
-        if let Ok(Str(value-> test)) = a["test"]? {
-            res.test = self.text(test);
-        }
+        res.test = self.loadText(a, "test");
 
-        if let Ok(Str(value-> msg)) = a["msg"]? {
-            res.msg = self.text(msg);
-        }
+        res.msg = self.loadText(a, "msg");
 
-        if let Ok(Str(value-> doc)) = a["doc"]? {
-            res.doc = self.text(doc);
-        }
+        res.doc = self.loadText(a, "doc");
 
-        if let Ok(Str(value-> condition)) = a["condition"]? {
-            res.condition = self.text(condition);
-        }
+        res.condition = self.loadText(a, "condition");
 
         res
     }
@@ -375,13 +350,9 @@ pub record SymbolLoader {
      * Load an implementation in a class
      * */
     fn loadImpl(self, i: &Dict)-> (&Type, [c8], [&Method]) {
-        let type = if let Ok(t: &Dict) = i["trait"]? {
-            self.loadType(t)
-        } else { EMPTY_ANY };
+        let type = self.loadTypeOf(i, "trait");
 
-        let condition = if let Ok(Str(value-> cond)) = i["condition"]? {
-            self.text(cond)
-        } else { "" };
+        let condition = self.loadText(i, "condition");
 
         let mut methods: [&Method] = [];
         if let Ok(arr: &Array) = i["methods"]? {
@@ -411,9 +382,10 @@ pub record SymbolLoader {
 
         if let Ok(arr: &Array) = tr["methods"]? {
             for a in arr[] if let d: &Dict = a {
-                let m = self.loadMethod(d);
-                if let Ok(Str(value-> cond)) = d["condition"]? && cond != "" {
-                    result.condMethods ~= [(m, self.text(cond))];
+                let m    = self.loadMethod(d);
+                let cond = self.loadText(d, "condition");
+                if (cond != "") {
+                    result.condMethods ~= [(m, cond)];
                 } else {
                     result.methods ~= [m];
                 }
@@ -441,23 +413,15 @@ pub record SymbolLoader {
         let dmut result               = copy EnumSymbol(name, doc, loc, protect);
         result.tags = tags ~ self.loadTags(en);
 
-        if let Ok(et: &Dict) = en["type"]? {
-            result.type = self.loadType(et);
-        }
+        result.type = self.loadTypeOf(en, "type");
 
         if let Ok(arr: &Array) = en["fields"]? {
             for a in arr[] if let d: &Dict = a {
-                let fname = if let Ok(Str(value-> fname)) = d["name"]? {
-                    fname
-                } else { "" };
+                let fname = self.loadStr(d, "name");
 
-                let value = if let Ok(Str(value-> value)) = d["value"]? {
-                    self.text(value)
-                } else { "" };
+                let value = self.loadText(d, "value");
 
-                let fdoc = if let Ok(Str(value-> fdoc)) = d["doc"]? {
-                    self.text(fdoc)
-                } else { "" };
+                let fdoc = self.loadText(d, "doc");
 
                 result.fields ~= [(fname, value, fdoc)];
             }
@@ -482,28 +446,20 @@ pub record SymbolLoader {
         let dmut result               = copy Global(name, doc, loc, protect);
         result.tags = tags ~ self.loadTags(glb);
 
-        if self.isTrue(glb, "thread_local") {
-            result.isThreadLocal = true;
-        }
+        result.isThreadLocal = self.isTrue(glb, "thread_local");
 
-        if self.isTrue(glb, "static") {
-            result.isStatic = true;
-        }
+        result.isStatic = self.isTrue(glb, "static");
 
         result.isExtern = self.isTrue(glb, "extern");
-        if let Ok(Str(value-> lang)) = glb["linkage"]? { result.linkage = lang; }
+        result.linkage = self.loadStr(glb, "linkage");
 
         if let Ok(Str(value-> "mut" | "dmut")) = glb["mutability"]? {
             result.isMutable = true;
         }
 
-        if let Ok(ty: &Dict) = glb["type"]? {
-            result.type = self.loadType(ty);
-        }
+        result.type = self.loadTypeOf(glb, "type");
 
-        if let Ok(Str(value-> value)) = glb["value"]? {
-            result.value = self.text(value);
-        }
+        result.value = self.loadText(glb, "value");
 
         result
     }
@@ -573,21 +529,10 @@ pub record SymbolLoader {
         let (name, doc, loc, protect) = self.loadStandard(m);
         let dmut result               = copy MacroRule(name, doc, loc, protect);
 
-        if let Ok(Str(value-> "ctor")) = m["kind"]? {
-            result.isCtor = true;
-        } else {
-            result.isCtor = false;
-        }
+        result.isCtor = self.loadStr(m, "kind") == "ctor";
+        result.rule = self.loadText(m, "rule");
 
-        if let Ok(Str(value-> rule)) = m["rule"]? {
-            result.rule = self.text(rule);
-        }
-
-        if let Ok(arr: &Array) = m["skips"]? {
-            for a in arr[] if let Str(value-> v) = a {
-                result.skips ~= [self.text(v)];
-            }
-        }
+        result.skips = self.loadTexts(m, "skips");
 
         result
     }
@@ -609,12 +554,12 @@ pub record SymbolLoader {
         result.tags = tags ~ self.loadTags(un);
 
         result.isRecord = self.isTrue(un, "record");
-        if let Ok(anc: &Dict) = un["ancestor"]? { result.ancestor = self.loadType(anc); }
+        result.ancestor = self.loadTypeOf(un, "ancestor");
 
         if let Ok(arr: &Array) = un["members"]? {
             for a in arr[] if let d: &Dict = a {
-                let type = if let Ok(t: &Dict) = d["type"]? { self.loadType(t) } else { EMPTY_ANY };
-                let mdoc = if let Ok(Str(value-> c)) = d["doc"]? { self.text(c) } else { "" };
+                let type = self.loadTypeOf(d, "type");
+                let mdoc = self.loadText(d, "doc");
 
                 result.members ~= [(type, mdoc)];
             }
@@ -641,9 +586,7 @@ pub record SymbolLoader {
 
         result.parameters = self.loadParams(tg);
         result.templates = self.loadTemplateParams(tg);
-        if let Ok(Str(value-> test)) = tg["test"]? {
-            result.test = self.text(test);
-        }
+        result.test = self.loadText(tg, "test");
 
         if let Ok(a: &Array) = tg["content"]? {
             for x in a[] {
@@ -664,7 +607,7 @@ pub record SymbolLoader {
         let mut res: [TagUse] = [];
         if let Ok(arr: &Array) = d["tags"]? {
             for t in arr[] if let td: &Dict = t {
-                let name = if let Ok(Str(value-> n)) = td["name"]? { self.text(n) } else { "" };
+                let name = self.loadText(td, "name");
                 res ~= [TagUse(name, self.loadTexts(td, "args"), self.loadTexts(td, "templates"))];
             }
         }
@@ -702,9 +645,7 @@ pub record SymbolLoader {
         let dmut result                  = copy Template(name, doc, loc, protection);
         result.params = self.loadTemplateParams(tmpl);
 
-        if let Ok(Str(value-> test)) = tmpl["test"]? {
-            result.test = self.text(test);
-        }
+        result.test = self.loadText(tmpl, "test");
 
         // the tags written on top of a template are the ones of what it declares, the page
         // documenting them in its place
@@ -719,11 +660,11 @@ pub record SymbolLoader {
     }
 
     /**
-     * Load the template parameters of a template
+     * Load the template parameters listed under 'key'
      * */
-    fn loadTemplateParams(self, tmpl: &Dict)-> [&TemplateParam] {
+    fn loadTemplateParams(self, tmpl: &Dict, key: [c8] = "templates")-> [&TemplateParam] {
         let mut params: [&TemplateParam] = [];
-        if let Ok(a: &Array) = tmpl["templates"]? {
+        if let Ok(a: &Array) = tmpl[key]? {
             for x in a[] match x {
                 d: &Dict => {
                     params ~= [self.loadTemplateParam(d)];
@@ -739,90 +680,20 @@ pub record SymbolLoader {
      * Load a template parameter
      * */
     fn loadTemplateParam(self, param: &Dict)-> &TemplateParam {
-        if let Ok(x) = param["kind"]? match x {
-            Str(value-> "and")                                             => return self.loadTemplateAndParam(param);
-            Str(value-> "of" | "over" | "impl") => return self.loadTemplateOfVarParam(param);
-            Str(value-> "class" | "record" | "entity" | "tuple" | "alias") => return self.loadTemplateVarParam(param);
-            Str(value-> "variadic") => return self.loadTemplateVariadicParam(param);
-            _                                                              => {}
-        }
-
-        self.loadTemplateAnyParam(param)
-    }
-
-    /**
-     * Load a template and parameter
-     * */
-    fn loadTemplateAndParam(self, param: &Dict)-> &TemplateAndParam {
-        let mut inners: [&TemplateParam] = [];
-        if let Ok(a: &Array) = param["content"]? {
-            for x in a[] match x {
-                d: &Dict => {
-                    inners ~= [self.loadTemplateParam(d)];
-                }
-                _ => {}
+        let name = self.loadStr(param, "name");
+        match self.loadStr(param, "kind") {
+            "and" => { return copy TemplateAndParam(self.loadTemplateParams(param, key-> "content")); }
+            kind: _ = ("of" | "over" | "impl") => {
+                return copy TemplateOfVarParam(name, kind, self.loadText(param, "content"));
             }
+            kind: _ = ("class" | "record" | "entity" | "tuple" | "alias") => {
+                return copy TemplateVarParam(name, kind);
+            }
+            "variadic" => { return copy TemplateVariadicParam(name, self.isTrue(param, "value")); }
+            _          => {}
         }
 
-        copy TemplateAndParam(inners)
-    }
-
-    /**
-     * Load a template parameter
-     * */
-    fn loadTemplateOfVarParam(self, param: &Dict)-> &TemplateOfVarParam {
-        let var = if let Ok(Str(value-> content)) = param["name"]? {
-            content
-        } else { "" };
-
-        let kind = if let Ok(Str(value-> content)) = param["kind"]? {
-            content
-        } else { "" };
-
-        let content = if let Ok(Str(value-> content)) = param["content"]? {
-            self.text(content)
-        } else { "" };
-
-        copy TemplateOfVarParam(var, kind, content)
-    }
-
-    /**
-     * Load a template parameter
-     * */
-    fn loadTemplateVarParam(self, param: &Dict)-> &TemplateVarParam {
-        let var = if let Ok(Str(value-> content)) = param["name"]? {
-            content
-        } else { "" };
-
-        let kind = if let Ok(Str(value-> content)) = param["kind"]? {
-            content
-        } else { "" };
-
-        copy TemplateVarParam(var, kind)
-    }
-
-    /**
-     * Load a template parameter
-     * */
-    fn loadTemplateVariadicParam(self, param: &Dict)-> &TemplateVariadicParam {
-        let var = if let Ok(Str(value-> content)) = param["name"]? {
-            content
-        } else { "" };
-
-        let isValue = self.isTrue(param, "value");
-
-        copy TemplateVariadicParam(var, isValue)
-    }
-
-    /**
-     * Load a template parameter
-     * */
-    fn loadTemplateAnyParam(self, param: &Dict)-> &TemplateAnyParam {
-        let content = if let Ok(Str(value-> content)) = param["content"]? {
-            self.text(content)
-        } else { "" };
-
-        copy TemplateAnyParam(content)
+        copy TemplateAnyParam(self.loadText(param, "content"))
     }
 
     /*!
@@ -837,9 +708,7 @@ pub record SymbolLoader {
      * Load a type from documentation configuration
      * */
     fn loadType(self, ty: &Dict)-> &Type {
-        let mutability = if let Ok(Str(value-> m)) = ty["mutability"]? {
-            m
-        } else { "" };
+        let mutability = self.loadStr(ty, "mutability");
 
         if let Ok(x) = ty["kind"]? match x {
             Str(value-> "fptr")     => { return self.loadFuncPtrType(ty, mutability, isDelegate-> false); }
@@ -852,30 +721,22 @@ pub record SymbolLoader {
             Str(value-> "union") => {
                 return self.loadClassType(ty, mutability, isRecord-> self.isTrue(ty, "record"), isUnion-> true);
             }
-            Str(value-> "yield")   => { return self.loadGeneratorType(ty, "yield", mutability); }
-            Str(value-> "async")   => { return self.loadGeneratorType(ty, "async", mutability); }
-            Str(value-> "future")  => { return self.loadGeneratorType(ty, "future", mutability); }
-            Str(value-> "enum")    => { return self.loadEnumType(ty, mutability); }
-            Str(value-> "option")  => { return self.loadOptionType(ty, mutability); }
-            Str(value-> "pointer") => { return self.loadPointerType(ty, mutability); }
-            Str(value-> "range")   => { return self.loadRangeType(ty, mutability); }
-            Str(value-> "slice")   => { return self.loadSliceType(ty, mutability); }
+            Str(value-> "yield")  => { return copy GeneratorType("yield", mutability, self.loadTypeOf(ty, "inner")); }
+            Str(value-> "async")  => { return copy GeneratorType("async", mutability, self.loadTypeOf(ty, "inner")); }
+            Str(value-> "future") => { return copy GeneratorType("future", mutability, self.loadTypeOf(ty, "inner")); }
+            Str(value-> "enum") => {
+                return copy EnumType(self.loadStr(ty, "name"), mutability, self.loadTypeOf(ty, "proxy"));
+            }
+            Str(value-> "option")  => { return copy OptionType(mutability, self.loadTypeOf(ty, "inner")); }
+            Str(value-> "pointer") => { return copy PointerType(mutability, self.loadTypeOf(ty, "inner")); }
+            Str(value-> "range")   => { return copy RangeType(mutability, self.loadTypeOf(ty, "inner")); }
+            Str(value-> "slice")   => { return copy SliceType(mutability, self.loadTypeOf(ty, "inner")); }
             Str(value-> "tuple")   => { return self.loadTupleType(ty, mutability); }
-            Str(value-> "map")     => { return self.loadMapType(ty, mutability); }
-            Str(value-> "scalar") => {
-                let name = if let Ok(Str(value-> name)) = ty["name"]? {
-                    name
-                } else { "" };
-
-                return copy ScalarType(name, mutability);
+            Str(value-> "map") => {
+                return copy MapType(mutability, self.loadTypeOf(ty, "key"), self.loadTypeOf(ty, "value"));
             }
-            _ => {
-                let name = if let Ok(Str(value-> name)) = ty["name"]? {
-                    name
-                } else { "" };
-
-                return copy AnyType(name, mutability);
-            }
+            Str(value-> "scalar") => { return copy ScalarType(self.loadStr(ty, "name"), mutability); }
+            _                     => { return copy AnyType(self.loadStr(ty, "name"), mutability); }
         }
 
         EMPTY_ANY
@@ -908,9 +769,7 @@ pub record SymbolLoader {
             lazys = [];
         }
 
-        let retType = if let Ok(ret: &Dict) = d["return"]? {
-            self.loadType(ret)
-        } else { EMPTY_ANY };
+        let retType = self.loadTypeOf(d, "return");
 
         copy FuncPtrType(mutability, isDelegate, params, refs, lazys, retType)
     }
@@ -919,59 +778,7 @@ pub record SymbolLoader {
      * Load the configuration of an array type
      * */
     fn loadArrayType(self, d: &Dict, mutability: [c8])-> &Type {
-        let len = if let Ok(Int(value-> len)) = d["len"]? {
-            cast!usize(len)
-        } else { 0 };
-
-        let inner = if let Ok(inner: &Dict) = d["inner"]? {
-            self.loadType(inner)
-        } else { EMPTY_ANY };
-
-        copy ArrayType(mutability, inner, len)
-    }
-
-    /**
-     * Load the configuration of a slice type
-     * */
-    fn loadSliceType(self, d: &Dict, mutability: [c8])-> &Type {
-        let inner = if let Ok(inner: &Dict) = d["inner"]? {
-            self.loadType(inner)
-        } else { EMPTY_ANY };
-
-        copy SliceType(mutability, inner)
-    }
-
-    /**
-     * Load the configuration of an option type
-     * */
-    fn loadOptionType(self, d: &Dict, mutability: [c8])-> &Type {
-        let inner = if let Ok(inner: &Dict) = d["inner"]? {
-            self.loadType(inner)
-        } else { EMPTY_ANY };
-
-        copy OptionType(mutability, inner)
-    }
-
-    /**
-     * Load the configuration of a pointer type
-     * */
-    fn loadPointerType(self, d: &Dict, mutability: [c8])-> &Type {
-        let inner = if let Ok(inner: &Dict) = d["inner"]? {
-            self.loadType(inner)
-        } else { EMPTY_ANY };
-
-        copy PointerType(mutability, inner)
-    }
-
-    /**
-     * Load the configuration of a range type
-     * */
-    fn loadRangeType(self, d: &Dict, mutability: [c8])-> &Type {
-        let inner = if let Ok(inner: &Dict) = d["inner"]? {
-            self.loadType(inner)
-        } else { EMPTY_ANY };
-
-        copy RangeType(mutability, inner)
+        copy ArrayType(mutability, self.loadTypeOf(d, "inner"), cast!usize(self.loadInt(d, "len")))
     }
 
     /**
@@ -1002,66 +809,15 @@ pub record SymbolLoader {
         isTrait: bool = false,
         isUnion: bool = false,
     )-> &Type {
-        let name = if let Ok(Str(value-> name)) = d["name"]? {
-            name
-        } else { "" };
-
-        let innerMut = if let Ok(Str(value-> m)) = d["mutability"]? {
-            if (m == "dmut") { true } else { false }
-        } else { false };
-
         copy ClassType(
-            name,
+            self.loadStr(d, "name"),
             mutability,
-            innerMut,
+            mutability == "dmut",
             isEntity-> isEntity,
             isRecord-> isRecord,
             isTrait-> isTrait,
             isUnion-> isUnion,
         )
-    }
-
-    /**
-     * Load the configuration of the type a generator, an async function or a future produces
-     * @params:
-     *    - kind: "yield", "async" or "future"
-     * */
-    fn loadGeneratorType(self, d: &Dict, kind: [c8], mutability: [c8])-> &Type {
-        let inner = if let Ok(inner: &Dict) = d["inner"]? {
-            self.loadType(inner)
-        } else { EMPTY_ANY };
-
-        copy GeneratorType(kind, mutability, inner)
-    }
-
-    /**
-     * Load the configuration of an enumeration type
-     * */
-    fn loadEnumType(self, d: &Dict, mutability: [c8])-> &Type {
-        let name = if let Ok(Str(value-> name)) = d["name"]? {
-            name
-        } else { "" };
-
-        let inner = if let Ok(inner: &Dict) = d["proxy"]? {
-            self.loadType(inner)
-        } else { EMPTY_ANY };
-
-        copy EnumType(name, mutability, inner)
-    }
-
-    /**
-     * Load the configuration of a map type
-     * */
-    fn loadMapType(self, d: &Dict, mutability: [c8])-> &Type {
-        let key = if let Ok(inner: &Dict) = d["key"]? {
-            self.loadType(inner)
-        } else { EMPTY_ANY };
-
-        let value = if let Ok(inner: &Dict) = d["value"]? {
-            self.loadType(inner)
-        } else { EMPTY_ANY };
-
-        copy MapType(mutability, key, value)
     }
 
     /*!
@@ -1080,6 +836,37 @@ pub record SymbolLoader {
         if (self._format >= 2) return content;
 
         utf::unescape(content)
+    }
+
+    /**
+     * @returns: the string under 'key' in 'cfg' as it is written, "" when there is none
+     * */
+    fn loadStr(self, cfg: &Config, key: [c8])-> [c8] {
+        if let Ok(Str(value-> v)) = cfg[key]? { return v; }
+        ""
+    }
+
+    /**
+     * @returns: the code string or the comment under 'key' in 'cfg' (see 'text'), "" when there is none
+     * */
+    fn loadText(self, cfg: &Config, key: [c8])-> [c8] {
+        self.text(self.loadStr(cfg, key))
+    }
+
+    /**
+     * @returns: the integer under 'key' in 'cfg', 0 when there is none
+     * */
+    fn loadInt(self, cfg: &Config, key: [c8])-> i64 {
+        if let Ok(Int(value-> v)) = cfg[key]? { return v; }
+        0i64
+    }
+
+    /**
+     * @returns: the type under 'key' in 'cfg', EMPTY_ANY when there is none
+     * */
+    fn loadTypeOf(self, cfg: &Config, key: [c8])-> &Type {
+        if let Ok(ty: &Dict) = cfg[key]? { return self.loadType(ty); }
+        EMPTY_ANY
     }
 
     /**
@@ -1102,46 +889,20 @@ pub record SymbolLoader {
     /**
      * Load the standard information of a symbol
      * */
-    fn loadStandard(self, cfg: &Config, defaultProtection: Protection = Protection::PRV)-> (
-        [c8],
-        [c8],
-        Location,
-        Protection,
-    ) {
-        if let doc: &Dict = cfg {
-            let name = if let Ok(Str(value-> name)) = doc["name"]? {
-                name
-            } else { "" };
+    fn loadStandard(self, cfg: &Config)-> ([c8], [c8], Location, Protection) {
+        let line = cast!u64(self.loadInt(cfg, "loc_line"));
+        let col  = cast!u64(self.loadInt(cfg, "loc_col"));
+        let protect = match self.loadStr(cfg, "protect") {
+            "pub"  => Protection::PUB,
+            "prot" => Protection::PROT,
+            _      => Protection::PRV
+        };
 
-            let filename = if let Ok(Str(value-> file)) = doc["loc_file"]? {
-                file
-            } else { "" };
-
-            let line = if let Ok(Int(value-> i)) = doc["loc_line"]? {
-                cast!u64(i)
-            } else { 0 };
-
-            let col = if let Ok(Int(value-> i)) = doc["loc_col"]? {
-                cast!u64(i)
-            } else { 0 };
-
-            let comm = if let Ok(Str(value-> c)) = doc["doc"]? {
-                self.text(c)
-            } else { "" };
-
-            let protect = if let Ok(Str(value-> prt)) = doc["protect"]? {
-                if (prt == "pub") {
-                    Protection::PUB
-                } else if (prt == "prot") {
-                    Protection::PROT
-                } else {
-                    Protection::PRV
-                }
-            } else { defaultProtection };
-
-            return (name, comm, Location(filename, line, col), protect);
-        }
-
-        ("", "", INTERNAL_LOCATION, defaultProtection)
+        (
+            self.loadStr(cfg, "name"),
+            self.loadText(cfg, "doc"),
+            Location(self.loadStr(cfg, "loc_file"), line, col),
+            protect,
+        )
     }
 }

@@ -553,3 +553,156 @@ __test load_tags_impls_and_assertions {
         } else assert(false, "expected a class");
     } else assert(false, "expected a module");
 }
+
+__test params_and_fields_flags {
+    // The parameters and the fields are variables read the same way, but only a field has tags
+    let l = SymbolLoader();
+    let c = l.load(json #{
+        "kind" : "class",
+        "name" : "Foo",
+        "fields" : [
+            {"name" : "a", "doc" : "the a", "protect" : "pub", "mutability" : "mut", "value" : "\\\"x\\\"",
+             "type" : {"kind" : "scalar", "name" : "i32"}, "tags" : [{"name" : "marked"}]},
+            {"name" : "b", "mutability" : "dmut", "ref" : true, "lazy" : "true"}
+        ],
+        "methods" : [{"kind" : "method", "name" : "bar", "params" : [
+            {"name" : "a", "doc" : "the a", "protect" : "pub", "mutability" : "mut", "value" : "\\\"x\\\"",
+             "type" : {"kind" : "scalar", "name" : "i32"}, "tags" : [{"name" : "marked"}]},
+            {"name" : "b", "mutability" : "dmut", "ref" : true, "lazy" : "true"}
+        ]}]
+    });
+
+    if let c_: &ClassSymbol = c {
+        assert(c_.fields.len == 2us && c_.methods[0].parameters.len == 2us, "unexpected number of variables");
+        for vars in [c_.fields, c_.methods[0].parameters] {
+            let a = vars[0];
+            assert(a.name == "a" && a.doc == "the a" && a.protect == Protection::PUB, "unexpected standard entries");
+            assert(a.isMut && !a.isDMut && !a.isRef && !a.isLazy, "unexpected flags of a mut variable");
+            assert(a.defaultValue == "\"x\"", "the default value should be unescaped");
+            assert(a.type of ScalarType, "unexpected type");
+
+            let b = vars[1];
+            assert(!b.isMut && b.isDMut && b.isRef && b.isLazy, "unexpected flags of a dmut variable");
+            assert(b.defaultValue == "" && b.type of AnyType, "unexpected defaults");
+        }
+
+        assert(c_.fields[0].tags.len == 1us && c_.fields[0].tags[0].name == "marked", "a field has tags");
+        assert(c_.methods[0].parameters[0].tags.len == 0us, "the tags of a parameter are not read");
+    } else assert(false, "expected a ClassSymbol");
+}
+
+__test class_conditional_members {
+    // The members declared under a condition are kept apart, an empty condition being none
+    let l = SymbolLoader();
+    let c = l.load(json #{
+        "kind" : "class",
+        "name" : "Foo",
+        "fields" : [{"name" : "x", "condition" : ""}, {"name" : "y", "condition" : "T == \\\"a\\\""}],
+        "ctors" : [{"name" : "self", "condition" : ""}, {"name" : "self", "condition" : "T == \\\"b\\\""}],
+        "methods" : [{"name" : "foo", "condition" : ""}, {"name" : "bar", "condition" : "T == \\\"c\\\""}],
+        "template_ctors" : [{"name" : "self"}],
+        "template_methods" : [{"name" : "baz"}],
+        "implements" : [{"trait" : {"kind" : "trait", "name" : "Tr"}, "condition" : "T == \\\"d\\\""}]
+    });
+
+    if let c_: &ClassSymbol = c {
+        assert(c_.fields.len == 1us && c_.ctors.len == 1us && c_.methods.len == 1us, "unexpected plain members");
+        assert(c_.condFields.len == 1us && c_.condFields[0]._1 == "T == \"a\"", "unexpected condFields");
+        assert(c_.condCtors.len == 1us && c_.condCtors[0]._1 == "T == \"b\"", "unexpected condCtors");
+        assert(c_.condMethods.len == 1us && c_.condMethods[0]._1 == "T == \"c\"", "unexpected condMethods");
+        assert(c_.templateCtors.len == 1us && c_.templateMethods.len == 1us, "unexpected template members");
+        assert(c_.implements[0]._1 == "T == \"d\"", "unexpected condition of an impl");
+    } else assert(false, "expected a ClassSymbol");
+}
+
+__test malformed_entries_are_defaulted {
+    // An entry of another type than the expected one reads as a missing one
+    let l = SymbolLoader();
+    let f = l.load(json #{
+        "kind" : "function",
+        "name" : 1,
+        "doc" : ["x"],
+        "loc_file" : 2,
+        "loc_line" : "12",
+        "loc_col" : "3",
+        "protect" : 4,
+        "linkage" : 5,
+        "params" : ["nope", {"name" : "x", "type" : "i32", "value" : 6, "mutability" : 7}],
+        "ret_type" : {"kind" : "array", "len" : "3", "inner" : "i32"}
+    });
+
+    if let f_: &Function = f {
+        assert(f_.name == "" && f_.doc == "" && f_.linkage == "", "unexpected strings");
+        assert(f_.loc.filename.toStr() == INTERNAL_LOCATION.filename.toStr(), "unexpected loc filename");
+        assert(f_.loc.line == 0u64 && f_.loc.col == 0u64, "unexpected loc line/col");
+        assert(f_.protect == Protection::PRV, "unexpected protection");
+
+        assert(f_.parameters.len == 2us, "a parameter that is no dictionary is kept, empty");
+        assert(f_.parameters[0].name == "" && f_.parameters[0].protect == Protection::PRV, "unexpected parameter");
+        let x = f_.parameters[1];
+        assert(x.name == "x" && x.defaultValue == "" && !x.isMut && !x.isDMut, "unexpected parameter");
+        assert(x.type of AnyType, "unexpected type of a parameter");
+
+        if let a: &ArrayType = f_.retType {
+            assert(a.len == 0us && a.child of AnyType, "unexpected array type");
+        } else assert(false, "expected an ArrayType");
+    } else assert(false, "expected a Function symbol");
+
+    let e = l.load(json #{
+        "kind" : "enum",
+        "name" : "E",
+        "type" : "u8",
+        "fields" : ["nope", {"name" : 1, "value" : 2, "doc" : 3}]
+    });
+    if let e_: &EnumSymbol = e {
+        assert(e_.type of AnyType && e_.fields.len == 1us, "unexpected enum");
+        assert(e_.fields[0]._0 == "" && e_.fields[0]._1 == "" && e_.fields[0]._2 == "", "unexpected enum field");
+    } else assert(false, "expected an EnumSymbol");
+
+    // a value that is no string leaves the type of the def
+    let d = l.load(json #{"kind" : "def", "name" : "D", "value" : 1, "type" : {"kind" : "scalar", "name" : "i32"}});
+    if let d_: &Def = d {
+        assert(!d_.isValue && d_.type of ScalarType, "unexpected def");
+    } else assert(false, "expected a Def symbol");
+}
+
+__test template_params_entries {
+    // The names and kinds of the template parameters are kept, their contents are code strings
+    let l = SymbolLoader();
+    let t = l.load(json #{
+        "kind" : "template",
+        "name" : "Foo",
+        "templates" : [
+            {"kind" : "class", "name" : "T"},
+            {"kind" : "impl", "name" : "U", "content" : "\\\"a\\\""},
+            {"kind" : "variadic", "name" : "V", "value" : true},
+            {"kind" : "and", "content" : ["nope", {"content" : "\\\"b\\\""}]},
+            {"kind" : "of", "name" : 1, "content" : 2}
+        ]
+    });
+
+    if let t_: &Template = t {
+        if let p: &TemplateVarParam = t_.params[0] {
+            assert(p.name == "T" && p.kind == "class", "unexpected var param");
+        } else assert(false, "expected a var param");
+
+        if let p: &TemplateOfVarParam = t_.params[1] {
+            assert(p.var == "U" && p.kind == "impl" && p.content == "\"a\"", "unexpected impl param");
+        } else assert(false, "expected an impl param");
+
+        if let p: &TemplateVariadicParam = t_.params[2] {
+            assert(p.name == "V" && p.isValue, "unexpected variadic param");
+        } else assert(false, "expected a variadic param");
+
+        if let p: &TemplateAndParam = t_.params[3] {
+            assert(p.content.len == 1us, "unexpected content of an and param");
+            if let q: &TemplateAnyParam = p.content[0] {
+                assert(q.content == "\"b\"", "unexpected any param");
+            } else assert(false, "expected an any param");
+        } else assert(false, "expected an and param");
+
+        if let p: &TemplateOfVarParam = t_.params[4] {
+            assert(p.var == "" && p.kind == "of" && p.content == "", "unexpected malformed param");
+        } else assert(false, "expected an of param");
+    } else assert(false, "expected a Template symbol");
+}
