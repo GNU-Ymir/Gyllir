@@ -1,0 +1,104 @@
+use gyllir::config::prebuilt;
+
+use std::syntax;
+use std::config;
+use std::config::toml;
+
+/**
+ * @returns: the description of a library, the way a build needs it
+ * */
+fn mkNeeded()-> PrebuiltManifest {
+    PrebuiltManifest(
+        "engine",
+        "1.2.0",
+        "core",
+        "library",
+        "release",
+        "linux-x86_64",
+        "brokkr 1.25.0 (f4135fafb 2026-12-30)",
+        versions-> copy ["PACKAGE_VERSION=1.2.0"],
+        flags-> copy ["-O2"],
+        dependencies-> copy ["maths@abc"],
+        commit-> "0123",
+    )
+}
+
+/**
+ * @returns: why the library 'edit' makes out of the published one is refused, "" when it is used
+ * */
+fn refusal(from: [c8], to: [c8])-> [c8]
+    throws AssertError
+{
+    let content       = toml::dump(mkNeeded().serialize());
+    let mut res: [c8] = [];
+    let mut i         = 0us;
+    let mut hit       = false;
+    while i < content.len {
+        if (i + from.len <= content.len && content[i .. i + from.len] == from) {
+            res ~= to;
+            i += from.len;
+            hit = true;
+        } else {
+            res ~= [content[i]];
+            i += 1us;
+        }
+    }
+
+    assert(hit, "'" ~ from ~ "' should be in the manifest: " ~ content);
+    let published = {
+        PrebuiltManifest(toml::parse(res))
+    } catch {
+        a: &AssertError => throw a;
+        _               => { throw copy AssertError("the manifest should be valid TOML: " ~ res); }
+    };
+
+    if let Ok(reason) = published.mismatch(mkNeeded()) { return reason; }
+    ""
+}
+
+__test prebuilt_manifest_is_read_back {
+    // What is written is what is read, and suits the build it describes
+    assert(refusal("abc", "abc") == "", "the library should be used: " ~ refusal("abc", "abc"));
+}
+
+__test prebuilt_mismatches {
+    // Anything the library was built from or with that differs refuses it
+    assert(refusal("0123", "4567") == "it was built from the commit 4567 instead of 0123", "another commit");
+    assert(
+        refusal("f4135fafb", "d6efd59ab")
+        == "it was built with brokkr 1.25.0 (d6efd59ab 2026-12-30) instead of brokkr 1.25.0 (f4135fafb 2026-12-30)",
+        "another compiler",
+    );
+    assert(refusal("linux-x86_64", "linux-aarch64") == "it is a release build for linux-aarch64", "another platform");
+    assert(refusal("-O2", "-O1") == "it was built with other version identifiers or flags", "another flag");
+    assert(
+        refusal("PACKAGE_VERSION=1.2.0", "PACKAGE_VERSION=1.1.0")
+        == "it was built with other version identifiers or flags",
+        "another version",
+    );
+    assert(
+        refusal("maths@abc", "maths@def") == "it was built against maths@def, which this build does not use",
+        "another version of a dependency",
+    );
+}
+
+__test prebuilt_manifest_of_another_format {
+    let mut msg = "";
+    {
+        PrebuiltManifest(toml::parse("prebuilt-version = 2\n"));
+    } catch {
+        a: &AssertError => { msg = a.msg; }
+        s: &SyntaxError => { msg = s.msg; }
+    }
+
+    assert(
+        msg == "its 'prebuilt-version' is 2, this build of gyllir only understands 1",
+        "unexpected error: " ~ msg,
+    );
+}
+
+__test prebuilt_asset_name {
+    // The name is one GitHub leaves as it is
+    assert(mkNeeded().assetName() == "engine-core-release-linux-x86_64", mkNeeded().assetName());
+    assert(safeName("my engine/é") == "my.engine...", safeName("my engine/é"));
+}
