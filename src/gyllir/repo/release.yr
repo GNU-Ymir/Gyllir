@@ -2,6 +2,7 @@ in release;
 
 use gyllir::config::_;
 use gyllir::repo::manager;
+use gyllir::utils::git;
 
 use std::{config, fs};
 
@@ -78,6 +79,9 @@ pub record RepoReleaser {
     // The directory the final artifacts are written to, absolute, "" for the one of each target
     let _outputDir: [c8];
 
+    // The directory the libraries are written to as the assets of the release, absolute, "" for none
+    let _prebuiltDir: [c8];
+
     /**
      * @params:
      *    - path: the root directory of the package
@@ -86,20 +90,31 @@ pub record RepoReleaser {
      *    - selected: the names of the targets to release, path targets included
      *    - outputDir: the directory the final artifacts are written to, absolute, "" to write them
      *      where the package says
+     *    - prebuiltDir: the directory the libraries are written to with their manifests, as the assets of
+     *      the release of the package, absolute, "" not to write them
      * */
-    pub self (path: Path, args: &Config, cfg: GyllirPackageConfiguration, selected: [[c8] => ()], outputDir: [c8] = "")
+    pub self (
+        path: Path,
+        args: &Config,
+        cfg: GyllirPackageConfiguration,
+        selected: [[c8] => ()],
+        outputDir: [c8] = "",
+        prebuiltDir: [c8] = "",
+    )
         with _cwd = path
         , _args = args
         , _cfg = cfg
         , _selected = selected
         , _outputDir = outputDir
+        , _prebuiltDir = prebuiltDir
     {}
 
     /**
      * The packages to release, each after the sub-packages it links
      * @throws:
-     *    - AssertError: a path target names no package, a package is its own sub-package, or two
-     *      targets would write the same file of the destination directory
+     *    - AssertError: a path target names no package, a package is its own sub-package, two
+     *      targets would write the same file of the destination directory, or the libraries to publish
+     *      would not be the ones of a commit
      * */
     pub fn plan(self, dmut context: &GyllirManager)-> [ReleasedPackage]
         throws AssertError
@@ -109,6 +124,10 @@ pub record RepoReleaser {
 
         let res = plan.ordered(self._cwd);
         if (self._outputDir != "") { self.checkArtifacts(res); }
+        if (self._prebuiltDir != "") {
+            self.checkPublishable(res);
+            context:.publishPrebuilt();
+        }
 
         res
     }
@@ -161,6 +180,7 @@ pub record RepoReleaser {
         // what links a verified library was not necessarily built again since
         context:.setReleaseOutput(copy [p.cwd for p in packages], self._outputDir);
         context:.buildTargets(self._cwd, self._args, withOutputDirOverride(self._cfg, self._outputDir), self._selected);
+        if (self._prebuiltDir != "") { self.publish(context, packages); }
 
         utils::log::info(
             "Released",
@@ -194,6 +214,64 @@ pub record RepoReleaser {
                 throw copy AssertError("the tests of '" ~ p.cfg.name ~ "' failed");
             }
         }
+    }
+
+    /**
+     * Refuse to publish libraries whose sources are not the ones of a commit, or a package without any
+     * */
+    prv fn checkPublishable(self, packages: [ReleasedPackage])
+        throws AssertError
+    {
+        let mut some = false;
+        for p in packages {
+            for name, t in p.cfg.targets() if name in p.targets && !t.type.isExecutable() { some = true; }
+
+            let changes = {
+                GitManager(cwd-> p.cwd).getChanges()
+            } catch {
+                _ => {
+                    throw copy AssertError("'" ~ p.cwd.toStr() ~ "' is no git repository, a published library is "
+                                           ~ "the one of a commit");
+                }
+            };
+
+            if (changes.len != 0us) {
+                throw copy AssertError("a published library is the one of a commit, but '" ~ p.cfg.name
+                                       ~ "' has changes that are not committed: " ~ changes[0]);
+            }
+        }
+
+        if (!some) { throw copy AssertError("no library to publish, only executables are released"); }
+    }
+
+    /**
+     * Write the released libraries as the assets of the release of the package
+     * @throws:
+     *    - AssertError: they could not be written, or none can be published
+     * */
+    prv fn publish(self, context: &GyllirManager, packages: [ReleasedPackage])
+        throws AssertError
+    {
+        let mut some = false;
+        for p in packages {
+            let commit = GitManager(cwd-> p.cwd).getCommitSha();
+            for name in context.sortedNames(p.targets) if let Ok(l) = context.builtLibrary(p.cwd, name) {
+                if (l.refusal != "") {
+                    utils::log::warn("Skipping", "the library '", name, "' is not published, ", l.refusal);
+                } else {
+                    l.publish(commit, Path(self._prebuiltDir));
+                    some = true;
+                }
+            }
+        }
+
+        if (!some) { throw copy AssertError("no library of the package can be published"); }
+    } catch {
+        a: &AssertError => throw a;
+        e: &FsError => {
+            throw copy AssertError("could not write into '" ~ self._prebuiltDir ~ "': " ~ e.msg);
+        }
+        _ => { throw copy AssertError("could not read the commit of the package"); }
     }
 
     /**

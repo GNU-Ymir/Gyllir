@@ -236,6 +236,26 @@ __test build_with_every_option {
     } else assert(false, "-j should be parsed");
 }
 
+__test no_prebuilt_flag {
+    // Every command building the dependencies can be asked to compile them
+    for c in ["build", "test", "install", "verify", "release"] {
+        assert(flag(sub(parse(copy ["gyllir", c, "--no-prebuilt"]), c), "no-prebuilt"), "not parsed by " ~ c);
+        assert(!flag(sub(parse(copy ["gyllir", c]), c), "no-prebuilt"), "set by default by " ~ c);
+    }
+}
+
+__test release_prebuilt_directory {
+    // The value of '--prebuilt' is not taken for the target
+    let cfg = sub(parse(copy ["gyllir", "release", "--prebuilt", "assets", "core"]), "release");
+    if let Ok(Str(value-> dir)) = cfg["prebuilt"]? {
+        assert(dir == "assets", "unexpected directory: " ~ dir);
+    } else assert(false, "--prebuilt should be parsed");
+
+    if let Ok(Str(value-> target)) = cfg["target"]? {
+        assert(target == "core", "unexpected target: " ~ target);
+    } else assert(false, "the target should be read");
+}
+
 __test run_forwards_arguments {
     // 'run' forwards its own arguments verbatim to the executable, as an array of strings
     let run = sub(parse(copy ["gyllir", "run", "--some-flag", "positional"]), "run");

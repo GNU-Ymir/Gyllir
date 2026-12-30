@@ -138,6 +138,21 @@ pub class GyllirManager {
     // Installs the wasi-sdk the WebAssembly targets are built with, when the user sets none
     let _wasiInstaller: WasiSdkInstaller;
 
+    // Finds the libraries the releases of the git dependencies provide
+    let _prebuiltInstaller: PrebuiltInstaller;
+
+    // Where each dependency resolved so far comes from, by checkout directory(see 'originOf')
+    let mut _origins: [[c8] => mut PrebuiltOrigin] = copy [];
+
+    // What tells the compiler and the host of the run apart on another machine, "" until it is needed
+    let mut _compilerIdentity: [c8] = "";
+    let mut _hostPlatform: [c8]     = "";
+
+    // True iif the libraries the run builds are to be published('gyllir release --prebuilt'), and the
+    // ones built so far, by '<package directory>|<target>'
+    let mut _publishesPrebuilt: bool               = false;
+    let mut _libraries: [[c8] => mut BuiltLibrary] = copy [];
+
     // The root of the wasi-sdk the WebAssembly targets of the run are built with, "" until one of
     // them is built(see 'wasiSdk')
     let mut _wasiSdk: [c8] = "";
@@ -179,15 +194,18 @@ pub class GyllirManager {
      *    - args: the command line
      *    - installer: installs the release pinned by '[compiler]'
      *    - wasiInstaller: installs the wasi-sdk of the WebAssembly targets, when the user sets none
+     *    - prebuiltInstaller: finds the libraries the releases of the git dependencies provide
      */
     pub self (
         args: [[c8]],
         installer: CompilerInstaller = CompilerInstaller(),
         wasiInstaller: WasiSdkInstaller = WasiSdkInstaller(),
+        prebuiltInstaller: PrebuiltInstaller = PrebuiltInstaller(),
     )
         with _args = (copy GyllirArgumentParser()).parse(args)
         , _installer = installer
         , _wasiInstaller = wasiInstaller
+        , _prebuiltInstaller = prebuiltInstaller
     {}
 
     /**
@@ -252,10 +270,16 @@ pub class GyllirManager {
             let root                  = self:.loadToml(cwd);
             let (pcwd, cfg, named, _) = self:.enterNamed(cwd, root, c);
             let pc                    = withEntry(withoutEntry(named, "output-dir"), "release", copy Bool(true));
-            let dir                   = gyllir::args::outputDirOption(c);
-            let outputDir = if (dir == "" || Path(dir).isAbsolute()) { dir } else { cwd.push(dir).normalize().toStr() };
-            let releaser = RepoReleaser(pcwd, pc, cfg, self.selectTargets(cfg, pc), outputDir-> outputDir);
-            let packages              = releaser.plan(alias self);
+            let prebuilt              = if let Ok(Str(value-> p)) = c["prebuilt"]? { p } else { "" };
+            let releaser = RepoReleaser(
+                pcwd,
+                pc,
+                cfg,
+                self.selectTargets(cfg, pc),
+                outputDir-> absoluteDir(cwd, gyllir::args::outputDirOption(c)),
+                prebuiltDir-> absoluteDir(cwd, prebuilt),
+            );
+            let packages = releaser.plan(alias self);
 
             self:.loadLock(cwd, c, root);
             releaser.build(alias self);
@@ -1784,6 +1808,123 @@ pub class GyllirManager {
     }
 
     /**
+     * @params:
+     *    - cwd: the root directory of a package
+     * @returns: where the package was resolved from, itself or the package it is a sub-package of, none
+     *    unless it is a git dependency whose checkout is the one of its commit
+     * */
+    pub fn originOf(self, cwd: Path)-> (PrebuiltOrigin)? {
+        let mut res: (PrebuiltOrigin)? = none;
+        let mut depth                  = 0us;
+
+        // a dependency of a dependency is in the checkout of the latter, the deepest one is its own
+        for dir, o in self._origins if o.dir.isPrefix(cwd) && dir.len > depth {
+            res = (o)?;
+            depth = dir.len;
+        }
+
+        if let Ok(o) = res && o.commit != "" {
+            let git = GitManager(cwd-> o.dir);
+            if (git.getCommitSha() == o.commit && git.getChanges(untracked-> false).len == 0us) { return res; }
+        }
+
+        none
+    } catch {
+        _ => { none }
+    }
+
+    /**
+     * Find a library in the release of a dependency(see 'PrebuiltInstaller::find')
+     * @params:
+     *    - origin: where the dependency was resolved from
+     *    - needed: the library
+     *    - file: its file name
+     *    - dir: the directory of the build cache of its target it is copied into
+     * */
+    pub fn findPrebuilt(self, origin: PrebuiltOrigin, needed: PrebuiltManifest, file: [c8], dir: Path)-> (Path)? {
+        // two builds of the compiler could not be told apart
+        if (self._compilerIdentity == "") { return none; }
+
+        self._prebuiltInstaller.find(origin, needed.withCommit(origin.commit), file, dir, self._offline)
+    }
+
+    /**
+     * @returns: the version line of the compiler of the run, "" when it does not name its commit(an
+     *    old brokkr, gyc)
+     * */
+    pub fn compilerIdentity(mut self, compiler: [c8])-> [c8] {
+        if (self._compilerIdentity == "") {
+            let line = gyllir::args::compilerVersion(compiler-> compiler);
+            for c in line if c == '(' && gyllir::args::brokkrVersionOfLine(line) != "" {
+                self._compilerIdentity = line;
+            }
+        }
+
+        self._compilerIdentity
+    }
+
+    /**
+     * @returns: the system and the machine of the host, 'linux-x86_64'
+     * */
+    pub fn hostPlatform(mut self)-> [c8] {
+        if (self._hostPlatform == "") {
+            let (_, out) = runCaptured("uname", copy ["-sm"]);
+            self._hostPlatform = copy [if (c == ' ') {'-'} else {std::char::toLower(c)} for c in out if c != '\n'];
+        }
+
+        self._hostPlatform
+    }
+
+    /**
+     * @params:
+     *    - cwd: the root directory of a package
+     *    - includes: the root files a target of it is compiled against
+     * @returns: the dependencies they belong to, as '<name>@<commit>', in alphabetical order. The commit
+     *    of a local one is empty
+     * */
+    pub fn compiledAgainst(self, cwd: Path, includes: [Path])-> [[c8]] {
+        let dmut res: [[c8] => ()] = copy [];
+        for _, o in self._origins if !o.dir.isPrefix(cwd) {
+            for i in includes if o.dir.isPrefix(i) { res[o.dir.file() ~ "@" ~ o.commit] = (); }
+        }
+
+        self.sortedNames(res)
+    }
+
+    /**
+     * @returns: true iif the libraries the run builds are to be published
+     * */
+    @field
+    pub fn publishesPrebuilt(self)-> bool {
+        self._publishesPrebuilt
+    }
+
+    /**
+     * Have the next builds record the libraries they write(see 'recordLibrary')
+     * */
+    pub fn publishPrebuilt(mut self) {
+        self._publishesPrebuilt = true;
+    }
+
+    /**
+     * Record a library the run built
+     * @params:
+     *    - cwd: the root directory of its package
+     *    - target: the name of its target
+     * */
+    pub fn recordLibrary(mut self, cwd: Path, target: [c8], library: BuiltLibrary) {
+        self._libraries[cwd.normalize().toStr() ~ "|" ~ target] = library;
+    }
+
+    /**
+     * @returns: the library the run built for a target, none when it built none
+     * */
+    pub fn builtLibrary(self, cwd: Path, target: [c8])-> (BuiltLibrary)? {
+        if let Ok(l) = self._libraries[cwd.normalize().toStr() ~ "|" ~ target] { return (l)?; }
+        none
+    }
+
+    /**
      * Install a release of a compiler in the gyllir cache, unless it already is, and link it as
      * '.deps/compiler' in the package
      * @params:
@@ -2418,6 +2559,7 @@ pub class GyllirManager {
             } else {
                 let (c, v, h) = self:.fetchDependency(cwd, depPath, name, dependency);
                 self._resolvedDirs[depPath.toStr()] = (v, h, cwd.toStr());
+                self._origins[depPath.toStr()] = PrebuiltOrigin(depPath, dependency.url.path.toStr(), v, h);
                 (c, v, h)
             };
 
@@ -3137,4 +3279,14 @@ prv fn withAbsolutePrefix(args: &Config, cwd: Path)-> &Config {
     }
 
     args
+}
+
+/**
+ * @params:
+ *    - cwd: the directory the command runs from
+ *    - dir: a directory named by the command line, "" when it names none
+ * @returns: its absolute path, "" when there is none
+ * */
+fn absoluteDir(cwd: Path, dir: [c8])-> [c8] {
+    if (dir == "" || Path(dir).isAbsolute()) { dir } else { cwd.push(dir).normalize().toStr() }
 }
