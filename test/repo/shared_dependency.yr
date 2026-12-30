@@ -1,0 +1,258 @@
+/**
+ * A package reached through several dependencies: every package resolves it in its own '.deps/', it is
+ * compiled against and linked once, and in a single version
+ * */
+use ::repo::fixture;
+
+use gyllir::config::_;
+use gyllir::repo::{defaults, manager};
+use gyllir::utils::errors;
+
+use std::{concurrency, fs};
+use std::config;
+use std::config::json;
+
+/**
+ * Create the repository of a library package, whose root module is its name
+ * @params:
+ *    - name: the name of the package
+ *    - body: what its root module holds
+ *    - deps: its dependencies: their name, their url, and their version filter
+ *    - kind: the kind of the urls, 'local' or 'git'
+ * */
+fn mkPackage(name: [c8], body: [c8], deps: [([c8], Path, [c8])], kind: [c8])-> Path
+    throws FsError, AssertError, GitError
+{
+    let dir = fs::tempDirectory(prefix-> "gyllir_it_" ~ name ~ "_");
+    writeSource(dir.push("src").push(name ~ ".yr"), "in " ~ name ~ ";\n\n" ~ body);
+    writeSource(dir.push(".gitignore"), "/.target\n/.deps\n*.a\n*.so\n");
+    writeToml(dir, mkDependentConfig(name, "library", deps, kind));
+    gitInit(dir);
+    commitAndTag(dir, "1.0.0");
+    dir
+}
+
+/**
+ * @returns: the configuration of a package, see 'mkPackage'
+ * */
+fn mkDependentConfig(
+    name: [c8],
+    type: [c8],
+    deps: [([c8], Path, [c8])],
+    kind: [c8],
+    hostProvided: [[c8]] = [],
+)-> GyllirPackageConfiguration
+    throws AssertError
+{
+    let dmut declared = copy Dict();
+    for d in deps {
+        let dmut url = copy Dict();
+        url[kind] = copy Str((d._1).toStr());
+
+        let dmut dep = copy Dict();
+        dep["version"] = copy Str(d._2);
+        dep["url"] = url;
+        declared[d._0] = dep;
+    }
+
+    let dmut cfg = copy Dict();
+    cfg["name"] = copy Str(name);
+    cfg["license"] = copy Str("MIT");
+    cfg["description"] = copy Str("d");
+    cfg["type"] = copy Str(type);
+    cfg["version"] = copy Str("1.0.0");
+    cfg["compiler"] = json #{"bin" : "brokkr"};
+    cfg["dependencies"] = declared;
+    if (type != "executable") { cfg["package-root"] = copy Str(name); }
+    if (hostProvided.len != 0us) {
+        let dmut names = copy Array();
+        for h in hostProvided { names:.push(copy Str(h)); }
+        cfg["host-provided"] = names;
+    }
+
+    GyllirPackageConfiguration(cfg)
+}
+
+fn mkBase(kind: [c8])-> Path
+    throws FsError, AssertError, GitError
+{
+    mkPackage("base", "pub fn baseValue()-> i32 {\n    40\n}\n", [], kind)
+}
+
+/**
+ * A package depending on 'base', and using it
+ * */
+fn mkUser(name: [c8], base: Path, kind: [c8], version: [c8] = "*")-> Path
+    throws FsError, AssertError, GitError
+{
+    mkPackage(
+        name,
+        "use base;\n\npub fn " ~ name ~ "Value()-> i32 {\n    baseValue() + 1\n}\n",
+        copy [("base"s8, base, version)],
+        kind,
+    )
+}
+
+/**
+ * Build an executable, and run it
+ * @returns: its exit code, and how many of the libraries it links are the one of 'base'
+ * */
+fn buildAndRun(name: [c8], body: [c8], deps: [([c8], Path, [c8])], kind: [c8])-> (i32, usize)
+    throws FsError, AssertError, RecursiveDependency
+{
+    let app = fs::tempDirectory(prefix-> "gyllir_it_" ~ name ~ "_");
+    writeSource(app.push("src").push("main.yr"), body);
+
+    let cfg           = mkDependentConfig(name, "executable", deps, kind);
+    let dmut mgr      = copy GyllirManager(copy ["gyllir", "build"]);
+    let (_, _, links) = mgr:.buildTargets(app, mkBuildArgs(), cfg, copy [name => ()]);
+
+    let mut nb = 0us;
+    for l in links if l.file() == libFile("base") { nb += 1us; }
+
+    let dmut proc = copy SubProcess(app.push(name).toStr(), [], cwd-> app);
+    {
+        proc:.start();
+        return (proc:.waitBlocking(), nb);
+    } catch {
+        _ => { return (-1, nb); }
+    }
+}
+
+__test package_depends_on_a_package_and_on_a_user_of_it {
+    // The shared package has a path in the '.deps/' of each of the two packages, for a link as for a clone
+    for kind in ["local"s8, "git"s8] {
+        let base = mkBase(kind);
+        let mid  = mkUser("mid", base, kind);
+        let (code, nb) = buildAndRun(
+            "myapp",
+            "use base;\nuse mid;\n\nfn main()-> i32 {\n    baseValue() + midValue()\n}\n",
+            copy [("base"s8, base, "*"s8), ("mid"s8, mid, "*"s8)],
+            kind,
+        );
+        assert(code == 81, "the executable should use both packages with " ~ kind ~ " dependencies");
+        assert(nb == 1us, "the shared package should be linked once with " ~ kind ~ " dependencies");
+    }
+}
+
+__test package_depends_on_two_users_of_a_package {
+    // One of the two does not use the package it depends on: the archive of the shared package has to come
+    // after the one of the other, whichever is first on the line
+    for kind in ["local"s8, "git"s8] {
+        let base  = mkBase(kind);
+        let left  = mkUser("left", base, kind);
+        let right = mkUser("right", base, kind);
+        let idle  = mkPackage(
+            "idle",
+            "pub fn idleValue()-> i32 {\n    1\n}\n",
+            copy [("base"s8, base, "*"s8)],
+            kind,
+        );
+
+        let (code, nb) = buildAndRun(
+            "myapp",
+            "use left;\nuse right;\n\nfn main()-> i32 {\n    leftValue() + rightValue()\n}\n",
+            copy [("left"s8, left, "*"s8), ("right"s8, right, "*"s8)],
+            kind,
+        );
+        assert(code == 82 && nb == 1us, "the shared package should be linked once with " ~ kind ~ " dependencies");
+
+        for user in [("left"s8, left), ("right"s8, right)] {
+            let (c, n) = buildAndRun(
+                "myapp",
+                "use idle;\nuse " ~ user._0 ~ ";\n\nfn main()-> i32 {\n    idleValue() + " ~ user._0 ~ "Value()\n}\n",
+                copy [("idle"s8, idle, "*"s8), (user._0, user._1, "*"s8)],
+                kind,
+            );
+            assert(c == 42 && n == 1us, "the shared package should be found after " ~ user._0);
+        }
+    }
+}
+
+__test shared_package_in_two_versions_is_refused {
+    // The error names both versions, and the package asking for each
+    let base = mkBase("git");
+    commitAndTag(base, "2.0.0");
+    let mid = mkUser("mid", base, "git", version-> "=1.0.0");
+
+    let app = fs::tempDirectory(prefix-> "gyllir_it_myapp_");
+    let cfg = mkDependentConfig(
+        "myapp",
+        "executable",
+        copy [("base"s8, base, "=2.0.0"s8), ("mid"s8, mid, "*"s8)],
+        "git",
+    );
+    let dmut mgr = copy GyllirManager(copy ["gyllir", "build"]);
+
+    // resolved one by one, 'buildTargets' exits on that error
+    let mut includes: [Path] = [];
+    for name in ["base"s8, "mid"s8] if let Ok(d) = cfg.dependencies[][name] {
+        let (i, _) = mgr:.resolveDependency(mkBuildArgs(), app, name, d, dry-> true);
+        includes ~= i;
+    }
+
+    let mut msg = "";
+    {
+        mgr.checkSharedPackages(mgr.uniquePaths(includes));
+    } catch {
+        a: &AssertError => { msg = a.msg; }
+    }
+
+    let deps = app.push(defaults::__DEPENCY_DIR__);
+    assert(
+        msg
+        == "dependency 'base' is resolved at 2.0.0 (commit " ~ resolvedCommitOf(app, "base") ~ ") for '" ~ app.toStr()
+           ~ "', and at 1.0.0 (commit " ~ resolvedCommitOf(deps.push("mid"), "base") ~ ") for '"
+           ~ deps.push("mid").toStr()
+           ~ "': a target is built against a single version of a package, their version filters have to agree",
+        "unexpected error: " ~ msg,
+    );
+}
+
+__test shared_package_left_to_the_host_through_one_path {
+    // A shared target leaving the shared package to its host leaves it whatever the path it is linked by
+    let base = mkBase("local");
+    let mid  = mkUser("mid", base, "local");
+    let app = mkPackage(
+        "plug",
+        "use mid;\nuse base;\n\npub fn plugValue()-> i32 {\n    midValue() + baseValue()\n}\n",
+        [],
+        "local",
+    );
+    let cfg = mkDependentConfig(
+        "plug",
+        "shared",
+        copy [("base"s8, base, "*"s8), ("mid"s8, mid, "*"s8)],
+        "local",
+        hostProvided-> copy ["base"],
+    );
+
+    let dmut mgr      = copy GyllirManager(copy ["gyllir", "build"]);
+    let (_, _, links) = mgr:.buildTargets(app, mkBuildArgs(), cfg, copy ["plug" => ()]);
+    assert(
+        links.len == 2us && links[0].file() == "libplug.so" && links[1].file() == libFile("base"),
+        "only the shared package should be left to the host",
+    );
+}
+
+__test prebuilt_library_is_the_artifact_it_replaces {
+    // One checkout of a package may link its prebuilt library, and another one have compiled it
+    let base     = mkBase("git");
+    let mid      = mkUser("mid", base, "git");
+    let app      = fs::tempDirectory(prefix-> "gyllir_it_myapp_");
+    let cfg = mkDependentConfig("myapp", "executable", copy [("base"s8, base, "*"s8), ("mid"s8, mid, "*"s8)], "git");
+    let dmut mgr = copy GyllirManager(copy ["gyllir", "build"]);
+    for name in ["base"s8, "mid"s8] if let Ok(d) = cfg.dependencies[][name] {
+        mgr:.resolveDependency(mkBuildArgs(), app, name, d, dry-> true);
+    }
+
+    let deps     = app.push(defaults::__DEPENCY_DIR__);
+    let own      = deps.push("base");
+    let compiled = deps.push("mid").push(defaults::__DEPENCY_DIR__).push("base").push(libFile("base"));
+    let prebuilt = defaults::targetCacheDir(own, "base", defaults::__PREBUILT_DIR__).push(libFile("base"));
+    assert(mgr.uniqueLinks(copy [prebuilt, compiled]).len == 2us, "they are two files until one stands for the other");
+
+    mgr:.recordStandIn(prebuilt, own.push(libFile("base")));
+    let links = mgr.uniqueLinks(copy [prebuilt, compiled]);
+    assert(links.len == 1us && links[0] == compiled, "the last one should be kept");
+}
