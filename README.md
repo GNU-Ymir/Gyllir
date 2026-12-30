@@ -40,6 +40,8 @@ with `gyc --version`) — this repo does not build `gyc` itself, only the `gylli
   - `doc.yr` — `gyllir doc`: drives documentation generation (see below).
   - `toolchain.yr` — installs the release of brokkr or gyc pinned by a `[compiler]` table into the
     gyllir cache, from its `.deb`, without root.
+  - `prebuilt.yr` — the libraries the releases of the git dependencies provide, linked instead of
+    compiling them.
   - `cache.yr` — the gyllir cache (`~/.local/gyllir`) and its index, and `gyllir cache`.
   - `verifier.yr`, `solver.yr` — `gyllir verify`: has brokkr write the SMT queries of the release
     build, runs z3 or cvc5 on them, writes their answers as proofs, and has brokkr rewrite the YILs
@@ -104,10 +106,12 @@ tools/install.sh --destdir /pkg   # stage the layout under a directory instead, 
 
 - `gyllir init` — interactively create a new `gyllir.toml` project in the current directory
   (name, author, description, license, executable/library type).
-- `gyllir build [--release] [--locked] [--offline] [--output-dir <dir>] [-j N] [-v]` — build the
+- `gyllir build [--release] [--locked] [--offline] [--no-prebuilt] [--output-dir <dir>] [-j N] [-v]` — build the
   project (debug by default); `--locked` fails instead of writing a new `gyllir.lock`, `--offline`
   also forbids any network access, `--output-dir` writes the artifacts to `<dir>` for this
-  invocation, whatever the `output-dir` of `gyllir.toml` says.
+  invocation, whatever the `output-dir` of `gyllir.toml` says. A git dependency whose GitHub release
+  provides its library, built from the locked commit by the same compiler, is linked instead of
+  compiled; `--no-prebuilt` (of `test`, `install`, `verify` and `release` too) compiles it.
 - `gyllir run [--output-dir <dir>] [-- args...]` — build then run the produced executable (an
   `--output-dir` is only read by gyllir when it comes first).
 - `gyllir install [target] [--release] [--prefix <dir>] [--dry-run]` — build, then install the
@@ -163,9 +167,11 @@ tools/install.sh --destdir /pkg   # stage the layout under a directory instead, 
   into `proofs/<target>/` to be committed, then build again without the proven ones. It refuses a
   release build that is missing or older than its sources, and compiles none. It needs brokkr 1.21.0
   or later, as `gyllir release` does.
-- `gyllir release [target] [--output-dir dir]` — build in release mode, run the unit tests in release
+- `gyllir release [target] [--output-dir dir] [--prebuilt dir]` — build in release mode, run the unit tests in release
   mode, then verify, the sub-packages of the path targets first, stopping at the first failure. With
   `--output-dir`, every final artifact goes into that directory, once everything is verified.
+  `--prebuilt` writes the libraries and their manifests, the assets to upload to the release of the
+  package for its dependents to link.
 
 ### Project configuration (`gyllir.toml`)
 

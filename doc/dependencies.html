@@ -228,6 +228,35 @@ lists what it does declare.</p>
 <p>On your side, each <a href="targets.html#selecting">target selects which dependencies it
 links</a> — and remember that a declared target links exactly the ones it lists.</p>
 
+<h2 id="prebuilt">Prebuilt libraries</h2>
+
+<p>A git dependency hosted on GitHub is not compiled when the release of its tag provides its library
+(<code>.a</code> or <code>.so</code>): Gyllir downloads that one and links it. Its sources are still
+checked out, your package compiles against them. The library is only used when its manifest, published
+next to it, says it was built:</p>
+
+<ul>
+    <li>from the very commit <code>gyllir.lock</code> pins, a tag moved since does not match,</li>
+    <li>by the same build of brokkr, for the same platform, with the same version identifiers and
+        flags,</li>
+    <li>against the same commits of its own dependencies,</li>
+    <li>in release mode, or in debug mode for a debug build, which uses a release library when there is
+        no debug one.</li>
+</ul>
+
+<p>Otherwise the dependency is compiled, as it is when the download fails, when its checkout was
+edited, or when its package runs commands after its build. <code>--no-prebuilt</code> compiles every
+dependency. What is downloaded is kept in the <a href="cli.html#cache">cache</a>, so a second build
+downloads nothing.</p>
+
+<p>To publish the libraries of a package, tag the commit, then run:</p>
+
+<pre><code>gyllir release --prebuilt assets
+gh release create 1.2.0 assets/*</code></pre>
+
+<p><code>$GYLLIR_PREBUILT_RELEASE_URL</code> names a mirror to download from instead, holding
+<code>&lt;repository&gt;/&lt;tag&gt;/&lt;asset&gt;</code>, whatever the host of the dependency.</p>
+
 <h2>Cycles</h2>
 
 <p>A dependency graph that comes back to a package already being resolved is rejected with a

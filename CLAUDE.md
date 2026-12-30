@@ -177,7 +177,7 @@ calls `run()`; every sub-command is dispatched and implemented from there.
     touches `[dependencies]`, which makes the run leave `gyllir.lock` alone.
   - `cache.yr` — `CachedItem`/`CacheIndex`: the `cache.toml` index of the gyllir cache
     (`cache-version`, one `[[item]]` per installed item: `path` relative to the cache, also its id
-    for `gyllir cache --rm`, `kind` — `compiler` or `wasi-sdk` —, `name`, `version`, `source`,
+    for `gyllir cache --rm`, `kind` — `compiler`, `wasi-sdk` or `prebuilt` —, `name`, `version`, `source`,
     `installed`).
   - `verify.yr` — `VerifySettings`, the `[verify]` table: `solver` (`z3`, `cvc5` or the path of one,
     the first of `__SOLVER_NAMES__` on PATH when unset), `theory` (`integers`, or `bitvectors`:
@@ -417,6 +417,21 @@ calls `run()`; every sub-command is dispatched and implemented from there.
     `tar --strip-components=1` into a hidden temp dir renamed to `<cache>/wasi-sdk/<version>/`,
     indexed as a `wasi-sdk` item. The manager then sets `WASI_SDK_PATH` in its own environment, which
     every brokkr it runs inherits (`SubProcess` takes no environment).
+  - `prebuilt.yr` — `PrebuiltInstaller`: the library of a git dependency taken from the GitHub release
+    of its tag (`$GYLLIR_PREBUILT_RELEASE_URL` for a mirror, `<url>/<repository>/<tag>/<asset>`)
+    instead of compiled. `builder.yr`'s `prebuilt` asks for it, after the pre commands and only when the
+    target would be compiled (`outdatedReason`), for a package `manager.yr`'s `originOf` places in the
+    checkout of a git dependency, on its commit and not edited. `find` tries the build cache
+    (`.target/<t>/prebuilt/<mode>/`, linked from there), then the gyllir cache
+    (`<cache>/prebuilt/<package>/<version>/<asset>-<commit>/`, a `prebuilt` item), then the release; a
+    debug build also takes a release library. Nothing there stops a build: what cannot be used is
+    compiled. `PrebuiltManifest::mismatch` (`config/prebuilt.yr`) decides: the commit, the version line of
+    the compiler (which names its commit, `compilerIdentity`), the platform, the version identifiers,
+    the flags, and the `<name>@<commit>` of the dependencies compiled against (`compiledAgainst`, read off
+    the include paths). `prebuiltRefusal` lists what is never published nor used: a post command, a local
+    dependency, a shared library linking another one. `gyllir release --prebuilt <dir>` publishes: the
+    builder records the libraries it writes (`recordLibrary`), `release.yr`'s `publish` writes each with its
+    manifest, refused with uncommitted changes.
   - `cache.yr` — `GyllirCache` (the cache root, `$GYLLIR_CACHE_DIR` or `~/.local/gyllir`, and the
     read/write of its index) and `RepoCache`, `gyllir cache` (list, `--rm <item>`, `--prune`, with
     a confirmation unless `-y`). Only indexed items are ever removed: the cache directory also

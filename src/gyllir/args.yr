@@ -702,6 +702,7 @@ pub class GyllirArgumentParser {
                            ~ repo::defaults::__GYLLIR_LOCK_FILENAME__ ~ " pins",
             )
             :.flag("offline", comments-> "resolve the dependencies without any network access (implies --locked)")
+            :.flag("no-prebuilt", comments-> "compile the dependencies whose release provides their library")
             :.flag("verbose", short-> "v", comments-> "verbose mode");
 
         let (rest, target) = self.extractTarget(args, copy ["j", "output-dir"]);
@@ -732,6 +733,7 @@ pub class GyllirArgumentParser {
                            ~ repo::defaults::__GYLLIR_LOCK_FILENAME__ ~ " pins",
             )
             :.flag("offline", comments-> "resolve the dependencies without any network access (implies --locked)")
+            :.flag("no-prebuilt", comments-> "compile the dependencies whose release provides their library")
             :.flag("verbose", short-> "v", comments-> "verbose mode");
 
         let (rest, target) = self.extractTarget(args, copy ["j"]);
@@ -761,15 +763,21 @@ pub class GyllirArgumentParser {
                 comments-> "the directory every final artifact is written to, once verified (default: the "
                            ~ "'output-dir' of each target)",
             )
+            :.option!{[c8]} (
+                "prebuilt",
+                comments-> "the directory the libraries are written to, with their manifests, as the assets of the "
+                           ~ "release of the package: a package depending on it links them instead of compiling it",
+            )
             :.flag(
                 "locked",
                 comments-> "fail if the dependency versions differ from the ones "
                            ~ repo::defaults::__GYLLIR_LOCK_FILENAME__ ~ " pins",
             )
             :.flag("offline", comments-> "resolve the dependencies without any network access (implies --locked)")
+            :.flag("no-prebuilt", comments-> "compile the dependencies whose release provides their library")
             :.flag("verbose", short-> "v", comments-> "verbose mode");
 
-        let (rest, target) = self.extractTarget(args, copy ["j", "output-dir"]);
+        let (rest, target) = self.extractTarget(args, copy ["j", "output-dir", "prebuilt"]);
         return ({
             self.withTarget(parser.parse(rest), target)
         } catch {
@@ -871,6 +879,7 @@ pub class GyllirArgumentParser {
                            ~ repo::defaults::__GYLLIR_LOCK_FILENAME__ ~ " pins",
             )
             :.flag("offline", comments-> "resolve the dependencies without any network access (implies --locked)")
+            :.flag("no-prebuilt", comments-> "compile the dependencies whose release provides their library")
             :.flag("verbose", short-> "v", comments-> "verbose mode");
 
         let (rest, target) = self.extractTarget(args, copy ["prefix", "j"]);
@@ -1073,6 +1082,7 @@ pub class GyllirArgumentParser {
                            ~ repo::defaults::__GYLLIR_LOCK_FILENAME__ ~ " pins",
             )
             :.flag("offline", comments-> "resolve the dependencies without any network access (implies --locked)")
+            :.flag("no-prebuilt", comments-> "compile the dependencies whose release provides their library")
             :.option!{i32} ("build-jobs", comments-> "number of parallel threads compiling the tests")
             :.option!{[c8]} ("env-file", comments-> "file of KEY=VALUE lines to set in the environment of the tests")
             :.option!{[c8]} (

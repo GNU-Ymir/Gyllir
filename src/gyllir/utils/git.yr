@@ -408,6 +408,50 @@ pub record GitManager {
     /**
      * @params:
      *    - sha: a commit
+     * @returns: the names of the local tags on that commit
+     * */
+    pub fn getTagsAt(self, sha: [c8])-> [[c8]]
+        throws GitError, FsError
+    {
+        self.linesOf(copy ["tag", "--points-at", sha])
+    }
+
+    /**
+     * @params:
+     *    - untracked: true to list the untracked files as well, the ignored ones left out
+     * @returns: the files of the repository differing from HEAD, as 'git status --porcelain' prints them
+     * */
+    pub fn getChanges(self, untracked: bool = true)-> [[c8]]
+        throws GitError, FsError
+    {
+        self.linesOf(copy [
+            "status",
+            "--porcelain",
+            if (untracked) { "--untracked-files=normal" } else { "--untracked-files=no" },
+        ])
+    }
+
+    /**
+     * @returns: the lines a git command prints
+     * */
+    prv fn linesOf(self, args: [[c8]])-> [[c8]]
+        throws GitError, FsError
+    {
+        let dmut proc = copy SubProcess("git", args, cwd-> self._cwd);
+        proc:.start();
+        let code = proc:.waitBlocking();
+        if (code != 0) {
+            throw copy GitError(GitErrorCode::UNKNOWN, self.readAll(alias proc.stderr));
+        }
+
+        let dmut tzer = Tokenizer!c8();
+        tzer:.insert("\n", isSkip-> true);
+        tzer.tokenizeWithoutSkips(self.readAll(alias proc.stdout))
+    }
+
+    /**
+     * @params:
+     *    - sha: a commit
      * @returns: true iif that commit is in the local repository, and can be checked out without
      *    talking to the remote
      * */

@@ -1,0 +1,283 @@
+in prebuilt;
+
+use std::config;
+
+/**
+ * The format of the manifest of a prebuilt library understood by this build of gyllir
+ * */
+pub def __PREBUILT_VERSION__ = 1u32;
+
+/**
+ * The builds a prebuilt library is made by
+ * */
+pub def __PREBUILT_DEBUG__   = "debug";
+pub def __PREBUILT_RELEASE__ = "release";
+
+/**
+ * What a prebuilt library was built from, and how: the manifest published next to it in the release of
+ * a package('gyllir release --prebuilt'), and the description of the library a build needs, which it is
+ * compared to. The commit says which sources it comes from, the rest whether it can be linked with
+ * what this machine compiles
+ * */
+pub record PrebuiltManifest {
+
+    // The package declaring the target, and its version
+    let mut _package: [c8] = "";
+    let mut _version: [c8] = "";
+
+    // The target the library is the artifact of, and its type
+    let mut _target: [c8] = "";
+    let mut _type: [c8]   = "";
+
+    // The kind of build, '__PREBUILT_DEBUG__' or '__PREBUILT_RELEASE__'
+    let mut _mode: [c8] = "";
+
+    // What it runs on: the triple of the target, or the system and the machine of the host
+    let mut _platform: [c8] = "";
+
+    // The version line of the compiler, its commit included
+    let mut _compiler: [c8] = "";
+
+    // The version identifiers and the flags the target is compiled with
+    let mut _versions: [[c8]] = [];
+    let mut _flags: [[c8]]    = [];
+
+    // The dependencies the target is compiled against, as '<name>@<commit>'
+    let mut _dependencies: [[c8]] = [];
+
+    // The commit of the package, and the sha256 of the library, "" in the description of a needed one
+    let mut _commit: [c8] = "";
+    let mut _sha256: [c8] = "";
+
+    pub self (
+        package: [c8],
+        version: [c8],
+        target: [c8],
+        type: [c8],
+        mode: [c8],
+        platform: [c8],
+        compiler: [c8],
+        versions: [[c8]] = [],
+        flags: [[c8]] = [],
+        dependencies: [[c8]] = [],
+        commit: [c8] = "",
+        sha256: [c8] = "",
+    )
+        with _package = package
+        , _version = version
+        , _target = target
+        , _type = type
+        , _mode = mode
+        , _platform = platform
+        , _compiler = compiler
+        , _versions = versions
+        , _flags = flags
+        , _dependencies = dependencies
+        , _commit = commit
+        , _sha256 = sha256
+    {}
+
+    /**
+     * Deserialize a manifest. An entry it does not know is ignored, a later gyllir may add some without
+     * changing the format
+     * @throws:
+     *    - AssertError: the format is another one, or an entry is missing or of the wrong type
+     * */
+    pub self (cfg: &Config)
+        throws AssertError
+    {
+        if let Ok(Int(value-> v)) = cfg["prebuilt-version"]? {
+            if (v != cast!i64(__PREBUILT_VERSION__)) {
+                throw copy AssertError("its 'prebuilt-version' is " ~ std::conv::to!{[c8]} (v)
+                                       ~ ", this build of gyllir only understands "
+                                       ~ std::conv::to!{[c8]} (__PREBUILT_VERSION__));
+            }
+        } else throw copy AssertError("its 'prebuilt-version' is missing");
+
+        self._package = readString(cfg, "package");
+        self._version = readString(cfg, "version");
+        self._target = readString(cfg, "target");
+        self._type = readString(cfg, "type");
+        self._mode = readString(cfg, "mode");
+        self._platform = readString(cfg, "platform");
+        self._compiler = readString(cfg, "compiler");
+        self._versions = readStrings(cfg, "versions");
+        self._flags = readStrings(cfg, "flags");
+        self._dependencies = readStrings(cfg, "dependencies");
+        self._commit = readString(cfg, "commit");
+        self._sha256 = readString(cfg, "sha256");
+    }
+
+    @field
+    pub fn package(self)-> [c8] {
+        self._package
+    }
+
+    @field
+    pub fn version(self)-> [c8] {
+        self._version
+    }
+
+    @field
+    pub fn target(self)-> [c8] {
+        self._target
+    }
+
+    @field
+    pub fn mode(self)-> [c8] {
+        self._mode
+    }
+
+    @field
+    pub fn dependencies(self)-> [[c8]] {
+        self._dependencies
+    }
+
+    @field
+    pub fn commit(self)-> [c8] {
+        self._commit
+    }
+
+    @field
+    pub fn sha256(self)-> [c8] {
+        self._sha256
+    }
+
+    /**
+     * @returns: the same library, of another kind of build
+     * */
+    pub fn withMode(self, mode: [c8])-> PrebuiltManifest {
+        let mut res = self;
+        res._mode = mode;
+        res
+    }
+
+    /**
+     * @returns: the same library, built from 'commit'
+     * */
+    pub fn withCommit(self, commit: [c8])-> PrebuiltManifest {
+        let mut res = self;
+        res._commit = commit;
+        res
+    }
+
+    /**
+     * @returns: the same library, whose file has the sha256 'sha256'
+     * */
+    pub fn withSha256(self, sha256: [c8])-> PrebuiltManifest {
+        let mut res = self;
+        res._sha256 = sha256;
+        res
+    }
+
+    /**
+     * @returns: the name of the files of the library in a release, without their extension. A release
+     *    holds one library per target, kind of build and platform
+     * */
+    pub fn assetName(self)-> [c8] {
+        safeName(self._package ~ "-" ~ self._target ~ "-" ~ self._mode ~ "-" ~ self._platform)
+    }
+
+    /**
+     * Compare a published library to the needed one
+     * @params:
+     *    - needed: the description of the library a build needs
+     * @returns: why it cannot be used in place of the needed one, none when it can
+     * */
+    pub fn mismatch(self, needed: PrebuiltManifest)-> ([c8])? {
+        if (self._commit != needed._commit) {
+            return ("it was built from the commit " ~ self._commit ~ " instead of " ~ needed._commit)?;
+        }
+
+        if (self._package != needed._package || self._target != needed._target || self._type != needed._type) {
+            return ("it is the " ~ self._type ~ " '" ~ self._target ~ "' of '" ~ self._package ~ "'")?;
+        }
+
+        if (self._mode != needed._mode || self._platform != needed._platform) {
+            return ("it is a " ~ self._mode ~ " build for " ~ self._platform)?;
+        }
+
+        if (self._compiler != needed._compiler) {
+            return ("it was built with " ~ self._compiler ~ " instead of " ~ needed._compiler)?;
+        }
+
+        // the version is among the version identifiers, unless the target turns that one off
+        if (self._versions != needed._versions || self._flags != needed._flags) {
+            return ("it was built with other version identifiers or flags")?;
+        }
+
+        // the needed one may list a dependency resolved for another package of the run
+        for d in self._dependencies {
+            let mut found = false;
+            for n in needed._dependencies if n == d { found = true; }
+            if (!found) { return ("it was built against " ~ d ~ ", which this build does not use")?; }
+        }
+
+        none
+    }
+
+    impl Serializable {
+        pub over serialize(self)-> &Config {
+            let dmut d = copy Dict();
+            d["prebuilt-version"] = copy Int(cast!i64(__PREBUILT_VERSION__));
+            d["package"] = copy Str(self._package);
+            d["version"] = copy Str(self._version);
+            d["target"] = copy Str(self._target);
+            d["type"] = copy Str(self._type);
+            d["mode"] = copy Str(self._mode);
+            d["platform"] = copy Str(self._platform);
+            d["compiler"] = copy Str(self._compiler);
+            d["versions"] = strings(self._versions);
+            d["flags"] = strings(self._flags);
+            d["dependencies"] = strings(self._dependencies);
+            d["commit"] = copy Str(self._commit);
+            d["sha256"] = copy Str(self._sha256);
+            d
+        }
+    }
+}
+
+/**
+ * @returns: 's', every character a file name of a release cannot hold replaced by a '.', which is what
+ *    GitHub renames an asset with
+ * */
+pub fn safeName(s: [c8])-> [c8] {
+    let mut res: [c8] = [];
+    for c in s {
+        let kept = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '-' || c == '_'
+                    || c == '.';
+        res ~= [if (kept) { c } else { '.' }];
+    }
+
+    res
+}
+
+fn strings(values: [[c8]])-> &Config {
+    let dmut res = copy Array();
+    for v in values { res:.push(copy Str(v)); }
+    res
+}
+
+fn readString(cfg: &Config, key: [c8])-> [c8]
+    throws AssertError
+{
+    if let Ok(Str(value-> v)) = cfg[key]? { return v; }
+    throw copy AssertError("its entry '" ~ key ~ "' is missing, or is not a string");
+}
+
+fn readStrings(cfg: &Config, key: [c8])-> [[c8]]
+    throws AssertError
+{
+    let mut res: [[c8]] = [];
+    if let Ok(a: &Array) = cfg[key]? {
+        for i in a[] {
+            if let Str(value-> v) = i {
+                res ~= [v];
+            } else throw copy AssertError("its entry '" ~ key ~ "' holds something else than strings");
+        }
+
+        return res;
+    }
+
+    throw copy AssertError("its entry '" ~ key ~ "' is missing, or is not an array");
+}

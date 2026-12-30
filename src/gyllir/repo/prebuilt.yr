@@ -1,0 +1,373 @@
+in prebuilt;
+
+use gyllir::{config::_, config::cache, repo::_};
+use gyllir::utils::git;
+
+use std::{config, fs, syntax};
+use std::algorithm::searching;
+use std::time;
+use std::time::date;
+
+/**
+ * Where a dependency was resolved from: what its prebuilt libraries are looked up with
+ * */
+pub record PrebuiltOrigin {
+
+    // The root directory of its checkout
+    let _dir: Path;
+
+    // The remote it was cloned from
+    let _remote: [c8];
+
+    // The version it was resolved at, and its commit, "" for a local dependency
+    let _version: Version;
+    let _commit: [c8];
+
+    pub self (dir: Path, remote: [c8], version: Version, commit: [c8])
+        with _dir = dir
+        , _remote = remote
+        , _version = version
+        , _commit = commit
+    {}
+
+    @field
+    pub fn dir(self)-> Path {
+        self._dir
+    }
+
+    @field
+    pub fn remote(self)-> [c8] {
+        self._remote
+    }
+
+    @field
+    pub fn version(self)-> Version {
+        self._version
+    }
+
+    @field
+    pub fn commit(self)-> [c8] {
+        self._commit
+    }
+}
+
+/**
+ * Finds the prebuilt libraries of the git dependencies: the ones the release of their tag provides,
+ * built from the very commit they are resolved at, with the compiler and the options of the run.
+ * They are kept in the gyllir cache, as '<cache>/prebuilt/<package>/<version>/<asset>-<commit>/', and
+ * copied into the build cache of the target, where they are linked from.
+ *
+ * Nothing here stops a build: a library that cannot be found, downloaded or used is compiled.
+ * */
+pub record PrebuiltInstaller {
+
+    // The cache the libraries are installed into
+    let _cache: GyllirCache;
+
+    // Where the releases are downloaded from in place of the host of each remote, as
+    // '<mirror>/<repository>/<tag>/<asset>', "" for the host
+    let _mirror: [c8];
+
+    pub self (
+        cache: GyllirCache = GyllirCache(),
+        mirror: [c8] = defaults::envValue(defaults::__PREBUILT_RELEASE_ENV_VAR__),
+    )
+        with _cache = cache
+        , _mirror = mirror
+    {}
+
+    /**
+     * Find the library of a target
+     * @params:
+     *    - origin: where its package was resolved from
+     *    - needed: the library, its commit being the one of 'origin'
+     *    - file: the name of the artifact of the target
+     *    - dir: the directory of the build cache of the target the library is copied into
+     *    - offline: true to look in the caches only
+     * @returns: the library, none when it has to be compiled
+     * */
+    pub fn find(
+        self,
+        origin: PrebuiltOrigin,
+        needed: PrebuiltManifest,
+        file: [c8],
+        dir: Path,
+        offline: bool,
+    )-> (Path)? {
+        // a release library links into a debug program, not the other way around
+        let mut candidates = copy [needed];
+        if (needed.mode == __PREBUILT_DEBUG__) { candidates ~= [needed.withMode(__PREBUILT_RELEASE__)]; }
+
+        for c in candidates {
+            if (isUsable(dir.push(c.mode), file, c)) { return self.used(origin, c, dir.push(c.mode).push(file)); }
+        }
+
+        for c in candidates {
+            let cached = self._cache.root.push(itemPath(c));
+            if (isUsable(cached, file, c)) { return self.place(origin, c, cached, dir.push(c.mode), file); }
+        }
+
+        if (offline) { return none; }
+
+        let base = self.releaseUrl(origin);
+        if (base == "") { return none; }
+
+        {
+            for c in candidates {
+                if (self.download(base, c, file)) {
+                    return self.place(origin, c, self._cache.root.push(itemPath(c)), dir.push(c.mode), file);
+                }
+            }
+
+            utils::log::info("Resolving", "no ", describe(needed), " to use in its release, it is compiled");
+        } catch {
+            // an unreachable host is not asked again for the other build
+            a: &AssertError => { warnUnused(needed, a.msg); }
+            e: &FsError     => { warnUnused(needed, e.msg); }
+        }
+
+        none
+    }
+
+    /**
+     * @returns: where the assets of the release of a dependency are, "" when there is no release to look
+     *    into: no tag of its version is on its commit, or its remote is no host whose releases are known
+     * */
+    pub fn releaseUrl(self, origin: PrebuiltOrigin)-> [c8] {
+        if (!origin.version.isNumbered()) { return ""; }
+
+        let repository = if (self._mirror != "") {
+            self._mirror ~ "/" ~ repositoryName(origin.remote)
+        } else {
+            let path = githubRepository(origin.remote);
+            if (path == "") { return ""; }
+            "https://github.com/" ~ path ~ "/releases/download"
+        };
+
+        for tag in GitManager(cwd-> origin.dir).getTagsAt(origin.commit) if Version(tag) == origin.version {
+            return repository ~ "/" ~ tag;
+        }
+
+        ""
+    } catch {
+        _ => { "" }
+    }
+
+    /**
+     * Download a library into the gyllir cache
+     * @returns: false when the release provides none that can be used
+     * @throws:
+     *    - AssertError: what the release provides could not be downloaded, or is broken
+     * */
+    prv fn download(self, base: [c8], needed: PrebuiltManifest, file: [c8])-> bool
+        throws AssertError, FsError
+    {
+        let what   = describe(needed);
+        let url    = base ~ "/" ~ needed.assetName();
+        let parent = self._cache.root.push(defaults::__CACHE_PREBUILT_DIR__);
+        fs::createDir(parent, recursive-> true)?;
+        let tmp = fs::tempDirectory(root-> parent, prefix-> ".");
+        {
+            let root = tmp.push("root");
+            fs::createDir(root);
+
+            let manifestUrl = url ~ "." ~ defaults::__TOML_EXTENSION__;
+            let manifest    = root.push(defaults::__PREBUILT_MANIFEST__);
+            let (code, err) = runCaptured(
+                "curl",
+                copy ["-fsSL", "--connect-timeout", "10", "-o", manifest.toStr(), manifestUrl],
+            );
+
+            // 22: the server answered it has none, 37: there is no such file
+            if (code == 22 || code == 37) { return false; }
+            if (code != 0) {
+                throw copy AssertError("could not download " ~ manifestUrl ~ ": " ~ utils::errors::singleLine(err));
+            }
+
+            let found = readManifest(manifest);
+            if let Ok(reason) = found.mismatch(needed) {
+                utils::log::info("Skipping", what, ", ", reason);
+                return false;
+            }
+
+            let libraryUrl   = url ~ "." ~ Path(file).extension();
+            let (_, headers) = runCaptured("curl", copy ["-fsSIL", "--connect-timeout", "10", libraryUrl]);
+            downloadFile(what, libraryUrl, contentLength(headers), root.push(file));
+            checkSha256(what, root.push(file), found.sha256);
+
+            let dir = self._cache.root.push(itemPath(needed));
+            fs::createDir(dir.parent(), recursive-> true)?;
+            if (fs::isDir(dir)) { fs::removeDir(dir, recursive-> true); }
+            fs::rename(root, dir);
+
+            self._cache.add(CachedItem(
+                itemPath(needed),
+                __PREBUILT_ITEM_KIND__,
+                needed.package,
+                needed.version,
+                source-> libraryUrl,
+                installed-> DateTime(Instant::now()).format(fmt-> "%Y-%m-%d %H:%M"),
+            ));
+        } exit {
+            fs::removeDir(tmp, recursive-> true)?;
+        }
+
+        true
+    }
+
+    /**
+     * Copy a library of the gyllir cache into the build cache of its target, so that what links it
+     * outlives the cache
+     * @returns: the copy, none when it could not be written
+     * */
+    prv fn place(self, origin: PrebuiltOrigin, m: PrebuiltManifest, from: Path, to: Path, file: [c8])-> (Path)? {
+        if (fs::isDir(to)) { fs::removeDir(to, recursive-> true); }
+        fs::createDir(to, recursive-> true);
+        fs::copyFile(from.push(file), to.push(file));
+
+        // last: a copy without its manifest is made again
+        fs::copyFile(from.push(defaults::__PREBUILT_MANIFEST__), to.push(defaults::__PREBUILT_MANIFEST__));
+        self.used(origin, m, to.push(file))
+    } catch {
+        e => {
+            utils::log::warn("Warning", "could not copy ", describe(m), " into '", to.toStr(), "': ", e);
+            none
+        }
+    }
+
+    prv fn used(self, origin: PrebuiltOrigin, m: PrebuiltManifest, library: Path)-> (Path)? {
+        utils::log::info("Using", describe(m), ", built from ", origin.commit);
+        (library)?
+    }
+}
+
+/**
+ * A library built by this run, with what is published about it
+ * */
+pub record BuiltLibrary {
+
+    // Its description, without its commit nor its sha256
+    let _manifest: PrebuiltManifest;
+
+    // The file
+    let _file: Path;
+
+    // Why it cannot be published, "" when it can
+    let _refusal: [c8];
+
+    pub self (manifest: PrebuiltManifest, file: Path, refusal: [c8])
+        with _manifest = manifest
+        , _file = file
+        , _refusal = refusal
+    {}
+
+    @field
+    pub fn refusal(self)-> [c8] {
+        self._refusal
+    }
+
+    /**
+     * Write the library and its manifest as the assets of a release
+     * @params:
+     *    - commit: the commit it was built from
+     *    - dir: the directory they are written to
+     * */
+    pub fn publish(self, commit: [c8], dir: Path)
+        throws FsError
+    {
+        let manifest = self._manifest.withCommit(commit).withSha256(sha256Of(self._file));
+        let name     = manifest.assetName();
+        fs::createDir(dir, recursive-> true)?;
+
+        let library = dir.push(name ~ "." ~ self._file.extension());
+        if (fs::isFile(library)) { fs::removeFile(library); }
+        fs::copyFile(self._file, library);
+        fs::writeFile(
+            dir.push(name ~ "." ~ defaults::__TOML_EXTENSION__),
+            std::config::toml::dump(manifest.serialize()),
+        );
+
+        utils::log::info("Produced", "release assets ", dir.push(name).toStr(), ".{", self._file.extension(), ",toml}");
+    }
+}
+
+/**
+ * @returns: the path of the cache item a library is installed as
+ * */
+fn itemPath(m: PrebuiltManifest)-> [c8] {
+    let commit = if (m.commit.len > 12us) { m.commit[0us .. 12us] } else { m.commit };
+    defaults::__CACHE_PREBUILT_DIR__ ~ "/" ~ safeName(m.package) ~ "/" ~ safeName(m.version) ~ "/" ~ m.assetName() ~ "-"
+    ~ commit
+}
+
+/**
+ * @returns: true iif 'dir' holds the needed library
+ * */
+fn isUsable(dir: Path, file: [c8], needed: PrebuiltManifest)-> bool {
+    let manifest = dir.push(defaults::__PREBUILT_MANIFEST__);
+    if (!fs::isFile(manifest) || !fs::isFile(dir.push(file))) { return false; }
+
+    if let Ok(_) = readManifest(manifest).mismatch(needed) { false } else { true }
+} catch {
+    _ => { false }
+}
+
+fn readManifest(file: Path)-> PrebuiltManifest
+    throws AssertError, FsError
+{
+    PrebuiltManifest(std::config::toml::parse(fs::readFile(file)))
+} catch {
+    s: &SyntaxError => { throw copy AssertError("its manifest is not valid TOML: " ~ s.msg); }
+    a: &AssertError => { throw copy AssertError("its manifest does not read: " ~ a.msg); }
+    e: &FsError     => throw e;
+}
+
+fn describe(m: PrebuiltManifest)-> [c8] {
+    "prebuilt " ~ m.mode ~ " library '" ~ m.target ~ "' of " ~ m.package ~ " v" ~ m.version
+}
+
+fn warnUnused(m: PrebuiltManifest, reason: [c8]) {
+    utils::log::warn("Warning", describe(m), " is not used, it is compiled: ", reason);
+}
+
+/**
+ * @params:
+ *    - remote: the url of a git repository
+ * @returns: its '<owner>/<name>' on GitHub, "" when it is hosted elsewhere
+ * */
+pub fn githubRepository(remote: [c8])-> [c8] {
+    let prefixes = [
+        "https://github.com/"s8,
+        "http://github.com/"s8,
+        "git@github.com:"s8,
+        "ssh://git@github.com/"s8,
+        "git://github.com/"s8,
+    ];
+    for p in prefixes if startsWith(remote, p) {
+        let path        = withoutGitSuffix(remote[p.len .. $]);
+        let mut slashes = 0us;
+        for c in path if c == '/' { slashes += 1us; }
+        if (slashes == 1us && path[0] != '/' && path[$ - 1us] != '/') { return path; }
+    }
+
+    ""
+}
+
+/**
+ * @returns: the name of the repository at 'remote', the last component of its url
+ * */
+pub fn repositoryName(remote: [c8])-> [c8] {
+    let path      = withoutGitSuffix(remote);
+    let mut start = 0us;
+    for i, c in path if c == '/' || c == ':' { start = i + 1us; }
+
+    path[start .. $]
+}
+
+fn withoutGitSuffix(url: [c8])-> [c8] {
+    let mut end = url.len;
+    while end > 0us && url[end - 1us] == '/' { end -= 1us; }
+    if (end > 4us && url[end - 4us .. end] == ".git") { end -= 4us; }
+
+    url[0us .. end]
+}

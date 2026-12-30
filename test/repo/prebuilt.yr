@@ -1,0 +1,433 @@
+/**
+ * The libraries of the releases of the git dependencies: published by a build of the dependency into a
+ * directory laid out as a mirror, then used by a package depending on it
+ * */
+use ::repo::{fixture, solver, verifier};
+
+use gyllir::{config::_, utils::_};
+use gyllir::repo::{cache, defaults, manager, prebuilt, release};
+
+use std::{concurrency, fs, io};
+use std::config;
+use std::config::{json, toml};
+
+/**
+ * @returns: true iif the compiler on PATH names its commit, which the prebuilt libraries need
+ * */
+fn compilerNamesItsCommit(test: [c8])-> bool {
+    let dmut mgr = copy GyllirManager(copy ["gyllir", "build"]);
+    if (mgr:.compilerIdentity(__TEST_COMPILER__) != "") { return true; }
+
+    eprintln("skipped ", test, ": the brokkr on PATH does not name its commit");
+    false
+}
+
+/**
+ * The configuration of the library 'mylib', whose target is of type 'type'
+ * */
+fn mkLibConfig(type: [c8])-> GyllirPackageConfiguration
+    throws AssertError
+{
+    let dmut target = copy Dict();
+    target["type"] = copy Str(type);
+    target["package-root"] = copy Str("__lib__");
+    target["tests"] = copy Bool(false);
+
+    let dmut targets = copy Dict();
+    targets["mylib"] = target;
+    mkTargetsConfig("mylib", targets)
+}
+
+/**
+ * A library released as 1.0.0
+ * @returns: its repository
+ * */
+fn mkReleasedLibrary(type: [c8] = "library")-> Path
+    throws FsError, AssertError, GitError
+{
+    let lib = mkLibraryProject();
+    writeToml(lib, mkLibConfig(type));
+    writeSource(lib.push(".gitignore"), "/.target\n/.deps\n*.a\n*.so\n");
+    gitInit(lib);
+    commitAndTag(lib, "1.0.0");
+    lib
+}
+
+/**
+ * An executable exiting with 42, the value of the library 'mylib' it depends on
+ * @returns: its directory, and its configuration
+ * */
+fn mkDependent(lib: Path)-> (Path, GyllirPackageConfiguration)
+    throws FsError, AssertError
+{
+    let app = fs::tempDirectory(prefix-> "gyllir_it_dependent_");
+    writeSource(
+        app.push("src").push("main.yr"),
+        "use __lib__;\n\nfn main()-> i32 {\n    __lib__::root()\n}\n",
+    );
+
+    let dmut url = copy Dict();
+    url["git"] = copy Str(lib.toStr());
+
+    let dmut links = copy Array();
+    links:.push(copy Str("mylib"));
+
+    let dmut dep = copy Dict();
+    dep["version"] = copy Str(">=1.0.0");
+    dep["url"] = url;
+    dep["link-targets"] = links;
+
+    let dmut deps = copy Dict();
+    deps["mylib"] = dep;
+
+    let dmut cfg = copy Dict();
+    cfg["name"] = copy Str("myapp");
+    cfg["license"] = copy Str("MIT");
+    cfg["description"] = copy Str("d");
+    cfg["type"] = copy Str("executable");
+    cfg["version"] = copy Str("1.0.0");
+    cfg["compiler"] = json #{"bin" : "brokkr"};
+    cfg["dependencies"] = deps;
+    (app, GyllirPackageConfiguration(cfg))
+}
+
+/**
+ * Build the library in a clone of its own, and publish it as the assets of its release
+ * @params:
+ *    - release: false to publish a debug build
+ * @returns: the mirror the release is in, and the directory of its assets
+ * */
+fn publish(lib: Path, release: bool = true)-> (Path, Path)
+    throws FsError, AssertError, GitError, RecursiveDependency
+{
+    let mirror = fs::tempDirectory(prefix-> "gyllir_it_mirror_");
+    let assets = mirror.push(repositoryName(lib.toStr())).push("1.0.0");
+
+    let dmut mgr = copy GyllirManager(copy ["gyllir", "build"]);
+    mgr:.publishPrebuilt();
+    let args = if (release) { mkBuildArgs(flags-> copy ["release"]) } else { mkBuildArgs() };
+    mgr:.buildTargets(lib, args, mgr:.loadToml(lib), copy ["mylib" => ()]);
+    if let Ok(l) = mgr.builtLibrary(lib, "mylib") {
+        assert(l.refusal == "", "the library should be publishable: " ~ l.refusal);
+        l.publish(GitManager(cwd-> lib).getCommitSha(), assets);
+    } else assert(false, "the library should be recorded");
+
+    (mirror, assets)
+}
+
+/**
+ * Build a package, the releases being downloaded from 'mirror' into the cache 'cacheDir'
+ * */
+fn buildFrom(app: Path, cfg: GyllirPackageConfiguration, mirror: Path, cacheDir: Path, flags: [[c8]] = [])
+    throws AssertError, RecursiveDependency
+{
+    let dmut mgr = copy GyllirManager(
+        copy ["gyllir", "build"],
+        prebuiltInstaller-> PrebuiltInstaller(
+            cache-> GyllirCache(root-> cacheDir),
+            mirror-> "file://" ~ mirror.toStr(),
+        ),
+    );
+    let args = mkBuildArgs(flags-> flags);
+    mgr:.loadLock(app, args, cfg);
+    mgr:.buildTargets(app, args, cfg, mgr.selectTargets(cfg, args));
+    mgr.writeLock(app, cfg);
+}
+
+/**
+ * @returns: true iif the dependency was compiled, in one kind of build or the other
+ * */
+fn wasCompiled(app: Path)-> bool {
+    let dep = app.push(defaults::__DEPENCY_DIR__).push("mylib");
+    hasCacheFile(dep, "mylib", defaults::__CACHE_DEBUG_DIR__, cachedLibFile("mylib"))
+    || hasCacheFile(dep, "mylib", defaults::__CACHE_RELEASE_DIR__, cachedLibFile("mylib"))
+}
+
+/**
+ * @returns: the exit code of the executable of a package
+ * */
+fn exitCodeOf(app: Path)-> i32 {
+    let dmut proc = copy SubProcess(app.push("myapp").toStr(), []);
+    proc:.start();
+    proc:.waitBlocking()
+} catch {
+    _ => { -1 }
+}
+
+/**
+ * Replace a text of the published manifest
+ * */
+fn editManifest(assets: Path, key: [c8], value: [c8])
+    throws FsError, AssertError
+{
+    let file = assets.push("mylib-mylib-release-" ~ (copy GyllirManager(copy ["gyllir", "build"])):.hostPlatform()
+                           ~ ".toml");
+    let cfg = {
+        toml::parse(fs::readFile(file))
+    } catch {
+        e: &FsError => throw e;
+        _           => { throw copy AssertError("the manifest should be valid TOML"); }
+    };
+
+    fs::writeFile(file, toml::dump(withEntry(cfg, key, copy Str(value))));
+}
+
+__test prebuilt_repository_of_remotes {
+    // The releases of a GitHub repository are found from any of its urls, nothing is looked for elsewhere
+    for r in [
+        "https://github.com/GNU-Ymir/heimdall.git"s8,
+        "https://github.com/GNU-Ymir/heimdall/"s8,
+        "git@github.com:GNU-Ymir/heimdall.git"s8,
+        "ssh://git@github.com/GNU-Ymir/heimdall"s8,
+    ] {
+        assert(githubRepository(r) == "GNU-Ymir/heimdall", "unexpected repository of " ~ r);
+        assert(repositoryName(r) == "heimdall", "unexpected name of " ~ r);
+    }
+
+    for r in ["https://gitlab.com/a/b.git"s8, "/home/me/b"s8, "https://github.com/a"s8, "https://github.com/a/b/c"s8] {
+        assert(githubRepository(r) == "", "there should be no release of " ~ r);
+    }
+}
+
+__test prebuilt_library_replaces_the_compilation {
+    // A library matching the locked commit is linked, by a release build and by a debug one, and none of
+    // its modules is compiled. It is downloaded once: a second build, and another package, work without
+    // the release
+    if (!compilerNamesItsCommit("prebuilt_library_replaces_the_compilation")) { return; }
+
+    let lib         = mkReleasedLibrary();
+    let (mirror, _) = publish(lib);
+    let cacheDir    = fs::tempDirectory(prefix-> "gyllir_it_cache_");
+
+    let (app, cfg) = mkDependent(lib);
+    buildFrom(app, cfg, mirror, cacheDir);
+    assert(!wasCompiled(app), "the dependency should not be compiled");
+    assert(exitCodeOf(app) == 42, "the executable should run the code of the prebuilt library");
+    assert(lockedPackage(app, "mylib").sha == GitManager(cwd-> lib).getCommitSha(), "the commit should be locked");
+
+    let items = GyllirCache(root-> cacheDir).load()[];
+    assert(items.len == 1us && items[0].kind == "prebuilt" && items[0].name == "mylib", "it should be indexed");
+    assert(GyllirCache(root-> cacheDir).partialInstalls().len == 0us, "nothing temporary should be left");
+
+    fs::removeDir(mirror, recursive-> true);
+    buildFrom(app, cfg, mirror, cacheDir, flags-> copy ["release"]);
+    assert(!wasCompiled(app), "the release build should use the same library");
+
+    let (other, _) = mkDependent(lib);
+    buildFrom(other, cfg, mirror, cacheDir);
+    assert(!wasCompiled(other), "the library should come from the cache");
+
+    // what is linked outlives the cache
+    fs::removeDir(cacheDir, recursive-> true);
+    buildFrom(app, cfg, mirror, cacheDir, flags-> copy ["offline"]);
+    assert(!wasCompiled(app) && exitCodeOf(app) == 42, "the copy of the build cache should be used");
+}
+
+__test prebuilt_debug_library_is_not_released {
+    // A debug library is not linked by a release build
+    if (!compilerNamesItsCommit("prebuilt_debug_library_is_not_released")) { return; }
+
+    let lib         = mkReleasedLibrary();
+    let (mirror, _) = publish(lib, release-> false);
+    let cacheDir    = fs::tempDirectory(prefix-> "gyllir_it_cache_");
+    let (app, cfg)  = mkDependent(lib);
+
+    buildFrom(app, cfg, mirror, cacheDir);
+    assert(!wasCompiled(app), "the debug build should use it");
+
+    buildFrom(app, cfg, mirror, cacheDir, flags-> copy ["release"]);
+    assert(wasCompiled(app), "the release build should compile the dependency");
+}
+
+__test prebuilt_shared_library {
+    // A shared library is linked, and found at run time
+    if (!compilerNamesItsCommit("prebuilt_shared_library")) { return; }
+
+    let lib         = mkReleasedLibrary(type-> "shared");
+    let (mirror, _) = publish(lib);
+    let (app, cfg)  = mkDependent(lib);
+    buildFrom(app, cfg, mirror, fs::tempDirectory(prefix-> "gyllir_it_cache_"));
+
+    assert(!wasCompiled(app), "the dependency should not be compiled");
+    assert(exitCodeOf(app) == 42, "the executable should find the shared library");
+}
+
+__test no_prebuilt_compiles_the_dependency {
+    // '--no-prebuilt' compiles even when the release matches and is already in the cache, and what it
+    // compiled is then used as it is
+    if (!compilerNamesItsCommit("no_prebuilt_compiles_the_dependency")) { return; }
+
+    let lib         = mkReleasedLibrary();
+    let (mirror, _) = publish(lib);
+    let cacheDir    = fs::tempDirectory(prefix-> "gyllir_it_cache_");
+    let (app, cfg)  = mkDependent(lib);
+    buildFrom(app, cfg, mirror, cacheDir);
+
+    buildFrom(app, cfg, mirror, cacheDir, flags-> copy ["no-prebuilt"]);
+    assert(wasCompiled(app) && exitCodeOf(app) == 42, "the dependency should be compiled");
+
+    let archive = app.push(defaults::__DEPENCY_DIR__).push("mylib").push(libFile("mylib"));
+    assert(fs::isFile(archive), "the archive should be the one of the compilation");
+}
+
+__test prebuilt_library_that_does_not_match_is_compiled {
+    // A release built from another commit or by another compiler, or whose file is not the one of its
+    // manifest, is compiled, and leaves nothing in the cache
+    if (!compilerNamesItsCommit("prebuilt_library_that_does_not_match_is_compiled")) { return; }
+
+    let lib = mkReleasedLibrary();
+    for edit in [("commit"s8, "0000"s8), ("compiler"s8, "brokkr 0.0.0 (none)"s8), ("sha256"s8, "00"s8)] {
+        let (mirror, assets) = publish(lib);
+        editManifest(assets, edit._0, edit._1);
+
+        let cacheDir   = fs::tempDirectory(prefix-> "gyllir_it_cache_");
+        let (app, cfg) = mkDependent(lib);
+        buildFrom(app, cfg, mirror, cacheDir);
+        assert(wasCompiled(app) && exitCodeOf(app) == 42, "another " ~ edit._0 ~ " should be compiled");
+        assert(GyllirCache(root-> cacheDir).load()[].len == 0us, "nothing should be cached for " ~ edit._0);
+    }
+}
+
+__test prebuilt_library_is_not_used_for_an_edited_checkout {
+    // The checkout is no longer the sources of its commit
+    if (!compilerNamesItsCommit("prebuilt_library_is_not_used_for_an_edited_checkout")) { return; }
+
+    let lib         = mkReleasedLibrary();
+    let (mirror, _) = publish(lib);
+    let cacheDir    = fs::tempDirectory(prefix-> "gyllir_it_cache_");
+    let (app, cfg)  = mkDependent(lib);
+    buildFrom(app, cfg, mirror, cacheDir);
+
+    writeSource(
+        app.push(defaults::__DEPENCY_DIR__).push("mylib").push("src").push("__lib__.yr"),
+        "pub mod .helper;\n\npub fn root()-> i32 {\n    43\n}\n",
+    );
+    buildFrom(app, cfg, mirror, cacheDir);
+    assert(exitCodeOf(app) == 43, "the edited sources should be compiled");
+}
+
+__test prebuilt_library_against_a_local_dependency_is_refused {
+    // The sources of a local dependency are named by no commit: what is built against one is not
+    // published
+    let sub = mkLibraryProject(suffix-> "sub");
+    writeToml(sub, mkConfig("mysub", "library"));
+    gitInit(sub);
+
+    let lib      = mkLibraryProject();
+    let cfg      = mkConfigWithDependency("mylib", "library", "mysub", sub);
+    let dmut mgr = copy GyllirManager(copy ["gyllir", "build"]);
+    mgr:.publishPrebuilt();
+    mgr:.buildTargets(lib, mkBuildArgs(), cfg, copy ["mylib" => ()]);
+    if let Ok(l) = mgr.builtLibrary(lib, "mylib") {
+        assert(l.refusal == "it is built against the local dependency mysub", "unexpected refusal: " ~ l.refusal);
+    } else assert(false, "the library should be recorded");
+}
+
+__test prebuilt_library_of_a_sub_package {
+    // The library of a path target of the dependency comes from the release of the dependency too
+    if (!compilerNamesItsCommit("prebuilt_library_of_a_sub_package")) { return; }
+
+    let lib  = mkReleasedLibrary();
+    let core = lib.push("core");
+    writeSource(core.push("src").push("engine.yr"), "in engine;\n\npub fn value()-> i32 {\n    42\n}\n");
+    writeSource(
+        core.push(defaults::__GYLLIR_CONFIG_FILENAME__),
+        "name = \"core\"\nlicense = \"MIT\"\ndescription = \"d\"\nversion = \"3.0.0\"\n[targets.engine]\n"
+        ~ "type = \"library\"\ntests = false\n",
+    );
+    writeSource(
+        lib.push("src").push("__lib__.yr"),
+        "use engine;\n\npub fn root()-> i32 {\n    engine::value()\n}\n",
+    );
+    writeToml(lib, mkTargetsConfig("mylib", json #{
+        "core" : {"path" : "core"},
+        "mylib" : {"type" : "library", "package-root" : "__lib__", "tests" : false, "targets" : ["core"]}
+    }));
+
+    let git = GitManager(cwd-> lib);
+    git.add(lib.push("."));
+    git.commit("the sub-package");
+    git.deleteTag("1.0.0");
+    git.createTag("1.0.0");
+
+    let (mirror, assets) = publish(lib);
+    let dmut mgr         = copy GyllirManager(copy ["gyllir", "build"]);
+    mgr:.publishPrebuilt();
+    mgr:.buildTargets(
+        core,
+        mkBuildArgs(flags-> copy ["release"]),
+        withCompilerTable(readToml(core), json #{"bin" : "brokkr"}),
+        copy ["engine" => ()],
+    );
+    if let Ok(l) = mgr.builtLibrary(core, "engine") {
+        l.publish(git.getCommitSha(), assets);
+    } else assert(false, "the library of the sub-package should be recorded");
+
+    let (app, cfg) = mkDependent(lib);
+    buildFrom(app, cfg, mirror, fs::tempDirectory(prefix-> "gyllir_it_cache_"));
+
+    let checkout = app.push(defaults::__DEPENCY_DIR__).push("mylib").push("core");
+    assert(!wasCompiled(app), "the dependency should not be compiled");
+    assert(
+        !hasCacheFile(checkout, "engine", defaults::__CACHE_DEBUG_DIR__, cachedLibFile("engine")),
+        "its sub-package should not be compiled either",
+    );
+    assert(exitCodeOf(app) == 42, "the executable should run the code of both libraries");
+}
+
+__test release_refuses_to_publish_uncommitted_changes {
+    // A published library is the one of a commit
+    let lib = mkReleasedLibrary();
+    writeSource(lib.push("src").push("added.yr"), "pub fn added() {}\n");
+
+    let dmut mgr = copy GyllirManager(copy ["gyllir", "release"]);
+    let cfg      = mkLibConfig("library");
+    let mut msg  = "";
+    {
+        RepoReleaser(
+            lib,
+            mkBuildArgs(flags-> copy ["release"]),
+            cfg,
+            copy ["mylib" => ()],
+            prebuiltDir-> lib.push("assets").toStr(),
+        ).plan(alias mgr);
+    } catch {
+        a: &AssertError => { msg = a.msg; }
+    }
+
+    assert(
+        msg
+        == "a published library is the one of a commit, but 'mylib' has changes that are not committed: "
+           ~ "?? src/added.yr",
+        "unexpected error: " ~ msg,
+    );
+}
+
+__test release_publishes_a_library_its_dependents_use {
+    // What 'gyllir release --prebuilt' writes is what a package depending on the library downloads
+    if (!compilerNamesItsCommit("release_publishes_a_library_its_dependents_use")) { return; }
+    if (!compilerWritesQueries("release_publishes_a_library_its_dependents_use")) { return; }
+
+    let lib    = mkReleasedLibrary();
+    let mirror = fs::tempDirectory(prefix-> "gyllir_it_mirror_");
+    let assets = mirror.push(repositoryName(lib.toStr())).push("1.0.0");
+
+    let table = toml::parse(toml::dump(mkLibConfig("library").serialize()) ~ "\n[verify]\nsolver = \""
+                            ~ mkFakeSolver("unsat").toStr() ~ "\"\n");
+    let cfg      = GyllirPackageConfiguration(table);
+    let dmut mgr = copy GyllirManager(copy ["gyllir", "release"]);
+    let releaser = RepoReleaser(
+        lib,
+        mkBuildArgs(flags-> copy ["release"]),
+        cfg,
+        copy ["mylib" => ()],
+        prebuiltDir-> assets.toStr(),
+    );
+    let packages = releaser.plan(alias mgr);
+    releaser.build(alias mgr);
+    releaser.finish(alias mgr, packages);
+
+    let (app, appCfg) = mkDependent(lib);
+    buildFrom(app, appCfg, mirror, fs::tempDirectory(prefix-> "gyllir_it_cache_"));
+    assert(!wasCompiled(app) && exitCodeOf(app) == 42, "the released library should be used");
+}

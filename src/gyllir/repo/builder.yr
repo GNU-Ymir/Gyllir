@@ -148,6 +148,10 @@ pub record RepoBuilder {
         }
 
         self.runCommands(alias context, post-> false);
+        if let Ok((root, libs)) = self.prebuilt(alias context, includes, links, provided) {
+            return (context.uniquePaths(includes ~ [root]), context.uniquePaths(libs));
+        }
+
         // an executable is one program, whose object only has to generate the code it uses, unless a
         // shared library it links may call back into its symbols(see 'exports')
         let wholeProgram = self._target.type.isExecutable() && !self._forUnitTest && !self._target.exports
@@ -183,7 +187,124 @@ pub record RepoBuilder {
         let finalLinks = self.finalizeBuild(alias context, cacheDir, links, provided, cObjects);
         self.runCommands(alias context, post-> true);
 
+        if (self.producesLibrary() && context.publishesPrebuilt) {
+            context:.recordLibrary(
+                self._cwd,
+                self._target.name,
+                BuiltLibrary(
+                    self.libraryManifest(alias context, includes),
+                    self._target.artifactPath(self._cwd, self.libraryFile()),
+                    self.prebuiltRefusal(context, includes, links, provided),
+                ),
+            );
+        }
+
         return (context.uniquePaths(includes ~ [srcPath]), context.uniquePaths(finalLinks));
+    }
+
+    /**
+     * @returns: true iif the build writes the library of the target
+     * */
+    prv fn producesLibrary(self)-> bool {
+        !self._forUnitTest && !self._forDoc && !self._dry && !self._target.type.isExecutable()
+    }
+
+    /**
+     * @returns: the name of the library of the target
+     * */
+    prv fn libraryFile(self)-> [c8] {
+        defaults::artifactFileNames(self._target.type, self._target.outputName())[0]
+    }
+
+    /**
+     * Find the library the release of the package provides, for a target of a git dependency that would
+     * be compiled. One already built from its sources is used as it is
+     * @params:
+     *    - includes: the root files of what the target links
+     *    - links, provided: see 'finalizeBuild'
+     * @returns: the root file of the target, and the libraries to link for further dependencies, none
+     *    when the target has to be compiled
+     * */
+    prv fn prebuilt(self, dmut context: &GyllirManager, includes: [Path], links: [Path], provided: [Path])-> ((
+        Path,
+        [Path],
+    ))? {
+        if (!self.producesLibrary()) { return none; }
+        if let Ok(Bool(value-> _ = true)) = self._args["no-prebuilt"]? { return none; }
+        if (self.prebuiltRefusal(context, includes, links, provided) != "") { return none; }
+
+        if let Ok(origin) = context.originOf(self._cwd) {
+            if let Ok(_) = self.outdatedReason() {
+                let root = {
+                    self.findRootSourceFile()
+                } catch {
+                    // reported by the compilation
+                    _ => { return none; }
+                };
+
+                let found = context.findPrebuilt(
+                    origin,
+                    self.libraryManifest(alias context, includes),
+                    self.libraryFile(),
+                    self.targetCacheDir(defaults::__PREBUILT_DIR__),
+                );
+                if let Ok(library) = found {
+                    let mut libs = copy [library];
+                    for l in links if self._target.type.isLibrary() || self.isLinkedIn(l, provided) {
+                        libs ~= [l];
+                    }
+
+                    return ((root, libs))?;
+                }
+            }
+        }
+
+        none
+    }
+
+    /**
+     * @returns: why the library of the target only stands where it was built, "" when it does not:
+     *    commands finish its build, it is compiled against a local dependency, whose sources no commit
+     *    names, or it is a shared library looking up others next to itself
+     * */
+    prv fn prebuiltRefusal(self, context: &GyllirManager, includes: [Path], links: [Path], provided: [Path])-> [c8] {
+        for _, c in self._cfg.commands[] if c.isPost() {
+            return "the package runs commands after its build";
+        }
+
+        for d in context.compiledAgainst(self._cwd, includes) if d[$ - 1us] == '@' {
+            return "it is built against the local dependency " ~ d[0us .. $ - 1us];
+        }
+
+        if (self._target.type.isShared()) {
+            for l in links if defaults::isSharedLibrary(l) && !self.isLinkedIn(l, provided) {
+                return "it links the shared library " ~ l.file();
+            }
+        }
+
+        ""
+    }
+
+    /**
+     * @returns: the description of the library the build writes, as it is published
+     * @params:
+     *    - includes: the root files of what the target links
+     * */
+    prv fn libraryManifest(self, dmut context: &GyllirManager, includes: [Path])-> PrebuiltManifest {
+        let release = if let Ok(Bool(value-> _ = true)) = self._args["release"]? { true } else { false };
+        let triple  = self._target.triple();
+        PrebuiltManifest(
+            self._cfg.name,
+            self._cfg.version[],
+            self._target.name,
+            self._target.type.name(),
+            if (release) { __PREBUILT_RELEASE__ } else { __PREBUILT_DEBUG__ },
+            if (triple != "") { triple } else { context:.hostPlatform() },
+            context:.compilerIdentity(self._cfg.compiler),
+            versions-> copy [v.option() for v in self.compiledVersions()],
+            flags-> self._target.flags,
+            dependencies-> context.compiledAgainst(self._cwd, includes),
+        )
     }
 
     /**
