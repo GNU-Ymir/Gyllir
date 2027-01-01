@@ -144,6 +144,9 @@ pub class GyllirManager {
     // Where each dependency resolved so far comes from, by checkout directory(see 'originOf')
     let mut _origins: [[c8] => mut PrebuiltOrigin] = copy [];
 
+    // The artifact each prebuilt library linked so far replaces, by path(see 'fileKey')
+    let mut _standIns: [[c8] => mut Path] = copy [];
+
     // What tells the compiler and the host of the run apart on another machine, "" until it is needed
     let mut _compilerIdentity: [c8] = "";
     let mut _hostPlatform: [c8]     = "";
@@ -1021,7 +1024,7 @@ pub class GyllirManager {
             if (isLinked || isSelected) {
                 let (rawIncludes, rawLinks) = self.gatherTargetArtifacts(t, builtIncludes, builtLinks);
                 let includes                = self.uniquePaths(rawIncludes);
-                let links                   = self.uniquePaths(rawLinks);
+                let links                   = self.uniqueLinks(rawLinks);
                 let hostLinks               = self.hostProvidedArtifacts(t, builtLinks);
 
                 let mut ownIncludes: [Path] = [];
@@ -1082,7 +1085,7 @@ pub class GyllirManager {
             }
         }
 
-        (res, self.uniquePaths(outIncludes), self.uniquePaths(outLinks))
+        (res, self.uniquePaths(outIncludes), self.uniqueLinks(outLinks))
     }
 
     /**
@@ -2295,7 +2298,7 @@ pub class GyllirManager {
             if let Ok(l) = links[d] { resLinks ~= l; }
         }
 
-        (self.uniquePaths(resIncludes), self.uniquePaths(resLinks))
+        (self.uniquePaths(resIncludes), self.uniqueLinks(resLinks))
     }
 
     /**
@@ -2312,19 +2315,19 @@ pub class GyllirManager {
             if let Ok(l) = links[d] { res ~= l; }
         }
 
-        self.uniquePaths(res)
+        self.uniqueLinks(res)
     }
 
     /**
-     * @returns: 'paths', keeping the first occurrence of each
-     * @info: a diamond between two targets, or between two dependencies, otherwise puts the same
-     *   archive on the link line twice, which the linker rejects with a 'multiple definition' error
+     * @returns: 'paths', keeping the first occurrence of each file: a package reached through two
+     *    others is resolved in the '.deps/' of each, its files are the same ones(see 'fileKey')
+     * @info: brokkr refuses the root module of a package given twice
      * */
     pub fn uniquePaths(self, paths: [Path])-> [Path] {
         let dmut seen: [[c8] => ()] = copy [];
         let mut res: [Path]         = [];
         for p in paths {
-            let key = p.toStr();
+            let key = self.fileKey(p);
             if (key !in seen) {
                 seen[key] = ();
                 res ~= [p];
@@ -2332,6 +2335,113 @@ pub class GyllirManager {
         }
 
         res
+    }
+
+    /**
+     * @returns: 'libs', keeping the last occurrence of each file(see 'uniquePaths'): the linker reads
+     *    the archives in order, one has to come after every archive using it
+     * */
+    pub fn uniqueLinks(self, libs: [Path])-> [Path] {
+        let dmut last: [[c8] => usize] = copy [];
+        for i, l in libs { last[self.fileKey(l)] = i; }
+
+        let mut res: [Path] = [];
+        for i, l in libs if let Ok(n) = last[self.fileKey(l)] {
+            if (n == i) { res ~= [l]; }
+        }
+
+        res
+    }
+
+    /**
+     * @returns: the paths of 'paths' naming a file of 'files', which may reach it through another
+     *    package
+     * */
+    pub fn sameFiles(self, paths: [Path], files: [Path])-> [Path] {
+        let dmut keys: [[c8] => ()] = copy [];
+        for f in files { keys[self.fileKey(f)] = (); }
+
+        let mut res: [Path] = [];
+        for p in paths if self.fileKey(p) in keys { res ~= [p]; }
+        res
+    }
+
+    /**
+     * Refuse to compile a target against two versions of a package, each asked by another package
+     * @params:
+     *    - includes: the root files the target is compiled against
+     * @throws:
+     *    - AssertError: a package is there in two versions
+     * */
+    pub fn checkSharedPackages(self, includes: [Path])
+        throws AssertError
+    {
+        let mut seen: [[c8] => mut PrebuiltOrigin] = copy [];
+        for i in includes if let Ok(o) = self.checkoutOf(i) {
+            let package = packageKey(o);
+            if let Ok(other) = seen[package] {
+                if (resolvedState(o) != resolvedState(other)) {
+                    throw copy AssertError("dependency '" ~ o.dir.file() ~ "' is resolved at "
+                                           ~ self.describeResolution(other) ~ ", and at " ~ self.describeResolution(o)
+                                           ~ ": a target is built against a single version of a package, their "
+                                           ~ "version filters have to agree");
+                }
+            } else {
+                seen[package] = o;
+            }
+        }
+    }
+
+    /**
+     * @returns: the version a dependency was resolved at, and the package it was resolved for, for an
+     *    error message
+     * */
+    prv fn describeResolution(self, origin: PrebuiltOrigin)-> [c8] {
+        let commit = if (origin.commit != "") { " (commit " ~ origin.commit ~ ")" } else { "" };
+        let asking = if let Ok(r) = self._resolvedDirs[origin.dir.toStr()] { " for '" ~ r._2 ~ "'" } else { "" };
+        origin.version[] ~ commit ~ asking
+    }
+
+    /**
+     * @returns: the dependency whose checkout holds a file, none for a file of the package being built.
+     *    The checkout of a dependency holds the ones of its own dependencies, the deepest one is taken
+     * */
+    prv fn checkoutOf(self, file: Path)-> (PrebuiltOrigin)? {
+        let mut res: (PrebuiltOrigin)? = none;
+        let mut depth                  = 0us;
+        for dir, o in self._origins if o.dir.isPrefix(file) && dir.len > depth {
+            res = (o)?;
+            depth = dir.len;
+        }
+
+        res
+    }
+
+    /**
+     * @returns: what tells a file from another one: its path, unless it is in the checkout of a
+     *    dependency, which every package depending on it has its own path to. It is then the package,
+     *    what it is resolved at, and the path of the file in it. A prebuilt library is the artifact it
+     *    replaces, which another checkout of the package may have compiled
+     * */
+    prv fn fileKey(self, file: Path)-> [c8] {
+        let path = if let Ok(a) = self._standIns[file.toStr()] { a } else { file };
+        if let Ok(o) = self.checkoutOf(path) {
+            let inside = path.normalize().toStr();
+            let root   = o.dir.normalize().toStr();
+            return packageKey(o) ~ "@" ~ resolvedState(o) ~ "|" ~ inside[root.len .. $];
+        }
+
+        path.toStr()
+    }
+
+    /**
+     * Record that a prebuilt library is linked in place of the artifact of a target
+     * @params:
+     *    - library: the prebuilt library
+     *    - artifact: the path the target would have been built into
+     * */
+    pub fn recordStandIn(mut self, library: Path, artifact: Path) {
+        self._standIns[library.toStr()] = artifact;
     }
 
     /**
@@ -2667,7 +2777,7 @@ pub class GyllirManager {
                     }
                 }
 
-                (self.uniquePaths(includes), self.uniquePaths(links))
+                (self.uniquePaths(includes), self.uniqueLinks(links))
             };
 
             self._depPackages:.remove(dependency.url);
@@ -3253,6 +3363,21 @@ pub fn localCheckout(cwd: Path, name: [c8], url: Url)-> Path
     }
 
     dir
+}
+
+/**
+ * @returns: what a dependency resolves to, whatever the package reaching it: its remote, or the
+ *    directory of a local one
+ * */
+prv fn packageKey(origin: PrebuiltOrigin)-> [c8] {
+    if (origin.commit != "") { "git:" ~ origin.remote } else { "local:" ~ canonicalDir(origin.dir).toStr() }
+}
+
+/**
+ * @returns: what tells two resolutions of a dependency apart: its commit, or the version of a local one
+ * */
+prv fn resolvedState(origin: PrebuiltOrigin)-> [c8] {
+    if (origin.commit != "") { origin.commit } else { origin.version[] }
 }
 
 /**

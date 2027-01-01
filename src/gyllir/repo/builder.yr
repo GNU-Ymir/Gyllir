@@ -125,8 +125,17 @@ pub record RepoBuilder {
         // a target and a dependency of that target may well select the same package, and a target
         // linked by this one has already put its own dependencies on the line
         let includes = context.uniquePaths(depIncludes ~ targetIncludes);
-        let links    = context.uniquePaths(depLinks ~ targetLinks);
-        let provided = context.uniquePaths(depHostLinks ~ hostLinks);
+        let links    = context.uniqueLinks(depLinks ~ targetLinks);
+        let provided = context.sameFiles(links, depHostLinks ~ hostLinks);
+
+        {
+            context.checkSharedPackages(includes);
+        } catch {
+            err: &AssertError => {
+                utils::log::error("Resolving", "target '", self._target.name, "': ", err.msg);
+                etc::c::process::_yrt_exit(-1);
+            }
+        }
 
         if (self.usesWasiSdk()) {
             {
@@ -149,7 +158,7 @@ pub record RepoBuilder {
 
         self.runCommands(alias context, post-> false);
         if let Ok((root, libs)) = self.prebuilt(alias context, includes, links, provided) {
-            return (context.uniquePaths(includes ~ [root]), context.uniquePaths(libs));
+            return (context.uniquePaths(includes ~ [root]), context.uniqueLinks(libs));
         }
 
         // an executable is one program, whose object only has to generate the code it uses, unless a
@@ -199,7 +208,7 @@ pub record RepoBuilder {
             );
         }
 
-        return (context.uniquePaths(includes ~ [srcPath]), context.uniquePaths(finalLinks));
+        return (context.uniquePaths(includes ~ [srcPath]), context.uniqueLinks(finalLinks));
     }
 
     /**
@@ -249,6 +258,7 @@ pub record RepoBuilder {
                     self.targetCacheDir(defaults::__PREBUILT_DIR__),
                 );
                 if let Ok(library) = found {
+                    context:.recordStandIn(library, self._target.artifactPath(self._cwd, self.libraryFile()));
                     let mut libs = copy [library];
                     for l in links if self._target.type.isLibrary() || self.isLinkedIn(l, provided) {
                         libs ~= [l];

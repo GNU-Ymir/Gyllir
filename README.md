@@ -241,7 +241,8 @@ the entry ignored.
 Dependencies are resolved into `.deps/<name>` (git-cloned or symlinked for `local:` urls,
 whose relative path is read from the directory of the package declaring the dependency),
 version-filtered per the declared `VersionFilter` (`>`, `>=`, `<`, `<=`, `=`, `!=`), and built
-recursively before the current package.
+recursively before the current package. A package reached through several dependencies is compiled
+against and linked once, and refused when they resolve it at different versions.
 
 ### Machine-local settings (`gyllir.toml.override`)
 

@@ -213,6 +213,12 @@ calls `run()`; every sub-command is dispatched and implemented from there.
     carrying the package directory and configuration of each target, which `runUnitTests` runs from.
     Doc sites are `siteOf` names (`app`, `core.lib`), `docSites` hands them to the doc server.
     A dependency's `link-targets` can name its path targets the same way.
+    A package reached through two others has a checkout in the `.deps/` of each: `uniquePaths` (the
+    includes, first occurrence kept) and `uniqueLinks` (the libraries, last one kept, an archive coming
+    after what uses it) compare files by `fileKey`, the package (`packageKey`: its remote, or the real
+    directory of a local one), its commit or version and the path in it, a prebuilt library standing for
+    the artifact it replaces (`recordStandIn`). Two versions of a package both stay in the includes,
+    which `checkSharedPackages`, called by `RepoBuilder::run`, refuses naming who asks for each.
     `buildTargets` first goes through `withRunCompiler`: the package being built (the first to get
     there) decides the compiler of the whole run, a `[compiler]` release being installed through
     `toolchain.yr` and linked as `.deps/compiler`; dependencies are built with that same compiler
